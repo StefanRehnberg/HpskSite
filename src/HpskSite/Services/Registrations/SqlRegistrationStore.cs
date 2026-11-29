@@ -103,6 +103,28 @@ IsSubCompetition, IsCheckedIn, RegistrationDate, CreatedDate, RegisteredBy, Lega
             return result;
         }
 
+        public IReadOnlyList<MemberStart> StartsForMembers(IReadOnlyCollection<int> memberIds)
+        {
+            var result = new List<MemberStart>();
+            var ids = memberIds.Where(i => i > 0).Distinct().ToList();
+            if (ids.Count == 0) return result;
+            // Ett läsfel kastas (se ListForMember) — statistiken ska hellre visa fel än ett falskt "0 starter".
+            using var scope = _scopeProvider.CreateScope(autoComplete: true);
+            foreach (var batch in ids.Chunk(1000))
+            {
+                var inList = string.Join(",", batch.Select((_, i) => "@" + i));
+                // En rad per (medlem, tävling): äldre data kan ha en anmälan per klass, och deltävlingen delar tävlingens id.
+                var rows = scope.Database.Fetch<StartRow>(
+                    $@"SELECT MemberId, CompetitionId, MAX(ClubId) AS ClubId, MIN(RegistrationDate) AS RegistrationDate
+                       FROM dbo.CompetitionRegistration
+                       WHERE IsActive = 1 AND MemberId IN ({inList})
+                       GROUP BY MemberId, CompetitionId",
+                    batch.Cast<object>().ToArray());
+                result.AddRange(rows.Select(r => new MemberStart(r.MemberId, r.CompetitionId, r.ClubId, r.RegistrationDate)));
+            }
+            return result;
+        }
+
         public IReadOnlySet<int> CompetitionsWithRegisteredBy(string registeredBy)
         {
             using var scope = _scopeProvider.CreateScope(autoComplete: true);
@@ -491,6 +513,14 @@ WHERE c.RegistrationId IN ({inList}) ORDER BY c.RegistrationId, c.SortOrder",
         {
             public int MemberId { get; set; }
             public int CompetitionId { get; set; }
+        }
+
+        private sealed class StartRow
+        {
+            public int MemberId { get; set; }
+            public int CompetitionId { get; set; }
+            public int ClubId { get; set; }
+            public DateTime RegistrationDate { get; set; }
         }
 
         private sealed class CountRow

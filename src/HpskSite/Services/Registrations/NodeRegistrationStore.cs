@@ -121,6 +121,15 @@ WHERE ct.alias = @0 AND n.trashed = 0 AND pt.Alias = 'memberId'
                     .ToList();
         }
 
+        /// <summary>Nodlagringen är historik (alla lagringar står på tabell i prod): en läsning per medlem räcker.</summary>
+        public IReadOnlyList<MemberStart> StartsForMembers(IReadOnlyCollection<int> memberIds)
+            => memberIds.Where(i => i > 0).Distinct()
+                .SelectMany(ListForMember)
+                .Where(r => r.IsActive)
+                .GroupBy(r => (r.MemberId, r.CompetitionId))
+                .Select(g => new MemberStart(g.Key.MemberId, g.Key.CompetitionId, g.Max(r => r.ClubId), g.Min(r => r.RegistrationDate)))
+                .ToList();
+
         public IReadOnlyList<(int MemberId, int CompetitionId)> CompetitionsForMembers(IReadOnlyCollection<int> memberIds)
         {
             var result = new List<(int, int)>();

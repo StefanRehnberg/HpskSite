@@ -20,7 +20,7 @@ namespace HpskSite.Controllers
     /// but scoped to a single club. All numbers are filtered to members whose primary club
     /// is the requested clubId.
     /// </summary>
-    public class ClubStatisticsController : SurfaceController
+    public partial class ClubStatisticsController : SurfaceController
     {
         private readonly HpskSite.Services.Training.ClubTrainingService _trainings;
         private readonly IMemberService _memberService;
@@ -36,6 +36,7 @@ namespace HpskSite.Controllers
         private readonly HpskSite.Services.Events.IClubEventStore _events;
         private readonly HpskSite.Services.Competitions.ICompetitionStore _competitions;
         private readonly HpskSite.Services.Training.TrainingProgressStore _progressStore;
+        private readonly BoardWorkAccess _boardAccess;
 
         public ClubStatisticsController(
             IUmbracoContextAccessor umbracoContextAccessor,
@@ -54,9 +55,11 @@ namespace HpskSite.Controllers
             HpskSite.Services.Events.IClubEventStore events,
             MemberActivityService activity,
             HpskSite.Services.Competitions.ICompetitionStore competitions,
-            HpskSite.Services.Training.TrainingProgressStore progressStore)
+            HpskSite.Services.Training.TrainingProgressStore progressStore,
+            BoardWorkAccess boardAccess)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
+            _boardAccess = boardAccess;
             _progressStore = progressStore;
             _competitions = competitions;
             _activity = activity;
@@ -72,12 +75,26 @@ namespace HpskSite.Controllers
             _events = events;
         }
 
+        /// <summary>
+        /// Får den inloggade se klubbens statistik? Klubbadmin (inklusive kretsadmin och sajtadmin) OCH klubbens hela
+        /// styrelse — Stefan 2026-11-29. <c>admin</c> = klubbadmin: bara de ser e-postadresser och får skicka påminnelser.
+        /// </summary>
+        private async Task<(bool View, bool Admin)> AccessAsync(int clubId)
+        {
+            if (clubId <= 0) return (false, false);
+            var admin = await _authService.IsClubAdminForClub(clubId);
+            if (admin) return (true, true);
+            var board = await _boardAccess.CanAccessBoardWorkAsync(HpskSite.Models.DocumentOwnerType.Club, clubId);
+            return (board, false);
+        }
+
         [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("AccessAsync: klubbadmin för klubben, eller aktiv styrelseledamot i klubben (BoardWorkAccess)")]
         public async Task<IActionResult> GetClubStatistics(int clubId, bool force = false)
         {
             if (clubId <= 0) return Json(new { success = false, message = "Ogiltigt klubb-ID." });
 
-            if (!await _authService.IsClubAdminForClub(clubId))
+            if (!(await AccessAsync(clubId)).View)
             {
                 return Json(new { success = false, message = "Access denied" });
             }
@@ -359,7 +376,7 @@ namespace HpskSite.Controllers
                        GROUP BY ISNULL(NULLIF(Discipline, ''), 'Precision')",
                     memberIdParams.Concat(new object[] { twelveMonthsAgo }).ToArray());
                 trainingScoresByDiscipline = disciplineRows
-                    .Select(r => (object)new { discipline = r.Discipline, count = r.C })
+                    .Select(r => (object)new { discipline = HpskSite.Models.StandardMedals.DisciplineDisplayName(r.Discipline), count = r.C })
                     .ToList();
 
                 trainingScores30d = await db.ExecuteScalarAsync<int>(

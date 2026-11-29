@@ -243,6 +243,8 @@
     const RAIL = VALB_ONLY ? [['valberedning', 'Valberedning']]
         : [['oversikt', 'Översikt'], ['moten', 'Möten'], ['arenden', 'Ärenden'], ['motioner', 'Motioner'],
            ['arshjul', 'Årshjul'], ['styrelsen', 'Styrelsen och mandat'], ['valberedning', 'Valberedning']];
+    // Klubbens Statistik (2026-11-29): bara klubbstyrelser, näst sist i rälsen (före Valberedning).
+    if (IS_CLUB && !VALB_ONLY) RAIL.splice(RAIL.length - 1, 0, ['statistik', 'Statistik']);
     const DEFAULT_VIEW = VALB_ONLY ? 'valberedning' : 'oversikt';
     const counts = { arenden: 0, motioner: 0 };
 
@@ -283,6 +285,9 @@
         msgKeep = false;
         rowFns = [];
         setActions([]);
+        // Statistikkortet bor i en dold värd och flyttas in i sidan; lämna tillbaka det innan innehållet byts, annars rensas det.
+        const statsCard = document.getElementById('clubStatisticsContainer'), statsHost = document.getElementById('svStatsHost');
+        if (statsCard && statsHost && !statsHost.contains(statsCard)) statsHost.appendChild(statsCard);
         body().innerHTML = spinner();
         try { VIEWS[view](id, fas); } catch (e) { body().innerHTML = errBox('Delen kunde inte visas: ' + e.message); }
     }
@@ -2265,9 +2270,22 @@
     // =====================================================================
     //  Start
     // =====================================================================
+    // Klubbens Statistik: samma kort som i klubbadmins Statistik-flik (partialen ClubStatistics, flyttad in från #svStatsHost).
+    function viewStatistik() {
+        if (!IS_CLUB || VALB_ONLY) { go(DEFAULT_VIEW); return; }
+        setHead('Statistik', esc(C.orgName));
+        const card = document.getElementById('clubStatisticsContainer');
+        if (!card || typeof window.loadClubStatistics !== 'function') { body().innerHTML = errBox('Statistiken kunde inte visas.'); return; }
+        card.classList.add('stat-embedded');
+        body().textContent = '';
+        body().appendChild(card);
+        window.loadClubStatistics(false);
+    }
+
     const VIEWS = {
         oversikt: viewOversikt, moten: viewMoten, mote: viewMote, mallar: viewMallar, arenden: viewArenden,
-        motioner: viewMotioner, arshjul: viewArshjul, styrelsen: viewStyrelsen, valberedning: viewValberedning
+        motioner: viewMotioner, arshjul: viewArshjul, styrelsen: viewStyrelsen, valberedning: viewValberedning,
+        statistik: viewStatistik
     };
     const catalogReady = get('BoardMeetingTemplate', 'GetCatalog', {})
         .then(r => { if (r.success) { svCatalog = r.items || []; svMeetingTypes = r.types || []; } })

@@ -138,6 +138,7 @@
     let ceClubName = '';
     let ceContactEmail = '';
     let ceEditor = null;
+    let cePreselect = null; // medlems-id som ska vara förbockade när modalen öppnas ur Statistik (null = alla)
 
     function initCKEditor() {
         if (ceEditor) return;
@@ -199,7 +200,9 @@
         return tmp.textContent || tmp.innerText || '';
     }
 
-    window.showClubEmailModal = function() {
+    // preselectIds (valfri): bara dessa medlemmar förbockade — "Skicka påminnelse" i Statistik. Utan argument: alla, som förut.
+    window.showClubEmailModal = function(preselectIds) {
+        cePreselect = Array.isArray(preselectIds) ? preselectIds.map(Number) : null;
         const modal = new bootstrap.Modal(document.getElementById('clubEmailModal'));
         modal.show();
         loadClubEmailRecipients();
@@ -241,7 +244,7 @@
                     ).join('');
                     html += `<tr>
                         <td style="width: 30px;">
-                            <input class="form-check-input club-email-cb" type="checkbox" value="${r.id}" data-email="${esc(r.email)}" data-name="${esc(r.name)}" checked onchange="updateClubEmailCount()">
+                            <input class="form-check-input club-email-cb" type="checkbox" value="${r.id}" data-email="${esc(r.email)}" data-name="${esc(r.name)}" ${(!cePreselect || cePreselect.includes(Number(r.id))) ? 'checked' : ''} onchange="updateClubEmailCount()">
                         </td>
                         <td>${esc(r.name)} ${roles}</td>
                         <td class="text-muted small">${esc(r.email)}</td>
@@ -249,6 +252,7 @@
                 });
                 html += '</tbody></table>';
                 container.innerHTML = html;
+                document.getElementById('clubEmailSelectAll').checked = !cePreselect;
                 updateClubEmailCount();
             })
             .catch(() => {

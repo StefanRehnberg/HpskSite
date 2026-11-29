@@ -1,20 +1,55 @@
 @*
-    Club admin Statistik tab.
-    Loaded lazily when the user activates the tab via the data-bs-toggle handler in
-    ClubAdminPanel.cshtml.  Fetches /umbraco/surface/ClubStatistics/GetClubStatistics
-    scoped by clubId from ViewBag.
+    Klubbens Statistik (klubbadmin OCH klubbens styrelse).
+    Laddas när fliken öppnas (ClubAdminPanel) eller direkt när containern har data-autoload (styrelsens sida).
+    Skiss: https://claude.ai/artifact/8yMTTCwpX6MyJcVKPCQmLP
+
+    Fem oberoende anrop, så att det viktigaste syns direkt och ett fel i ett kort aldrig fäller de andra:
+      GetClubStatistics            tal, tillväxt, träning, tävlingar klubben arrangerar, händelser (som förut)
+      GetClubEngagement + ...List  medlemsengagemang och listorna bakom (aktiv/tillfällig/sällan/vilande/aldrig)
+      GetClubUsage                 vad klubben använder (30 dagar) och beröm
+      GetClubCompetitionShooters   hur klubbens skyttar tävlar ("tävlar för" på anmälan)
+      GetClubMedals                standardmedaljer per disciplin
+    Namnlistorna visar namn för alla som får se fliken; e-post och "Skicka påminnelse" bara för klubbadmin.
 *@
 @{
     var clubId = ViewBag.clubId as int? ?? 0;
+    var autoload = ViewBag.clubStatsAutoload as bool? ?? false;
 }
 
-<div id="clubStatisticsContainer" data-club-id="@clubId">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+<style>
+    #clubStatisticsContainer details.stat-group > summary { list-style: none; cursor: pointer; }
+    #clubStatisticsContainer details.stat-group > summary::-webkit-details-marker { display: none; }
+    #clubStatisticsContainer details.stat-group > summary::before { content: '\203A'; display: inline-block; width: 1rem; font-size: 1.25rem; line-height: 1; transition: transform .15s; }
+    #clubStatisticsContainer details.stat-group[open] > summary::before { transform: rotate(90deg); }
+    #clubStatisticsContainer .stat-row { display: flex; align-items: center; gap: .75rem; width: 100%; text-align: left; border: 1px solid transparent; border-radius: .375rem; padding: .5rem .5rem; background: transparent; color: inherit; }
+    #clubStatisticsContainer button.stat-row:hover { background: rgba(var(--bs-primary-rgb), .08); }
+    #clubStatisticsContainer button.stat-row.active { background: rgba(var(--bs-primary-rgb), .08); border-color: var(--bs-primary); }
+    #clubStatisticsContainer .stat-dot { width: .7rem; height: .7rem; border-radius: .15rem; flex: none; }
+    #clubStatisticsContainer .stat-stack { display: flex; height: 1.6rem; border-radius: .35rem; overflow: hidden; }
+    #clubStatisticsContainer .stat-bars { display: grid; gap: .55rem; }
+    #clubStatisticsContainer .stat-bar-row { display: grid; grid-template-columns: minmax(0, 12.5rem) 1fr 5.5rem; gap: .6rem; align-items: center; font-size: .85rem; }
+    #clubStatisticsContainer .stat-bar-track { height: .85rem; background: rgba(var(--bs-secondary-rgb), .18); border-radius: .25rem; overflow: hidden; }
+    #clubStatisticsContainer .stat-bar-fill { display: block; height: 100%; background: var(--bs-primary); }
+    #clubStatisticsContainer .stat-bar-fill.low { background: var(--bs-warning); }
+    #clubStatisticsContainer .stat-bar-val { text-align: right; font-variant-numeric: tabular-nums; }
+    /* Telefon: etiketten får en egen rad ovanför stapeln, så att inget kapas. */
+    @@media (max-width: 575.98px) {
+        #clubStatisticsContainer .stat-bar-row { grid-template-columns: 1fr auto; row-gap: .15rem; }
+        #clubStatisticsContainer .stat-bar-row > span:first-child { grid-column: 1 / -1; white-space: normal; }
+    }
+    /* På styrelsens sida står rubriken "Statistik" redan överst — dölj den inre så att den inte står två gånger. */
+    #clubStatisticsContainer.stat-embedded > div:first-child h5 { display: none; }
+    #clubStatisticsContainer .stat-medal-dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .35rem; }
+</style>
+
+<div id="clubStatisticsContainer" data-club-id="@clubId" data-autoload="@(autoload ? "true" : "false")">
+    <div class="d-flex justify-content-between align-items-center mb-2">
         <h5 class="mb-0"><i class="bi bi-graph-up me-2"></i>Statistik</h5>
-        <button class="btn btn-outline-primary btn-sm" id="refreshClubStatsBtn" type="button" onclick="loadClubStatistics(true)">
+        <button class="btn btn-outline-primary btn-sm ms-auto" id="refreshClubStatsBtn" type="button" onclick="loadClubStatistics(true)">
             <i class="bi bi-arrow-clockwise me-1"></i>Uppdatera
         </button>
     </div>
+    <p class="text-muted small mb-3">Syns för klubbens administratörer och hela styrelsen.</p>
 
     <div id="clubStatsLoading" class="text-center py-5">
         <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Laddar...</span></div>
@@ -27,188 +62,229 @@
 
     <div id="clubStatsContent" style="display: none;">
 
-        <!-- Section A: Summary cards -->
-        <div class="row g-3 mb-4">
-            <div class="col-md-3 col-sm-6">
-                <div class="card h-100 border-primary">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-2 text-muted">Medlemmar</h6>
-                        <h2 class="card-title mb-1" id="clubStatTotalMembers">—</h2>
-                        <small class="text-success" id="clubStatNewMembers30d"></small>
-                    </div>
-                </div>
+        <!-- Nyckeltal -->
+        <div class="row g-3 mb-2">
+            <div class="col-4">
+                <div class="card h-100"><div class="card-body text-center py-3">
+                    <small class="text-muted d-block">Medlemmar</small>
+                    <h3 class="mb-0" id="clubStatTotalMembers">—</h3>
+                    <small class="text-success" id="clubStatNewMembers30d"></small>
+                </div></div>
             </div>
-            <div class="col-md-3 col-sm-6">
-                <div class="card h-100 border-success">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-2 text-muted">
-                            Aktiva senaste 30 dagar
-                            <i class="bi bi-info-circle ms-1" data-bs-toggle="tooltip"
-                               title="Antal medlemmar som loggat in på webben eller i appen senaste 30 dagarna."></i>
-                        </h6>
-                        <h2 class="card-title mb-1" id="clubStatActive30d">—</h2>
-                        <small class="text-muted" id="clubStatActive30dMedian"></small>
-                    </div>
-                </div>
+            <div class="col-4">
+                <div class="card h-100"><div class="card-body text-center py-3">
+                    <small class="text-muted d-block">Kommande händelser</small>
+                    <h3 class="mb-0" id="clubStatUpcomingEvents">—</h3>
+                    <small class="text-muted">från idag</small>
+                </div></div>
             </div>
-            <div class="col-md-3 col-sm-6">
-                <div class="card h-100 border-info">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-2 text-muted">Kommande events</h6>
-                        <h2 class="card-title mb-1" id="clubStatUpcomingEvents">—</h2>
-                        <small class="text-muted">Klubbhändelser från idag</small>
-                    </div>
-                </div>
+            <div class="col-4">
+                <div class="card h-100"><div class="card-body text-center py-3">
+                    <small class="text-muted d-block">Tävlingar i år</small>
+                    <h3 class="mb-0" id="clubStatCompetitionsYear">—</h3>
+                    <small class="text-muted">arrangerade av klubben</small>
+                </div></div>
             </div>
-            <div class="col-md-3 col-sm-6">
-                <div class="card h-100 border-warning">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-2 text-muted">Tävlingar i år</h6>
-                        <h2 class="card-title mb-1" id="clubStatCompetitionsYear">—</h2>
-                        <small class="text-muted">Tävlingar arrangerade av klubben</small>
-                    </div>
+        </div>
+        <div id="clubInstructorSummary" class="mb-3 small text-muted"></div>
+
+        <!-- Att göra denna vecka -->
+        <div class="card mb-3">
+            <div class="card-body">
+                <h6 class="card-title mb-0">Att göra denna vecka</h6>
+                <p class="text-muted small mb-2">De viktigaste sakerna just nu.</p>
+                <div id="clubTodoList"><div class="text-muted small">Laddar...</div></div>
+                <div id="clubTodoMore" class="d-none">
+                    <div id="clubTodoRest"></div>
                 </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm mt-2 d-none" id="clubTodoToggle" aria-expanded="false"></button>
             </div>
         </div>
 
-        <!-- Section B: Nudges (only visible items render) -->
-        <div id="clubNudges" class="mb-4"></div>
+        <div id="clubPraise" class="alert alert-success d-none mb-3"></div>
 
-        <!-- Section C: Member growth + Skyttetrappan levels -->
-        <div class="row g-3 mb-4">
-            <div class="col-md-7">
-                <div class="card h-100">
-                    <div class="card-body">
-                        <h6 class="card-title">Nya medlemmar per månad (12 mån)</h6>
-                        <div style="position:relative;height:220px"><canvas id="chartClubNewMembers"></canvas></div>
-                        <small class="text-muted" id="clubGrowthLine"></small>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-5">
-                <div class="card h-100">
-                    <div class="card-body">
-                        <h6 class="card-title">Medlemmar per Skyttetrappan-nivå</h6>
-                        <div style="position:relative;height:220px"><canvas id="chartClubLevels"></canvas></div>
-                    </div>
-                </div>
+        <!-- Medlemsengagemang -->
+        <h5 class="mt-4 mb-3"><i class="bi bi-people me-2"></i>Medlemsengagemang</h5>
+        <div class="card mb-3">
+            <div class="card-body">
+                <h6 class="card-title">
+                    Hur länge sedan medlemmarna var inne
+                    <i class="bi bi-info-circle ms-1" data-bs-toggle="tooltip"
+                       title="Aktiv: senaste 30 dagarna. Tillfällig: 31–90 dagar. Sällan: 91–365 dagar. Vilande: över 365 dagar eller aldrig. Samma indelning som sajtens statistik."></i>
+                </h6>
+                <p class="text-muted small mb-2" id="clubEngSub">Klicka på en rad för att se vilka.</p>
+                <div id="clubEngBody"><div class="text-muted small">Laddar...</div></div>
             </div>
         </div>
 
-        <!-- Section D: Activity & training -->
-        <div class="row g-3 mb-4">
-            <div class="col-md-7">
-                <div class="card h-100">
-                    <div class="card-body">
-                        <h6 class="card-title">
-                            Träningsmatcher per månad (12 mån)
-                        </h6>
-                        <div style="position:relative;height:220px"><canvas id="chartClubMatches"></canvas></div>
-                        <small class="text-muted" id="clubMatches30dLine"></small>
+        <div class="card border-primary mb-3 d-none" id="clubEngListCard">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <h6 class="mb-0" id="clubEngListTitle"></h6>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button type="button" class="btn btn-primary btn-sm d-none" id="clubEngRemind"><i class="bi bi-envelope me-1"></i>Skicka påminnelse</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="clubEngCopy"><i class="bi bi-clipboard me-1"></i>Kopiera e-postlista</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="clubEngClose">Stäng</button>
                     </div>
                 </div>
-            </div>
-            <div class="col-md-5">
-                <div class="card h-100">
-                    <div class="card-body">
-                        <h6 class="card-title">Träningsresultat per disciplin (12 mån)</h6>
-                        <div style="position:relative;height:220px"><canvas id="chartClubScores"></canvas></div>
-                        <small class="text-muted" id="clubScores30dLine"></small>
-                    </div>
+                <p class="text-muted small mb-2" id="clubEngListNote"></p>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead><tr><th>Namn</th><th>Medlem sedan</th><th>Senast inne</th></tr></thead>
+                        <tbody id="clubEngListBody"></tbody>
+                    </table>
                 </div>
+                <p class="small text-muted mb-0 mt-2" id="clubEngListMsg" role="status"></p>
             </div>
         </div>
 
-        <!-- Section E: Tävlingsstatistik -->
-        <h6 class="mt-4 mb-3 text-muted text-uppercase small"><i class="bi bi-trophy me-2"></i>Tävlingsstatistik</h6>
-        <div class="row g-3 mb-4" id="clubCompetitionsRow">
-            <div class="col-md-5">
-                <div class="card h-100">
-                    <div class="card-body">
-                        <h6 class="card-title">Tävlingar per disciplin</h6>
-                        <div style="position:relative;height:220px"><canvas id="chartClubCompetitionsByDiscipline"></canvas></div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-7">
-                <div class="card h-100">
-                    <div class="card-body">
-                        <h6 class="card-title">Största tävlingar (i år)</h6>
-                        <div class="table-responsive">
-                            <table class="table table-sm table-hover mb-0">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th>Tävling</th>
-                                        <th>Disciplin</th>
-                                        <th class="text-end">Anmälda</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="clubTopCompetitionsBody">
-                                    <tr><td colspan="3" class="text-center text-muted">Laddar...</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
+        <!-- Användning -->
+        <h5 class="mt-4 mb-3"><i class="bi bi-activity me-2"></i>Användning</h5>
+        <div class="card mb-3">
+            <div class="card-body">
+                <h6 class="card-title">
+                    Vad klubben använder (30 dagar)
+                    <i class="bi bi-info-circle ms-1" data-bs-toggle="tooltip"
+                       title="Unika medlemmar i klubben som gjort något i respektive funktion senaste 30 dagarna. Räknat på klubbens godkända medlemmar."></i>
+                </h6>
+                <p class="text-muted small mb-3" id="clubUsageSub"></p>
+                <div class="stat-bars" id="clubUsageBars"><div class="text-muted small">Laddar...</div></div>
             </div>
         </div>
 
-        <!-- Section F: Klubbaktiviteter -->
-        <h6 class="mt-4 mb-3 text-muted text-uppercase small"><i class="bi bi-calendar-event me-2"></i>Klubbaktiviteter</h6>
-        <div class="row g-3 mb-4">
-            <div class="col-md-4 col-sm-6">
-                <div class="card h-100">
-                    <div class="card-body text-center">
-                        <small class="text-muted">
-                            Events i år
-                            <i class="bi bi-info-circle ms-1" data-bs-toggle="tooltip"
-                               title="Totalt antal klubbevent med eventdatum under respektive kalenderår."></i>
-                        </small>
-                        <h3 class="mb-1" id="clubEventsYear">—</h3>
-                        <small class="text-success d-block" id="clubEvents30d"></small>
-                        <hr class="my-2">
-                        <div class="d-flex justify-content-around text-muted small">
-                            <div><span id="clubEventsLastYear">—</span><br><span id="clubLabelLastYear"></span></div>
-                            <div><span id="clubEventsYearBefore">—</span><br><span id="clubLabelYearBefore"></span></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-8">
-                <div class="card h-100">
-                    <div class="card-body">
-                        <h6 class="card-title">Events per typ (i år)</h6>
-                        <div style="position:relative;height:220px"><canvas id="chartClubEventsByType"></canvas></div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="row g-3 mb-4">
-            <div class="col-12">
-                <div class="card h-100">
-                    <div class="card-body">
-                        <h6 class="card-title">Events per månad (i år)</h6>
-                        <div style="position:relative;height:220px"><canvas id="chartClubEventsPerMonth"></canvas></div>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <!-- Klubbens verksamhet -->
+        <h5 class="mt-4 mb-3"><i class="bi bi-building me-2"></i>Klubbens verksamhet</h5>
 
-        <!-- Section G: Recognition -->
-        <div class="row g-3 mb-4">
-            <div class="col-md-12">
-                <div class="card h-100" id="clubTopMembersCard">
-                    <div class="card-body">
-                        <h6 class="card-title">
-                            Mest aktiva skyttar (30d)
-                            <i class="bi bi-info-circle ms-1" data-bs-toggle="tooltip"
-                               title="Topp 5 medlemmar efter antal registrerade träningsresultat senaste 30 dagar. En anledning att skicka uppmuntran!"></i>
-                        </h6>
-                        <ul class="list-group list-group-flush" id="clubTopMembersList"></ul>
+        <details class="stat-group card mb-2" id="grpGrowth" open>
+            <summary class="card-body d-flex align-items-center flex-wrap gap-2 py-3">
+                <strong>Medlemmar och tillväxt</strong>
+                <span class="text-muted small flex-grow-1" id="grpGrowthSum"></span>
+            </summary>
+            <div class="card-body pt-0">
+                <div class="row g-3">
+                    <div class="col-md-7">
+                        <div class="card h-100"><div class="card-body">
+                            <h6 class="card-title">Nya medlemmar per månad</h6>
+                            <div style="position:relative;height:200px"><canvas id="chartClubNewMembers"></canvas></div>
+                            <small class="text-muted" id="clubGrowthLine"></small>
+                        </div></div>
+                    </div>
+                    <div class="col-md-5">
+                        <div class="card h-100"><div class="card-body">
+                            <h6 class="card-title">Medlemmar per Skyttetrappan-nivå</h6>
+                            <div style="position:relative;height:200px"><canvas id="chartClubLevels"></canvas></div>
+                        </div></div>
                     </div>
                 </div>
             </div>
-        </div>
+        </details>
+
+        <details class="stat-group card mb-2" id="grpTraining">
+            <summary class="card-body d-flex align-items-center flex-wrap gap-2 py-3">
+                <strong>Träning</strong>
+                <span class="text-muted small flex-grow-1" id="grpTrainingSum"></span>
+            </summary>
+            <div class="card-body pt-0">
+                <div class="row g-3 mb-3">
+                    <div class="col-md-7">
+                        <div class="card h-100"><div class="card-body">
+                            <h6 class="card-title">Träningsmatcher per månad</h6>
+                            <div style="position:relative;height:200px"><canvas id="chartClubMatches"></canvas></div>
+                            <small class="text-muted" id="clubMatches30dLine"></small>
+                        </div></div>
+                    </div>
+                    <div class="col-md-5">
+                        <div class="card h-100"><div class="card-body">
+                            <h6 class="card-title">Träningsresultat per disciplin (12 mån)</h6>
+                            <div class="stat-bars" id="clubScoresBars"></div>
+                            <small class="text-muted d-block mt-2" id="clubScores30dLine"></small>
+                        </div></div>
+                    </div>
+                </div>
+                <div class="card" id="clubTopMembersCard"><div class="card-body">
+                    <h6 class="card-title">
+                        Mest aktiva skyttar (30 dagar)
+                        <i class="bi bi-info-circle ms-1" data-bs-toggle="tooltip"
+                           title="Topp 5 medlemmar efter antal registrerade träningsresultat senaste 30 dagar. En anledning att skicka uppmuntran!"></i>
+                    </h6>
+                    <ul class="list-group list-group-flush" id="clubTopMembersList"></ul>
+                </div></div>
+            </div>
+        </details>
+
+        <details class="stat-group card mb-2" id="grpCompetitions">
+            <summary class="card-body d-flex align-items-center flex-wrap gap-2 py-3">
+                <strong>Tävlingar</strong>
+                <span class="text-muted small flex-grow-1" id="grpCompetitionsSum"></span>
+            </summary>
+            <div class="card-body pt-0">
+                <div class="row g-3 mb-3" id="clubCompetitionsRow">
+                    <div class="col-md-5">
+                        <div class="card h-100"><div class="card-body">
+                            <h6 class="card-title">Tävlingar klubben arrangerar, per disciplin</h6>
+                            <p class="text-muted small mb-2">I år.</p>
+                            <div class="stat-bars" id="clubCompByDisciplineBars"></div>
+                        </div></div>
+                    </div>
+                    <div class="col-md-7">
+                        <div class="card h-100"><div class="card-body">
+                            <h6 class="card-title">Största tävlingar klubben arrangerar</h6>
+                            <p class="text-muted small mb-2">Efter antal anmälda, från alla klubbar.</p>
+                            <div class="table-responsive">
+                                <table class="table table-sm mb-0">
+                                    <thead><tr><th>Tävling</th><th>Disciplin</th><th class="text-end">Anmälda</th></tr></thead>
+                                    <tbody id="clubTopCompetitionsBody"><tr><td colspan="3" class="text-center text-muted">Laddar...</td></tr></tbody>
+                                </table>
+                            </div>
+                        </div></div>
+                    </div>
+                </div>
+
+                <h6 class="text-muted text-uppercase small mb-2">
+                    Klubbens skyttar tävlar
+                    <i class="bi bi-info-circle ms-1" data-bs-toggle="tooltip"
+                       title="Räknas på klubben som skytten tävlar för på anmälan, inte på huvudklubben. Gäller alla tävlingar i landet, oavsett arrangör. Bara tävlingar som redan hållits."></i>
+                </h6>
+                <div id="clubShootersBody"><div class="text-muted small">Laddar...</div></div>
+            </div>
+        </details>
+
+        <details class="stat-group card mb-2" id="grpMedals">
+            <summary class="card-body d-flex align-items-center flex-wrap gap-2 py-3">
+                <strong>Standardmedaljer</strong>
+                <span class="text-muted small flex-grow-1" id="grpMedalsSum"></span>
+            </summary>
+            <div class="card-body pt-0">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                    <div class="btn-group btn-group-sm" role="group" aria-label="År" id="clubMedalYears"></div>
+                    <span class="text-muted small">Brons ger 1 poäng, silver 2. Siffran i parentes är medaljer som ännu inte verifierats.</span>
+                </div>
+                <div id="clubMedalsBody"><div class="text-muted small">Laddar...</div></div>
+            </div>
+        </details>
+
+        <details class="stat-group card mb-3" id="grpActivities">
+            <summary class="card-body d-flex align-items-center flex-wrap gap-2 py-3">
+                <strong>Klubbaktiviteter</strong>
+                <span class="text-muted small flex-grow-1" id="grpActivitiesSum"></span>
+            </summary>
+            <div class="card-body pt-0">
+                <div class="row g-3">
+                    <div class="col-md-7">
+                        <div class="card h-100"><div class="card-body">
+                            <h6 class="card-title">Händelser per månad (i år)</h6>
+                            <div style="position:relative;height:200px"><canvas id="chartClubEventsPerMonth"></canvas></div>
+                        </div></div>
+                    </div>
+                    <div class="col-md-5">
+                        <div class="card h-100"><div class="card-body">
+                            <h6 class="card-title">Händelser per typ (i år)</h6>
+                            <div class="stat-bars" id="clubEventsByTypeBars"></div>
+                        </div></div>
+                    </div>
+                </div>
+            </div>
+        </details>
 
         <small class="text-muted">
             Statistik beräknas på medlemmar med denna klubb som primärklubb.
@@ -223,413 +299,458 @@
 (function () {
     var chartInstances = {};
     var loadedOnce = false;
+    var state = { stats: null, eng: null, canEmail: false, listRows: [], listBucket: null, medalYear: null };
 
-    function destroyChart(id) {
-        if (chartInstances[id]) { chartInstances[id].destroy(); chartInstances[id] = null; }
-    }
+    function $(id) { return document.getElementById(id); }
+    function escapeHtml(str) { var d = document.createElement('div'); d.textContent = (str === null || str === undefined) ? '' : String(str); return d.innerHTML; }
+    function destroyChart(id) { if (chartInstances[id]) { chartInstances[id].destroy(); chartInstances[id] = null; } }
+    function clubIdOf() { var c = $('clubStatisticsContainer'); return c ? c.getAttribute('data-club-id') : ''; }
 
     function getColors() {
         var style = getComputedStyle(document.documentElement);
         return {
             primary: style.getPropertyValue('--chart-primary').trim() || '#0d6efd',
             success: style.getPropertyValue('--chart-success').trim() || '#198754',
-            warning: style.getPropertyValue('--chart-warning').trim() || '#ffc107',
-            danger:  style.getPropertyValue('--chart-danger').trim()  || '#dc3545',
             info:    style.getPropertyValue('--chart-info').trim()    || '#0dcaf0',
             text:    style.getPropertyValue('--chart-text').trim()    || '#212529',
             grid:    style.getPropertyValue('--chart-grid').trim()    || 'rgba(0,0,0,0.1)'
         };
     }
 
-    function escapeHtml(str) {
-        var d = document.createElement('div'); d.textContent = str || ''; return d.innerHTML;
-    }
-
     function formatMonth(yyyymm) {
         if (!yyyymm) return '';
         var parts = yyyymm.split('-');
         var months = ['Jan','Feb','Mar','Apr','Maj','Jun','Jul','Aug','Sep','Okt','Nov','Dec'];
-        var m = parseInt(parts[1], 10);
-        return months[m - 1] + ' ' + parts[0].slice(-2);
+        return months[parseInt(parts[1], 10) - 1] + ' ' + parts[0].slice(-2);
     }
 
-    window.loadClubStatistics = function (force) {
-        var container = document.getElementById('clubStatisticsContainer');
-        if (!container) return;
-        var clubId = container.getAttribute('data-club-id');
-        if (!clubId) return;
+    function getJson(path, params) {
+        var q = Object.keys(params || {}).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+        return fetch('/umbraco/surface/ClubStatistics/' + path + '?' + q).then(function (r) { return r.json(); });
+    }
 
-        var loading = document.getElementById('clubStatsLoading');
-        var content = document.getElementById('clubStatsContent');
-        var errBox  = document.getElementById('clubStatsError');
-        var btn     = document.getElementById('refreshClubStatsBtn');
+    function sum(arr, f) { return (arr || []).reduce(function (a, x) { return a + (f ? f(x) : x); }, 0); }
 
-        loading.style.display = '';
-        content.style.display = 'none';
-        errBox.classList.add('d-none');
-        if (btn) btn.disabled = true;
+    // ── Liggande staplar (CSS, inga diagram) ────────────────────────────────────────────
+    // items: [{label, count, text?, low?}] — staplarna skalas mot den största.
+    // scaleMax (valfri): staplarna visar andel av en given summa (t.ex. alla medlemmar) i stället för andel av den största raden.
+    function barList(el, items, emptyText, scaleMax) {
+        if (!items || items.length === 0) { el.innerHTML = '<div class="text-muted small">' + escapeHtml(emptyText || 'Inget att visa.') + '</div>'; return; }
+        var max = scaleMax || Math.max.apply(null, items.map(function (i) { return i.count; })) || 1;
+        el.innerHTML = items.map(function (i) {
+            var w = Math.round(i.count * 100 / max);
+            return '<div class="stat-bar-row"><span class="text-truncate" title="' + escapeHtml(i.label) + '">' + escapeHtml(i.label) + '</span>'
+                 + '<span class="stat-bar-track"><span class="stat-bar-fill' + (i.low ? ' low' : '') + '" style="width:' + w + '%"></span></span>'
+                 + '<span class="stat-bar-val">' + escapeHtml(i.text !== undefined ? i.text : i.count) + '</span></div>';
+        }).join('');
+    }
 
-        var url = '/umbraco/surface/ClubStatistics/GetClubStatistics?clubId=' + encodeURIComponent(clubId)
-                + '&force=' + (force ? 'true' : 'false');
+    // ── Stapeldiagram (Chart.js) skapas först när gruppen är öppen: ett diagram i en stängd <details> får bredd 0 ────
+    function barChart(canvasId, labels, data, color, horizontal) {
+        var colors = getColors();
+        destroyChart(canvasId);
+        var canvas = $(canvasId);
+        if (!canvas) return;
+        var axisNum = { beginAtZero: true, ticks: { precision: 0, color: colors.text }, grid: { color: colors.grid } };
+        var axisCat = { ticks: { color: colors.text }, grid: { display: false } };
+        chartInstances[canvasId] = new Chart(canvas, {
+            type: 'bar',
+            data: { labels: labels, datasets: [{ data: data, backgroundColor: color + 'cc', borderColor: color, borderWidth: 1 }] },
+            options: {
+                indexAxis: horizontal ? 'y' : 'x',
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: horizontal ? { x: axisNum, y: axisCat } : { y: axisNum, x: axisCat }
+            }
+        });
+    }
 
-        fetch(url)
-            .then(function (r) { return r.json(); })
-            .then(function (resp) {
-                loading.style.display = 'none';
-                if (btn) btn.disabled = false;
-                if (!resp.success) {
-                    errBox.classList.remove('d-none');
-                    document.getElementById('clubStatsErrorMessage').textContent = resp.message || 'Okänt fel';
-                    return;
-                }
-                content.style.display = '';
-                renderClubStatistics(resp.data);
-            })
-            .catch(function (err) {
-                loading.style.display = 'none';
-                if (btn) btn.disabled = false;
-                errBox.classList.remove('d-none');
-                document.getElementById('clubStatsErrorMessage').textContent = err.message || 'Nätverksfel';
-            });
+    var chartBuilders = {
+        grpGrowth: function (d) {
+            var c = getColors();
+            var nm = d.newMembersPerMonth || [];
+            barChart('chartClubNewMembers', nm.map(function (x) { return formatMonth(x.month); }), nm.map(function (x) { return x.count; }), c.primary);
+            var lv = d.membersByLevel || [];
+            barChart('chartClubLevels', lv.map(function (x) { return 'Nivå ' + x.level; }), lv.map(function (x) { return x.count; }), c.success, true);
+        },
+        grpTraining: function (d) {
+            var tm = d.trainingMatchesPerMonth || [];
+            barChart('chartClubMatches', tm.map(function (x) { return formatMonth(x.month); }), tm.map(function (x) { return x.count; }), getColors().info);
+        },
+        grpActivities: function (d) {
+            var pm = (d.clubActivities && d.clubActivities.perMonth) || [];
+            barChart('chartClubEventsPerMonth', pm.map(function (x) { return formatMonth(x.month); }), pm.map(function (x) { return x.count; }), getColors().success);
+        }
     };
 
-    function renderClubStatistics(d) {
-        var colors = getColors();
+    function ensureCharts(groupId) {
+        if (!state.stats || !chartBuilders[groupId]) return;
+        var g = $(groupId);
+        if (g && g.open) chartBuilders[groupId](state.stats);
+    }
 
-        // Section A — summary
-        document.getElementById('clubStatTotalMembers').textContent = d.summary.totalMembers;
-        document.getElementById('clubStatNewMembers30d').textContent = d.summary.newMembers30d > 0
-            ? '+' + d.summary.newMembers30d + ' senaste 30d' : '';
-        document.getElementById('clubStatActive30d').textContent = d.summary.active30d;
-        document.getElementById('clubStatActive30dMedian').textContent = d.summary.comparableClubCount > 0
-            ? 'snitt jämförbar klubb: ' + d.summary.active30dMedian : '';
-        document.getElementById('clubStatUpcomingEvents').textContent = d.summary.upcomingEvents;
-        document.getElementById('clubStatCompetitionsYear').textContent = d.summary.competitionsThisYear;
+    // ── Huvudstatistiken (som förut, omgrupperad) ───────────────────────────────────────
+    function renderStats(d) {
+        state.stats = d;
+        var s = d.summary;
+        $('clubStatTotalMembers').textContent = s.totalMembers;
+        $('clubStatNewMembers30d').textContent = s.newMembers30d > 0 ? '+' + s.newMembers30d + ' senaste 30 dagar' : '';
+        $('clubStatUpcomingEvents').textContent = s.upcomingEvents;
+        $('clubStatCompetitionsYear').textContent = s.competitionsThisYear;
 
-        var growthLine = document.getElementById('clubGrowthLine');
-        if (d.summary.growthPct12m !== undefined) {
-            var s = (d.summary.growthPct12m >= 0 ? '+' : '') + d.summary.growthPct12m + '% tillväxt 12 mån';
-            if (d.summary.comparableClubCount > 0) {
-                s += ' (jämförbar klubb: ' + (d.summary.growthPct12mMedian >= 0 ? '+' : '') + d.summary.growthPct12mMedian + '%)';
-            }
-            growthLine.textContent = s;
-        }
-
-        // Section B — nudges
-        var nudgesEl = document.getElementById('clubNudges');
-        var nudges = [];
-        if (d.nudges.pendingApprovals > 0) {
-            nudges.push({
-                type: 'warning',
-                icon: 'bi-person-plus',
-                text: d.nudges.pendingApprovals + ' medlemmar väntar på godkännande',
-                cta: { tab: 'members-tab', label: 'Hantera' }
-            });
-        }
-        if (d.nudges.inactive90d > 0) {
-            nudges.push({
-                type: 'info',
-                icon: 'bi-person-dash',
-                text: d.nudges.inactive90d + ' medlemmar har inte loggat in på 90 dagar — kanske dags att höra av sig?',
-                cta: { tab: 'members-tab', label: 'Visa medlemmar' }
-            });
-        }
-        if (d.nudges.noEventsThisYear) {
-            nudges.push({
-                type: 'warning',
-                icon: 'bi-calendar-x',
-                text: 'Klubben har inga publicerade händelser i år — lägg till en träning, städning eller socialt event.',
-                cta: { tab: 'events-tab', label: 'Skapa händelse' }
-            });
-        }
-        if (d.nudges.noSkjutledare) {
-            nudges.push({
-                type: 'warning',
-                icon: 'bi-shield-exclamation',
-                text: 'Klubben saknar utsedd Skjutledare. Tilldela en betrodd medlem rollen via Medlemmar-fliken.',
-                cta: { tab: 'members-tab', label: 'Tilldela roll' }
-            });
-        }
-        if (d.nudges.noForeningsinstruktor) {
-            nudges.push({
-                type: 'danger',
-                icon: 'bi-mortarboard',
-                text: 'Klubben saknar Föreningsinstruktör — krav från SPSF. Kontakta kretsens kretsinstruktör för utbildning.',
-                cta: { tab: 'certifications-tab', label: 'Hantera certifieringar' }
-            });
-        }
         if (d.instructors) {
-            var instr = d.instructors;
-            var summary = (instr.foreningsinstruktor || 0) + ' F · '
-                        + (instr.vapenkontrollant || 0) + ' V · '
-                        + (instr.banlaggare || 0) + ' B';
-            // Render below the summary cards as small text
-            var existing = document.getElementById('clubInstructorSummary');
-            if (!existing) {
-                var holder = document.createElement('div');
-                holder.id = 'clubInstructorSummary';
-                holder.className = 'mb-3 small text-muted';
-                holder.innerHTML = '<i class="bi bi-mortarboard me-1"></i>Instruktörer i klubben: <strong>' + summary
-                                 + '</strong> <span class="ms-2 text-muted">(F = Föreningsinstruktör, V = Vapenkontrollant, B = Banläggare)</span>';
-                document.getElementById('clubNudges').parentNode.insertBefore(holder, document.getElementById('clubNudges'));
-            } else {
-                existing.querySelector('strong').textContent = summary;
-            }
+            $('clubInstructorSummary').innerHTML = '<i class="bi bi-mortarboard me-1"></i>Instruktörer i klubben: <strong>'
+                + (d.instructors.foreningsinstruktor || 0) + ' F · ' + (d.instructors.vapenkontrollant || 0) + ' V · ' + (d.instructors.banlaggare || 0) + ' B</strong>'
+                + ' <span class="ms-2">(F = Föreningsinstruktör, V = Vapenkontrollant, B = Banläggare)</span>';
         }
 
-        if (nudges.length === 0) {
-            nudgesEl.innerHTML = '';
-        } else {
-            nudgesEl.innerHTML = nudges.map(function (n) {
-                return '<div class="alert alert-' + n.type + ' d-flex align-items-center mb-2 py-2">'
-                     + '  <i class="bi ' + n.icon + ' me-2 fs-5"></i>'
-                     + '  <div class="flex-grow-1">' + escapeHtml(n.text) + '</div>'
-                     + '  <button type="button" class="btn btn-sm btn-outline-' + n.type + '"'
-                     + '          onclick="document.getElementById(\'' + n.cta.tab + '\').click()">'
-                     + escapeHtml(n.cta.label) + '</button>'
-                     + '</div>';
-            }).join('');
-        }
+        // Tillväxt
+        var new12 = sum(d.newMembersPerMonth, function (x) { return x.count; });
+        var growth = (s.growthPct12m >= 0 ? '+' : '') + s.growthPct12m + ' %';
+        var growthSum = new12 + ' nya på 12 månader, ' + growth;
+        if (s.comparableClubCount > 0) growthSum += ' · jämförbar klubb ' + (s.growthPct12mMedian >= 0 ? '+' : '') + s.growthPct12mMedian + ' %';
+        $('grpGrowthSum').textContent = growthSum;
+        $('clubGrowthLine').textContent = '';
 
-        // Section C — new members per month
-        destroyChart('chartClubNewMembers');
-        var nm = d.newMembersPerMonth || [];
-        chartInstances['chartClubNewMembers'] = new Chart(document.getElementById('chartClubNewMembers'), {
-            type: 'bar',
-            data: {
-                labels: nm.map(function (x) { return formatMonth(x.month); }),
-                datasets: [{
-                    label: 'Nya medlemmar',
-                    data: nm.map(function (x) { return x.count; }),
-                    backgroundColor: colors.primary + 'cc',
-                    borderColor: colors.primary,
-                    borderWidth: 1
-                }]
-            },
-            options: {
-                responsive: true, maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
-                scales: {
-                    y: { beginAtZero: true, ticks: { precision: 0, color: colors.text }, grid: { color: colors.grid } },
-                    x: { ticks: { color: colors.text }, grid: { display: false } }
-                }
-            }
-        });
+        // Träning
+        $('grpTrainingSum').textContent = d.trainingMatches30d + ' matcher och ' + d.trainingScores30d + ' resultat senaste 30 dagarna';
+        var matchLine = d.trainingMatches30d + ' matcher senaste 30 dagarna';
+        if (s.comparableClubCount > 0) matchLine += ' (jämförbar klubb: ' + d.trainingMatches30dMedian + ')';
+        $('clubMatches30dLine').textContent = matchLine;
+        var scoresLine = d.trainingScores30d + ' resultat senaste 30 dagarna';
+        if (s.comparableClubCount > 0) scoresLine += ' (jämförbar klubb: ' + d.trainingScores30dMedian + ')';
+        $('clubScores30dLine').textContent = scoresLine;
+        barList($('clubScoresBars'), (d.trainingScoresByDiscipline || []).map(function (x) { return { label: x.discipline, count: x.count }; }), 'Inga träningsresultat.');
 
-        // Section C — members by Skyttetrappan level
-        destroyChart('chartClubLevels');
-        var lv = d.membersByLevel || [];
-        chartInstances['chartClubLevels'] = new Chart(document.getElementById('chartClubLevels'), {
-            type: 'bar',
-            data: {
-                labels: lv.map(function (x) { return 'Nivå ' + x.level; }),
-                datasets: [{
-                    label: 'Medlemmar',
-                    data: lv.map(function (x) { return x.count; }),
-                    backgroundColor: colors.success + 'cc',
-                    borderColor: colors.success,
-                    borderWidth: 1
-                }]
-            },
-            options: {
-                indexAxis: 'y',
-                responsive: true, maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
-                scales: {
-                    x: { beginAtZero: true, ticks: { precision: 0, color: colors.text }, grid: { color: colors.grid } },
-                    y: { ticks: { color: colors.text }, grid: { display: false } }
-                }
-            }
-        });
-
-        // Section D — training matches
-        destroyChart('chartClubMatches');
-        var tm = d.trainingMatchesPerMonth || [];
-        chartInstances['chartClubMatches'] = new Chart(document.getElementById('chartClubMatches'), {
-            type: 'bar',
-            data: {
-                labels: tm.map(function (x) { return formatMonth(x.month); }),
-                datasets: [{
-                    label: 'Matcher',
-                    data: tm.map(function (x) { return x.count; }),
-                    backgroundColor: colors.info + 'cc',
-                    borderColor: colors.info,
-                    borderWidth: 1
-                }]
-            },
-            options: {
-                responsive: true, maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
-                scales: {
-                    y: { beginAtZero: true, ticks: { precision: 0, color: colors.text }, grid: { color: colors.grid } },
-                    x: { ticks: { color: colors.text }, grid: { display: false } }
-                }
-            }
-        });
-        var matchLine = d.trainingMatches30d + ' matcher senaste 30d';
-        if (d.summary.comparableClubCount > 0) matchLine += ' (jämförbar klubb: ' + d.trainingMatches30dMedian + ')';
-        document.getElementById('clubMatches30dLine').textContent = matchLine;
-
-        // Section D — training scores by discipline
-        destroyChart('chartClubScores');
-        var ts = d.trainingScoresByDiscipline || [];
-        var disciplinePalette = ['#0d6efd', '#198754', '#ffc107', '#dc3545', '#6f42c1', '#fd7e14'];
-        chartInstances['chartClubScores'] = new Chart(document.getElementById('chartClubScores'), {
-            type: 'doughnut',
-            data: {
-                labels: ts.map(function (x) { return x.discipline; }),
-                datasets: [{
-                    data: ts.map(function (x) { return x.count; }),
-                    backgroundColor: ts.map(function (_, i) { return disciplinePalette[i % disciplinePalette.length]; }),
-                    borderWidth: 1
-                }]
-            },
-            options: {
-                responsive: true, maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom' } }
-            }
-        });
-        var scoresLine = d.trainingScores30d + ' resultat senaste 30d';
-        if (d.summary.comparableClubCount > 0) scoresLine += ' (jämförbar klubb: ' + d.trainingScores30dMedian + ')';
-        document.getElementById('clubScores30dLine').textContent = scoresLine;
-
-        // Section E — competitions by discipline (doughnut) + biggest competitions table
-        var disciplinePalette = ['#0d6efd', '#198754', '#ffc107', '#dc3545', '#6f42c1', '#fd7e14', '#20c997', '#e83e8c', '#0dcaf0', '#6c757d'];
-        function disciplineColor(disc, i) { return disciplinePalette[i % disciplinePalette.length]; }
-
-        var compRow = document.getElementById('clubCompetitionsRow');
-        var byDisc = d.competitionsByDiscipline || [];
-        var topComps = d.topCompetitions || [];
-        if (byDisc.length === 0 && topComps.length === 0) {
-            compRow.style.display = 'none';
-        } else {
-            compRow.style.display = '';
-
-            destroyChart('chartClubCompetitionsByDiscipline');
-            chartInstances['chartClubCompetitionsByDiscipline'] = new Chart(document.getElementById('chartClubCompetitionsByDiscipline'), {
-                type: 'doughnut',
-                data: {
-                    labels: byDisc.map(function (x) { return x.discipline + ' (' + x.count + ')'; }),
-                    datasets: [{
-                        data: byDisc.map(function (x) { return x.count; }),
-                        backgroundColor: byDisc.map(function (x, i) { return disciplineColor(x.discipline, i); }),
-                        borderWidth: 2
-                    }]
-                },
-                options: {
-                    responsive: true, maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            position: 'bottom',
-                            labels: { color: colors.text, usePointStyle: true, pointStyle: 'circle', padding: 12 }
-                        }
-                    }
-                }
-            });
-
-            var topBody = document.getElementById('clubTopCompetitionsBody');
-            if (topComps.length === 0) {
-                topBody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">Inga tävlingar att visa</td></tr>';
-            } else {
-                topBody.innerHTML = topComps.map(function (c, i) {
-                    return '<tr>'
-                         + '<td>' + escapeHtml(c.name) + '</td>'
-                         + '<td><span class="badge" style="background-color:' + disciplineColor(c.discipline, i) + '">' + escapeHtml(c.discipline) + '</span></td>'
-                         + '<td class="text-end">' + c.registrations + '</td>'
-                         + '</tr>';
-                }).join('');
-            }
-        }
-
-        // Section F — Klubbaktiviteter (events stats)
-        if (d.clubActivities) {
-            var thisYear = new Date().getFullYear();
-            document.getElementById('clubEventsYear').textContent = d.clubActivities.eventsThisYear;
-            document.getElementById('clubEvents30d').textContent = d.clubActivities.events30d > 0
-                ? '+' + d.clubActivities.events30d + ' senaste 30d' : '';
-            document.getElementById('clubEventsLastYear').textContent = d.clubActivities.eventsLastYear;
-            document.getElementById('clubLabelLastYear').textContent = String(thisYear - 1);
-            document.getElementById('clubEventsYearBefore').textContent = d.clubActivities.eventsYearBefore;
-            document.getElementById('clubLabelYearBefore').textContent = String(thisYear - 2);
-
-            var eventTypePalette = { 'Tävling': '#dc3545', 'Träning': '#198754', 'Städning': '#ffc107', 'Möte': '#0d6efd', 'Socialt': '#6f42c1', 'Annat': '#6c757d' };
-            destroyChart('chartClubEventsByType');
-            var byType = d.clubActivities.byType || [];
-            chartInstances['chartClubEventsByType'] = new Chart(document.getElementById('chartClubEventsByType'), {
-                type: 'doughnut',
-                data: {
-                    labels: byType.map(function (x) { return x.type + ' (' + x.count + ')'; }),
-                    datasets: [{
-                        data: byType.map(function (x) { return x.count; }),
-                        backgroundColor: byType.map(function (x, i) { return eventTypePalette[x.type] || disciplinePalette[i % disciplinePalette.length]; }),
-                        borderWidth: 2
-                    }]
-                },
-                options: {
-                    responsive: true, maintainAspectRatio: false,
-                    plugins: { legend: { position: 'right', labels: { color: colors.text, usePointStyle: true, pointStyle: 'circle', padding: 8, font: { size: 11 } } } }
-                }
-            });
-
-            destroyChart('chartClubEventsPerMonth');
-            var perMonth = d.clubActivities.perMonth || [];
-            chartInstances['chartClubEventsPerMonth'] = new Chart(document.getElementById('chartClubEventsPerMonth'), {
-                type: 'bar',
-                data: {
-                    labels: perMonth.map(function (x) { return formatMonth(x.month); }),
-                    datasets: [{
-                        label: 'Events',
-                        data: perMonth.map(function (x) { return x.count; }),
-                        backgroundColor: colors.success + 'cc',
-                        borderColor: colors.success,
-                        borderWidth: 1
-                    }]
-                },
-                options: {
-                    responsive: true, maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        y: { beginAtZero: true, ticks: { precision: 0, color: colors.text }, grid: { color: colors.grid } },
-                        x: { ticks: { color: colors.text }, grid: { display: false } }
-                    }
-                }
-            });
-        }
-
-        // Section G — top active members
-        var topList = document.getElementById('clubTopMembersList');
         var top = d.topActiveMembers || [];
-        if (top.length === 0) {
-            document.getElementById('clubTopMembersCard').style.display = 'none';
-        } else {
-            document.getElementById('clubTopMembersCard').style.display = '';
-            topList.innerHTML = top.map(function (m, i) {
-                return '<li class="list-group-item d-flex justify-content-between align-items-center">'
-                     + '<span><span class="badge bg-secondary me-2">#' + (i + 1) + '</span>' + escapeHtml(m.name) + '</span>'
-                     + '<span class="badge bg-primary rounded-pill">' + m.scoreCount + '</span>'
-                     + '</li>';
+        $('clubTopMembersCard').style.display = top.length === 0 ? 'none' : '';
+        $('clubTopMembersList').innerHTML = top.map(function (m, i) {
+            return '<li class="list-group-item d-flex justify-content-between align-items-center">'
+                 + '<span><span class="badge bg-secondary me-2">#' + (i + 1) + '</span>' + escapeHtml(m.name) + '</span>'
+                 + '<span class="badge bg-primary rounded-pill">' + m.scoreCount + '</span></li>';
+        }).join('');
+
+        // Tävlingar klubben arrangerar
+        barList($('clubCompByDisciplineBars'), (d.competitionsByDiscipline || []).map(function (x) { return { label: x.discipline, count: x.count }; }), 'Klubben har inte arrangerat några tävlingar i år.');
+        var topComps = d.topCompetitions || [];
+        $('clubTopCompetitionsBody').innerHTML = topComps.length === 0
+            ? '<tr><td colspan="3" class="text-center text-muted">Inga tävlingar att visa</td></tr>'
+            : topComps.map(function (c) {
+                return '<tr><td>' + escapeHtml(c.name) + '</td><td>' + escapeHtml(c.discipline) + '</td><td class="text-end">' + c.registrations + '</td></tr>';
             }).join('');
+        updateCompetitionsSummary();
+
+        // Klubbaktiviteter
+        var ca = d.clubActivities;
+        if (ca) {
+            $('grpActivitiesSum').textContent = ca.eventsThisYear + ' händelser i år, ' + ca.eventsLastYear + ' förra året';
+            barList($('clubEventsByTypeBars'), (ca.byType || []).map(function (x) { return { label: x.type, count: x.count }; }), 'Inga händelser i år.');
         }
 
-        // Footer
-        var compEl = document.getElementById('clubComparableCountLine');
-        if (d.summary.comparableClubCount > 0) {
-            compEl.textContent = '(' + d.summary.comparableClubCount + ' jämförbara klubbar)';
-        } else {
-            compEl.textContent = '';
+        if (s.comparableClubCount > 0) $('clubComparableCountLine').textContent = '(' + s.comparableClubCount + ' jämförbara klubbar)';
+
+        Object.keys(chartBuilders).forEach(ensureCharts);
+        renderTodo();
+    }
+
+    // ── Att göra denna vecka ────────────────────────────────────────────────────────────
+    // Tre syns, resten bakom "Visa fler". Knappar till flikar visas bara när fliken finns (styrelsens sida har inga).
+    function renderTodo() {
+        var st = state.stats, eng = state.eng;
+        var host = $('clubTodoList');
+        if (!st) return;
+        var n = st.nudges || {};
+        var items = [];
+        function tab(id, label) { return $(id) ? { tab: id, label: label } : null; }
+        if (n.noForeningsinstruktor) items.push({ kind: 'danger', title: 'Klubben saknar Föreningsinstruktör', sub: 'Krav från SPSF. Kontakta kretsens kretsinstruktör för utbildning.', cta: tab('certifications-tab', 'Hantera certifieringar') });
+        if (eng && eng.never > 0) items.push({ kind: 'danger', title: eng.never + (eng.never === 1 ? ' medlem har' : ' medlemmar har') + ' aldrig loggat in', sub: 'De finns i registret men har inget aktiverat konto.', cta: { list: 'never', label: 'Visa listan' }, primary: true });
+        if (n.pendingApprovals > 0) items.push({ kind: 'warning', title: n.pendingApprovals + (n.pendingApprovals === 1 ? ' medlem väntar' : ' medlemmar väntar') + ' på godkännande', sub: 'De har ansökt om medlemskap.', cta: tab('members-tab', 'Hantera') });
+        if (n.noSkjutledare) items.push({ kind: 'warning', title: 'Klubben saknar utsedd Skjutledare', sub: 'Tilldela en betrodd medlem rollen under Medlemmar.', cta: tab('members-tab', 'Tilldela roll') });
+        if (n.noEventsThisYear) items.push({ kind: 'warning', title: 'Klubben har inga publicerade händelser i år', sub: 'Lägg till en träning, städning eller socialt event.', cta: tab('events-tab', 'Skapa händelse') });
+        if (eng && eng.newNotLoggedIn > 0) items.push({ kind: 'info', title: eng.newNotLoggedIn + (eng.newNotLoggedIn === 1 ? ' ny medlem har' : ' nya medlemmar har') + ' inte loggat in', sub: 'Gick med de senaste 30 dagarna.', cta: { list: 'newNotLoggedIn', label: 'Visa listan' } });
+
+        function row(it) {
+            var btn = '';
+            if (it.cta && it.cta.list) btn = '<button type="button" class="btn btn-sm ' + (it.primary ? 'btn-primary' : 'btn-outline-primary') + '" data-todo-list="' + it.cta.list + '">' + escapeHtml(it.cta.label) + '</button>';
+            else if (it.cta && it.cta.tab) btn = '<button type="button" class="btn btn-sm btn-outline-secondary" data-todo-tab="' + it.cta.tab + '">' + escapeHtml(it.cta.label) + '</button>';
+            var color = it.kind === 'danger' ? 'text-danger' : (it.kind === 'warning' ? 'text-warning' : 'text-primary');
+            return '<div class="d-flex align-items-center gap-2 py-2 border-top flex-wrap">'
+                 + '<i class="bi bi-circle-fill ' + color + '" style="font-size:.6rem"></i>'
+                 + '<div class="flex-grow-1" style="min-width:12rem"><div class="fw-semibold">' + escapeHtml(it.title) + '</div><div class="text-muted small">' + escapeHtml(it.sub) + '</div></div>'
+                 + btn + '</div>';
+        }
+
+        if (items.length === 0) {
+            host.innerHTML = '<div class="text-muted small py-2 border-top">Inget som behöver åtgärdas just nu.</div>';
+            $('clubTodoMore').classList.add('d-none'); $('clubTodoToggle').classList.add('d-none');
+            return;
+        }
+        host.innerHTML = items.slice(0, 3).map(row).join('');
+        var rest = items.slice(3);
+        $('clubTodoRest').innerHTML = rest.map(row).join('');
+        var tg = $('clubTodoToggle');
+        if (rest.length === 0) { $('clubTodoMore').classList.add('d-none'); tg.classList.add('d-none'); }
+        else {
+            tg.classList.remove('d-none');
+            var open = !$('clubTodoMore').classList.contains('d-none');
+            tg.textContent = open ? 'Visa färre' : 'Visa ' + rest.length + ' till';
+            tg.setAttribute('aria-expanded', open ? 'true' : 'false');
         }
     }
 
-    // Lazy-load when the Statistik tab is first activated
+    // ── Medlemsengagemang och listorna bakom ────────────────────────────────────────────
+    var ENG = [
+        { key: 'active',     name: 'Aktiv',      note: 'inne senaste 30 dagarna',          color: '#198754' },
+        { key: 'occasional', name: 'Tillfällig', note: '31–90 dagar sedan',                color: '#0d6efd' },
+        { key: 'rare',       name: 'Sällan',     note: '91–365 dagar sedan',               color: '#ffc107' },
+        { key: 'dormant',    name: 'Vilande',    note: 'över 365 dagar sedan eller aldrig', color: '#adb5bd' }
+    ];
+
+    function renderEngagement(e) {
+        state.eng = e;
+        var total = e.total || 0;
+        if (total === 0) { $('clubEngBody').innerHTML = '<div class="text-muted small">Klubben har inga godkända medlemmar ännu.</div>'; $('clubEngSub').textContent = ''; renderTodo(); return; }
+        $('clubEngSub').textContent = 'Av klubbens ' + total + ' medlemmar. Klicka på en rad för att se vilka.';
+        var pct = function (n) { return Math.round(n * 100 / total); };
+        var html = '<div class="stat-stack mb-3" aria-hidden="true">'
+            + ENG.map(function (b) { return '<span style="width:' + (e[b.key] * 100 / total) + '%;background:' + b.color + '"></span>'; }).join('') + '</div>';
+        html += ENG.map(function (b) {
+            return '<button type="button" class="stat-row" data-eng="' + b.key + '"><span class="stat-dot" style="background:' + b.color + '"></span>'
+                 + '<span class="flex-grow-1"><span class="d-block">' + b.name + '</span><small class="text-muted">' + b.note + '</small></span>'
+                 + '<span class="text-nowrap">' + e[b.key] + ' <small class="text-muted">· ' + pct(e[b.key]) + ' %</small></span><span class="text-muted">&rsaquo;</span></button>';
+        }).join('');
+        html += '<button type="button" class="stat-row ms-4" style="width:calc(100% - 1.5rem)" data-eng="never"><span class="flex-grow-1"><span class="d-block">varav aldrig inloggade</span></span>'
+             + '<span>' + e.never + '</span><span class="text-muted">&rsaquo;</span></button>';
+        var cmp = state.stats && state.stats.summary && state.stats.summary.comparableClubCount > 0
+            ? '<p class="small text-muted mb-0 mt-2">Jämförbar klubb: ' + state.stats.summary.active30dMedian + ' aktiva senaste 30 dagarna (median).</p>' : '';
+        $('clubEngBody').innerHTML = html + cmp;
+        renderTodo();
+    }
+
+    var LIST_TITLES = {
+        active: 'Aktiva, senaste 30 dagarna', occasional: 'Tillfälliga, 31–90 dagar sedan', rare: 'Sällan, 91–365 dagar sedan',
+        dormant: 'Vilande, över 365 dagar eller aldrig', never: 'Har aldrig loggat in', newNotLoggedIn: 'Nya medlemmar som inte loggat in'
+    };
+    var LIST_NOTES = {
+        never: 'Konton som skapades vid import eller inbjudan men aldrig aktiverades. De är viktigast att nå.',
+        newNotLoggedIn: 'Gick med de senaste 30 dagarna.'
+    };
+
+    function openEngList(bucket) {
+        var card = $('clubEngListCard');
+        $('clubEngListTitle').textContent = (LIST_TITLES[bucket] || bucket) + ' …';
+        $('clubEngListNote').textContent = '';
+        $('clubEngListBody').innerHTML = '<tr><td colspan="3" class="text-muted">Laddar...</td></tr>';
+        $('clubEngListMsg').textContent = '';
+        $('clubEngRemind').classList.add('d-none'); $('clubEngCopy').classList.add('d-none');
+        card.classList.remove('d-none');
+        document.querySelectorAll('#clubEngBody [data-eng]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-eng') === bucket); });
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+        getJson('GetClubEngagementList', { clubId: clubIdOf(), bucket: bucket }).then(function (r) {
+            if (!r.success) { $('clubEngListBody').innerHTML = '<tr><td colspan="3" class="text-danger">' + escapeHtml(r.message || 'Kunde inte hämta listan.') + '</td></tr>'; return; }
+            state.listRows = r.rows || []; state.listBucket = bucket; state.canEmail = !!r.canEmail;
+            $('clubEngListTitle').textContent = (LIST_TITLES[bucket] || bucket) + ' (' + r.total + ')';
+            var note = LIST_NOTES[bucket] || '';
+            if (r.truncated) note = (note ? note + ' ' : '') + 'Visar de första ' + state.listRows.length + ' av ' + r.total + '.';
+            $('clubEngListNote').textContent = note;
+            $('clubEngListBody').innerHTML = state.listRows.length === 0
+                ? '<tr><td colspan="3" class="text-muted">Inga medlemmar i den här gruppen.</td></tr>'
+                : state.listRows.map(function (m) {
+                    return '<tr><td>' + escapeHtml(m.name) + '</td><td class="text-nowrap">' + escapeHtml(m.since) + '</td>'
+                         + '<td class="text-nowrap" title="' + escapeHtml(m.lastSeen || '') + '">' + escapeHtml(m.ago) + '</td></tr>';
+                }).join('');
+            // Påminnelse och e-postlista: bara klubbadmin, och bara för de som inte redan är aktiva.
+            var withEmail = state.listRows.filter(function (m) { return m.email; });
+            if (state.canEmail && withEmail.length > 0) {
+                $('clubEngCopy').classList.remove('d-none');
+                if (bucket !== 'active' && typeof window.showClubEmailModal === 'function') $('clubEngRemind').classList.remove('d-none');
+            }
+        }).catch(function () { $('clubEngListBody').innerHTML = '<tr><td colspan="3" class="text-danger">Nätverksfel.</td></tr>'; });
+    }
+
+    function copyEmails() {
+        var emails = state.listRows.map(function (m) { return m.email; }).filter(function (e) { return e; });
+        var text = emails.join('; ');
+        var msg = $('clubEngListMsg');
+        function done() { msg.textContent = emails.length + ' e-postadresser kopierade.'; }
+        function fallback() {
+            var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); done(); } catch (e) { msg.textContent = 'Kunde inte kopiera. Markera och kopiera själv: ' + text; }
+            document.body.removeChild(ta);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+    }
+
+    // ── Användning ──────────────────────────────────────────────────────────────────────
+    function renderUsage(u) {
+        $('clubUsageSub').textContent = 'Medlemmar av ' + u.total + '.';
+        var items = (u.items || []);
+        barList($('clubUsageBars'), items.map(function (i) {
+            return { label: i.label, count: i.count, text: i.count + ' · ' + i.pct + ' %', low: i.pct < 20 };
+        }), 'Ingen användning att visa.', u.total);
+        var p = $('clubPraise');
+        if (u.praise) {
+            p.innerHTML = '<strong>Bäst hittills.</strong> ' + u.praise.last + ' medlemmar loggade träning senaste veckan. Bästa veckan tidigare under halvåret var ' + u.praise.previousBest + '.';
+            p.classList.remove('d-none');
+        } else p.classList.add('d-none');
+    }
+
+    // ── Tävlingar: klubbens skyttar ─────────────────────────────────────────────────────
+    var shooters = null;
+    function updateCompetitionsSummary() {
+        var arr = state.stats ? state.stats.summary.competitionsThisYear : null;
+        var t = arr === null ? '' : 'Klubben arrangerar ' + arr;
+        if (shooters) t += ' · ' + shooters.shooters + ' av klubbens skyttar har tävlat (' + shooters.starts + ' anmälningar)';
+        $('grpCompetitionsSum').textContent = t;
+    }
+
+    function kpi(label, value, sub, subClass) {
+        return '<div class="col-4"><div class="card h-100"><div class="card-body text-center py-3"><small class="text-muted d-block">' + label + '</small>'
+             + '<h3 class="mb-0">' + value + '</h3><small class="' + (subClass || 'text-muted') + '">' + (sub || '&nbsp;') + '</small></div></div></div>';
+    }
+
+    function renderShooters(s) {
+        shooters = s;
+        var html = '<div class="row g-3 mb-3">'
+            + kpi('Skyttar som tävlat', s.shooters, s.shootersPct + ' % av medlemmarna')
+            + kpi('Anmälningar', s.starts, 'i år')
+            + kpi('Första gången', s.firstTimers, 'nya tävlande i år', s.firstTimers > 0 ? 'text-success' : 'text-muted') + '</div>';
+        html += '<div class="row g-3"><div class="col-md-7"><div class="card h-100"><div class="card-body"><h6 class="card-title">Mest besökta tävlingar</h6>'
+              + '<p class="text-muted small mb-2">Antal av klubbens skyttar, oavsett arrangör.</p><div class="table-responsive"><table class="table table-sm mb-0">'
+              + '<thead><tr><th>Tävling</th><th>Arrangör</th><th class="text-end">Skyttar</th></tr></thead><tbody>'
+              + ((s.topCompetitions || []).length === 0 ? '<tr><td colspan="3" class="text-muted">Inga tävlingar att visa.</td></tr>'
+                  : s.topCompetitions.map(function (c) { return '<tr><td>' + escapeHtml(c.name) + '</td><td>' + escapeHtml(c.host) + '</td><td class="text-end">' + c.shooters + '</td></tr>'; }).join(''))
+              + '</tbody></table></div></div></div></div>'
+              + '<div class="col-md-5"><div class="card h-100"><div class="card-body"><h6 class="card-title">Tävlande skyttar per disciplin</h6><p class="text-muted small mb-2">I år.</p>'
+              + '<div class="stat-bars" id="clubShooterDisc"></div></div></div></div></div>';
+        $('clubShootersBody').innerHTML = html;
+        barList($('clubShooterDisc'), (s.byDiscipline || []).map(function (x) { return { label: x.discipline, count: x.shooters }; }), 'Ingen av klubbens skyttar har tävlat än i år.');
+        updateCompetitionsSummary();
+    }
+
+    // ── Standardmedaljer ────────────────────────────────────────────────────────────────
+    function paren(n) { return n > 0 ? ' <small class="text-muted">(+' + n + ')</small>' : ''; }
+
+    function renderMedals(m) {
+        state.medalYear = m.year;
+        $('grpMedalsSum').textContent = m.year + ': ' + m.brons + ' brons och ' + m.silver + ' silver';
+        $('clubMedalYears').innerHTML = (m.years || []).map(function (y) {
+            return '<button type="button" class="btn btn-outline-primary' + (y === m.year ? ' active' : '') + '" data-medal-year="' + y + '">' + y + '</button>';
+        }).join('');
+        var html = '<div class="row g-3 mb-3">'
+            + kpi('Brons', m.brons, m.bronsUnverified > 0 ? '+' + m.bronsUnverified + ' ej verifierade' : 'alla verifierade')
+            + kpi('Silver', m.silver, m.silverUnverified > 0 ? '+' + m.silverUnverified + ' ej verifierade' : 'alla verifierade')
+            + kpi('Poäng', m.points, m.pointsUnverified > 0 ? '+' + m.pointsUnverified + ' ej verifierade' : 'alla verifierade') + '</div>';
+        html += '<div class="card"><div class="card-body"><h6 class="card-title">Medaljer per disciplin'
+              + ' <i class="bi bi-info-circle ms-1" data-bs-toggle="tooltip" title="Medlemmar med klubben som huvudklubb. Medaljer från både egna och andras tävlingar, enligt standardmedaljregistret."></i></h6>'
+              + '<p class="text-muted small mb-2">Standardmedaljer som klubbens medlemmar vunnit under året.</p>'
+              + '<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Disciplin</th>'
+              + '<th class="text-end"><span class="stat-medal-dot" style="background:#b5733a"></span>Brons</th>'
+              + '<th class="text-end"><span class="stat-medal-dot" style="background:#8f9aa6"></span>Silver</th><th class="text-end">Medlemmar</th></tr></thead><tbody>'
+              + ((m.rows || []).length === 0 ? '<tr><td colspan="4" class="text-muted">Inga standardmedaljer registrerade för ' + m.year + '.</td></tr>'
+                  : m.rows.map(function (r) {
+                      return '<tr><td>' + escapeHtml(r.discipline) + '</td><td class="text-end">' + r.brons + paren(r.bronsUnverified) + '</td>'
+                           + '<td class="text-end">' + r.silver + paren(r.silverUnverified) + '</td><td class="text-end">' + r.members + '</td></tr>';
+                  }).join(''))
+              + '</tbody></table></div></div></div>';
+        $('clubMedalsBody').innerHTML = html;
+    }
+
+    function loadMedals(year, force) {
+        var p = { clubId: clubIdOf(), force: force ? 'true' : 'false' };
+        if (year) p.year = year;
+        getJson('GetClubMedals', p).then(function (r) {
+            if (!r.success) { $('clubMedalsBody').innerHTML = '<div class="text-danger small">' + escapeHtml(r.message || 'Kunde inte hämta standardmedaljer.') + '</div>'; return; }
+            renderMedals(r.data);
+        }).catch(function () { $('clubMedalsBody').innerHTML = '<div class="text-danger small">Nätverksfel.</div>'; });
+    }
+
+    // ── Laddning ────────────────────────────────────────────────────────────────────────
+    function failCard(id, text) { var el = $(id); if (el) el.innerHTML = '<div class="text-danger small">' + escapeHtml(text) + '</div>'; }
+
+    window.loadClubStatistics = function (force) {
+        var cid = clubIdOf();
+        if (!cid) return;
+        var loading = $('clubStatsLoading'), content = $('clubStatsContent'), errBox = $('clubStatsError'), btn = $('refreshClubStatsBtn');
+        loading.style.display = ''; content.style.display = 'none'; errBox.classList.add('d-none');
+        if (btn) btn.disabled = true;
+        state.eng = null; shooters = null; $('clubEngListCard').classList.add('d-none');
+        var f = force ? 'true' : 'false';
+
+        // Resten laddas oberoende av huvudstatistiken och fyller sina kort när de är klara.
+        getJson('GetClubEngagement', { clubId: cid, force: f }).then(function (r) {
+            if (!r.success) { failCard('clubEngBody', r.message || 'Kunde inte hämta engagemanget.'); renderTodo(); return; }
+            state.canEmail = !!r.canEmail; renderEngagement(r.data);
+        }).catch(function () { failCard('clubEngBody', 'Nätverksfel.'); });
+        getJson('GetClubUsage', { clubId: cid, force: f }).then(function (r) {
+            if (!r.success) { failCard('clubUsageBars', r.message || 'Kunde inte hämta användningen.'); return; }
+            renderUsage(r.data);
+        }).catch(function () { failCard('clubUsageBars', 'Nätverksfel.'); });
+        getJson('GetClubCompetitionShooters', { clubId: cid, force: f }).then(function (r) {
+            if (!r.success) { failCard('clubShootersBody', r.message || 'Kunde inte hämta tävlingsstatistiken.'); return; }
+            renderShooters(r.data);
+        }).catch(function () { failCard('clubShootersBody', 'Nätverksfel.'); });
+        loadMedals(null, force);
+
+        getJson('GetClubStatistics', { clubId: cid, force: f }).then(function (resp) {
+            loading.style.display = 'none'; if (btn) btn.disabled = false;
+            if (!resp.success) {
+                errBox.classList.remove('d-none');
+                $('clubStatsErrorMessage').textContent = resp.message || 'Okänt fel';
+                return;
+            }
+            content.style.display = '';
+            renderStats(resp.data);
+            // Engagemanget kan ha hunnit före huvudstatistiken (jämförelsen och Att göra behöver båda).
+            if (state.eng) renderEngagement(state.eng);
+        }).catch(function (err) {
+            loading.style.display = 'none'; if (btn) btn.disabled = false;
+            errBox.classList.remove('d-none');
+            $('clubStatsErrorMessage').textContent = err.message || 'Nätverksfel';
+        });
+    };
+
+    document.addEventListener('click', function (ev) {
+        var t = ev.target.closest ? ev.target : null;
+        if (!t || !$('clubStatisticsContainer') || !$('clubStatisticsContainer').contains(t)) return;
+        var eng = t.closest('[data-eng]'); if (eng) { openEngList(eng.getAttribute('data-eng')); return; }
+        var todoList = t.closest('[data-todo-list]'); if (todoList) { openEngList(todoList.getAttribute('data-todo-list')); return; }
+        var todoTab = t.closest('[data-todo-tab]'); if (todoTab) { var el = $(todoTab.getAttribute('data-todo-tab')); if (el) el.click(); return; }
+        var my = t.closest('[data-medal-year]'); if (my) { loadMedals(parseInt(my.getAttribute('data-medal-year'), 10), false); return; }
+        if (t.closest('#clubTodoToggle')) {
+            var more = $('clubTodoMore'); more.classList.toggle('d-none'); renderTodo(); return;
+        }
+        if (t.closest('#clubEngClose')) {
+            $('clubEngListCard').classList.add('d-none');
+            document.querySelectorAll('#clubEngBody [data-eng]').forEach(function (b) { b.classList.remove('active'); });
+            return;
+        }
+        if (t.closest('#clubEngCopy')) { copyEmails(); return; }
+        if (t.closest('#clubEngRemind')) {
+            // Det vanliga klubbmejlet, med de valda medlemmarna förbockade (Reply-To = klubben, som övriga klubbmejl).
+            if (typeof window.showClubEmailModal === 'function') {
+                window.showClubEmailModal(state.listRows.filter(function (m) { return m.email; }).map(function (m) { return m.memberId; }));
+            }
+            return;
+        }
+    });
+
     document.addEventListener('DOMContentLoaded', function () {
-        var statsTab = document.getElementById('clubstats-tab');
+        // Diagram i en stängd <details> får bredd 0 — bygg dem först när gruppen öppnas.
+        Object.keys(chartBuilders).forEach(function (gid) {
+            var g = $(gid);
+            if (g) g.addEventListener('toggle', function () { if (g.open) ensureCharts(gid); });
+        });
+        var container = $('clubStatisticsContainer');
+        var statsTab = $('clubstats-tab');
         if (statsTab) {
             statsTab.addEventListener('shown.bs.tab', function () {
-                if (!loadedOnce) {
-                    loadedOnce = true;
-                    loadClubStatistics(false);
-                }
+                if (!loadedOnce) { loadedOnce = true; loadClubStatistics(false); }
             });
+        } else if (container && container.getAttribute('data-autoload') === 'true') {
+            loadedOnce = true; loadClubStatistics(false);
         }
     });
 })();

@@ -250,7 +250,6 @@ ClubMembershipController.EndMembership
 ClubMembershipController.GetMembership
 ClubMembershipController.SaveMembership
 ClubMembershipController.SetHousehold
-ClubStatisticsController.GetClubStatistics
 ClubTrainingController.CopyPeriod
 ClubTrainingController.CopySources
 ClubTrainingController.CopyToDates

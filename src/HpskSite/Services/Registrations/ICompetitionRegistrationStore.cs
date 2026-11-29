@@ -2,6 +2,9 @@ using HpskSite.Models.Registrations;
 
 namespace HpskSite.Services.Registrations
 {
+    /// <summary>En aktiv anmälan i sin lättaste form (klubbens statistik). <c>ClubId</c> 0 = inte satt på anmälan.</summary>
+    public readonly record struct MemberStart(int MemberId, int CompetitionId, int ClubId, DateTime RegistrationDate);
+
     /// <summary>
     /// <b>Enda vägen in till tävlingsanmälningarna</b> (sajtstrukturen fas 1a —
     /// <c>notes/sajtstruktur-plan-2026-10-09.md</c>).
@@ -48,6 +51,13 @@ namespace HpskSite.Services.Registrations
         /// många medlemmar (aktivitetsmärkena). Lätt med flit: laddar inga hela anmälningar.
         /// </summary>
         IReadOnlyList<(int MemberId, int CompetitionId)> CompetitionsForMembers(IReadOnlyCollection<int> memberIds);
+
+        /// <summary>
+        /// Medlemmarnas AKTIVA anmälningar som (medlem, tävling, "tävlar för"-klubb, anmälningsdag) — en rad per
+        /// (medlem, tävling), för klubbens statistik över hur skyttarna tävlar. <c>ClubId</c> 0 = inte satt på anmälan
+        /// (läsaren faller tillbaka på medlemmens huvudklubb). Lätt med flit: laddar inga hela anmälningar.
+        /// </summary>
+        IReadOnlyList<MemberStart> StartsForMembers(IReadOnlyCollection<int> memberIds);
 
         /// <summary>Antal anmälningar per tävling. Utan lista: alla tävlingar.</summary>
         IReadOnlyDictionary<int, int> CountByCompetition(IReadOnlyCollection<int>? competitionIds = null);

@@ -211,6 +211,17 @@
             </div>
         </div>
 
+        @*
+            Klubbens Statistik för styrelsen (2026-11-29). Samma kort som i klubbadmins Statistik-flik (partialen ClubStatistics), så att
+            klubben bara har EN statistik. Värden är dold; delen "Statistik" i styrelse.js flyttar in kortet i sidan och laddar det.
+            Bara klubbstyrelser: kretsen har ingen klubbstatistik. Åtkomsten prövas av varje ändpunkt (ClubStatisticsController.AccessAsync).
+        *@
+        @if (sel.OwnerType == DocumentOwnerType.Club && !sel.ValberedningOnly)
+        {
+            ViewBag.clubId = sel.OwnerId;
+            <div id="svStatsHost" class="d-none sv-noprint">@await Html.PartialAsync("ClubStatistics")</div>
+        }
+
         <script>
             window.SV_CONFIG = {
                 ownerType: @sel.OwnerType,

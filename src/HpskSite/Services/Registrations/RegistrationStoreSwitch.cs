@@ -85,6 +85,9 @@ namespace HpskSite.Services.Registrations
         public IReadOnlyList<RegistrationRecord> ListForMember(int memberId) => Current.ListForMember(memberId);
         public IReadOnlyList<(int MemberId, int CompetitionId)> CompetitionsForMembers(IReadOnlyCollection<int> memberIds)
             => Current.CompetitionsForMembers(memberIds);
+
+        public IReadOnlyList<MemberStart> StartsForMembers(IReadOnlyCollection<int> memberIds)
+            => Current.StartsForMembers(memberIds);
         public IReadOnlyDictionary<int, int> CountByCompetition(IReadOnlyCollection<int>? competitionIds = null)
             => Current.CountByCompetition(competitionIds);
 
