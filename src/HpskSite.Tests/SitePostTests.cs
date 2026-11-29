@@ -163,12 +163,12 @@ namespace HpskSite.Tests
             Assert.False(SitePageSlugRules.Check("nyheter", SiteTemplates.Club, Array.Empty<string>(), Array.Empty<string>()).Ok);   // och en egen sida får inte heta det
         }
 
-        // ── Mejla till medlemmarna: bara publicerat, bara nivåer alla medlemmar får läsa, högst en gång, högst 250 ──
+        // ── Mejla till medlemmarna: bara publicerat, bara nivåer alla medlemmar får läsa, högst en gång, högst 200 ──
         [Theory]
         [InlineData(true, SiteVisibility.Alla, false, 10, null)]
         [InlineData(true, SiteVisibility.Inloggade, false, 10, null)]
-        [InlineData(true, SiteVisibility.Klubbmedlemmar, false, 250, null)]
-        [InlineData(true, SiteVisibility.Klubbmedlemmar, false, 251, "högst 250")]
+        [InlineData(true, SiteVisibility.Klubbmedlemmar, false, 200, null)]
+        [InlineData(true, SiteVisibility.Klubbmedlemmar, false, 201, "högst 200")]
         [InlineData(true, SiteVisibility.Klubbmedlemmar, false, 0, "inga")]
         [InlineData(true, SiteVisibility.Styrelse, false, 10, "inte")]
         [InlineData(true, SiteVisibility.Dold, false, 10, "inte")]

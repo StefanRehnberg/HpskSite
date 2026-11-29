@@ -391,6 +391,7 @@
             body: '<p class="mb-2">Mejla medlemsavgiften ' + year() + ' till <strong>' + list.length + (list.length === 1 ? ' medlem' : ' medlemmar')
                 + '</strong>, totalt <strong>' + kr(sum) + '</strong>.</p>'
                 + (choosing ? '<p class="small text-muted mb-2">' + choosing + ' saknar medlemstyp och får välja den själva på betalsidan.</p>' : '')
+                + (list.length > 200 ? '<p class="small text-muted mb-2">Högst 200 mejl skickas åt gången via pistol.nu. De första 200 skickas nu — tryck på Skicka igen för resten.</p>' : '')
                 + '<div id="cfSendWarn"></div>',
             onOk: async function () {
                 // Medlemmar som ingen rört har ingen avgift än — den skapas nu, ur samma regel som listan visar.
@@ -415,7 +416,8 @@
         var n = (data.rows || []).filter(function (r) { var s = stateOf(r); return s.billable && !s.paid && s.sent; }).length;
         openSub({
             title: 'Påminn medlemmarna', ok: 'Skicka påminnelse',
-            body: '<p class="mb-0">Mejla en påminnelse till <strong>' + n + (n === 1 ? ' medlem' : ' medlemmar') + '</strong> som inte betalat.</p>',
+            body: '<p class="mb-0">Mejla en påminnelse till <strong>' + n + (n === 1 ? ' medlem' : ' medlemmar') + '</strong> som inte betalat.</p>'
+                + (n > 200 ? '<p class="small text-danger mt-2 mb-0">Högst 200 mejl får skickas åt gången via pistol.nu, så den här påminnelsen går inte att skicka till alla på en gång.</p>' : ''),
             onOk: async function () {
                 report(await form('SendPaymentRequests', { clubId: CLUB_ID, year: year(), mode: 'reminder' }));
                 load();
@@ -494,6 +496,8 @@
     function report(s) {
         if (!s || !s.success) { msg(false, 'Mejlen gick inte att skicka. ' + ((s && s.message) || '')); return; }
         var parts = [s.sent + (s.sent === 1 ? ' medlem fick' : ' medlemmar fick') + ' ett mejl.'];
+        if (s.remaining > 0) parts.push('Högst ' + s.limit + ' mejl skickas åt gången. ' + s.remaining + (s.remaining === 1 ? ' återstår' : ' återstår')
+            + ' — tryck på Skicka igen för att skicka nästa omgång.');
         var missed = (s.noEmail || []).concat(s.failed || []);
         if (missed.length > 0) parts.push('Inget mejl gick till ' + missed.join(', ') + '. Välj Åtgärder → Kopiera betallänk på raden och skicka länken själv.');
         msg(true, parts.join(' '), missed.length > 0 ? 'warn' : 'ok');

@@ -15,11 +15,11 @@ namespace HpskSite.Services.SitePages
     /// "Mejla till medlemmarna" (Stefan 2026-11-13: kryssrutan kommer direkt efter nyheterna). <b>Ett uttryckligt val vid publicering, aldrig automatiskt, och högst EN gång per nyhet</b>
     /// (<c>MailedDate</c> tas FÖRE utskicket; ett misslyckat utskick skickas inte om). Bara en publicerad nyhet som alla medlemmar får läsa (nivå Alla, Inloggade eller Klubbmedlemmar) mejlas:
     /// en Styrelse- eller Dold-nyhet kan aldrig nå fler än den får läsas av. Mottagare = ägarens aktiva medlemmar med e-post (kretsens klubbars medlemmar för en krets, en gång per person).
-    /// Taket 250 per utskick är Simply websmtp:s gräns; fler mottagare vägras med besked (ett halvt utskick vore värre). Svaren går till föreningens kontaktadress.
+    /// Taket är <see cref="MailLimits.MaxRecipientsPerSend"/> (samma som alla utskick via pistol.nu); fler mottagare vägras med besked (ett halvt utskick vore värre). Svaren går till föreningens kontaktadress.
     /// </summary>
     public sealed class SiteNewsMailer
     {
-        public const int MaxRecipients = 250;
+        public const int MaxRecipients = MailLimits.MaxRecipientsPerSend;
         private readonly ClubRosterService _roster;
         private readonly BoardWorkService _work;
         private readonly EmailService _email;

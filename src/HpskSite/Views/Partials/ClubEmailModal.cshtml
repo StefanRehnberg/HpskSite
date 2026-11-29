@@ -102,7 +102,7 @@
                     <button class="btn btn-outline-primary" onclick="clubEmailOpenMailto()">
                         <i class="bi bi-box-arrow-up-right me-1"></i>Öppna i e-postklient
                     </button>
-                    <button class="btn btn-primary" id="clubEmailSmtpBtn" onclick="clubEmailSendViaSmtp(false)">
+                    <button class="btn btn-primary" id="clubEmailSmtpBtn" onclick="clubEmailSendViaSmtp(false)" title="Högst @HpskSite.Services.Mail.MailLimits.MaxRecipientsPerSend mottagare åt gången">
                         <i class="bi bi-send me-1"></i>Skicka via pistol.nu
                     </button>
                     <button class="btn btn-outline-secondary" id="clubEmailTestBtn" onclick="clubEmailSendViaSmtp(true)">
@@ -114,7 +114,10 @@
                 </div>
                 <small class="text-muted d-block mt-2">
                     <strong>Skicka via pistol.nu</strong> skickar det formaterade mailet direkt till de valda medlemmarna
-                    (svar går till klubbens kontakt-e-post).
+                    (svar går till klubbens kontakt-e-post). Högst <strong>@HpskSite.Services.Mail.MailLimits.MaxRecipientsPerSend mottagare</strong>
+                    åt gången: alla klubbar delar samma avsändare, och ett stort utskick kan göra att pistol.nus mejl
+                    – kvitton och lösenord också – hamnar i skräpposten hos alla. Är ni fler, välj färre mottagare
+                    eller skicka med Brevo.
                     <strong>Brevo</strong> är ett valfritt alternativ som skickar från klubbens egen avsändare.
                     "Kopiera e-postadresser" lägger adresserna i urklipp för BCC i din egen e-postklient.
                 </small>
@@ -129,6 +132,7 @@
 <script>
 (function() {
     const ceClubId = @emailClubId;
+    const ceMaxSmtp = @HpskSite.Services.Mail.MailLimits.MaxRecipientsPerSend;
     let ceRecipients = [];
     let ceHasBrevoKey = false;
     let ceClubName = '';
@@ -261,7 +265,15 @@
     function updateClubEmailCount() {
         const checked = document.querySelectorAll('.club-email-cb:checked').length;
         const total = document.querySelectorAll('.club-email-cb').length;
-        document.getElementById('clubEmailRecipientCount').textContent = `${checked} av ${total} valda`;
+        const over = checked > ceMaxSmtp;
+        const countEl = document.getElementById('clubEmailRecipientCount');
+        countEl.textContent = over
+            ? `${checked} av ${total} valda – för många för "Skicka via pistol.nu" (högst ${ceMaxSmtp} åt gången). Välj färre eller skicka med Brevo.`
+            : `${checked} av ${total} valda`;
+        countEl.classList.toggle('text-danger', over);
+        countEl.classList.toggle('text-muted', !over);
+        // Testkopian går bara till dig själv och påverkas inte av antalet valda.
+        document.getElementById('clubEmailSmtpBtn').disabled = over;
     }
 
     function getSelectedRecipients() {

@@ -706,6 +706,12 @@ namespace HpskSite.Controllers
             var members = _memberService.GetAllMembers(rows.Select(r => r.PayerMemberId!.Value).Distinct().ToArray())
                 .ToDictionary(m => m.Id);
 
+            // ⚠️ Högst MailLimits per påminnelseomgång, och vägra FÖRE första mejlet: en påminnelse lämnar inget märke på
+            //    raden, så ett andra tryck skulle mejla samma första personer igen.
+            var mailable = rows.Count(r => members.TryGetValue(r.PayerMemberId!.Value, out var pm) && !string.IsNullOrWhiteSpace(pm.Email));
+            if (mailable > HpskSite.Services.Mail.MailLimits.MaxRecipientsPerSend)
+                return Json(new { success = false, sent = 0, failed = 0, message = $"Det är {mailable} obetalda att påminna, och ett utskick via pistol.nu får ha högst {HpskSite.Services.Mail.MailLimits.MaxRecipientsPerSend}. Nå resten på annat sätt, till exempel via Kopiera e-postadresser i anmälningslistan." });
+
             int sent = 0, failed = 0, noEmail = 0;
             foreach (var r in rows)
             {

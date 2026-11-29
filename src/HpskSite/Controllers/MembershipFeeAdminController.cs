@@ -1076,22 +1076,38 @@ namespace HpskSite.Controllers
             var sent = new List<string>();
             var noEmail = new List<string>();
             var failed = new List<string>();
+            var remaining = 0;
             var feeEmails = _feeService.GetPayerEmails(MembershipFeeIssuer.Club, clubId);
             var bg = IssuerBankgiro(clubId);
             var hasSwish = IssuerHasSwish(clubId);
-            foreach (var charge in _feeService.GetChargesForClubYear(clubId, year))
+            var planned = _feeService.GetChargesForClubYear(clubId, year).Where(charge =>
             {
-                if (charge.IsRegionFee || charge.PaymentStatus == "Paid") continue;
-                if (charge.HouseholdCoveredByChargeId.HasValue) continue; // ingår i huvudmedlemmens avgift
+                if (charge.IsRegionFee || charge.PaymentStatus == "Paid") return false;
+                if (charge.HouseholdCoveredByChargeId.HasValue) return false; // ingår i huvudmedlemmens avgift
                 // 0 kr skickas inte — UTOM när medlemmen ska välja medlemstyp; då är det valet mejlet gäller.
-                if (charge.Amount <= 0 && !charge.NeedsTypeChoice) continue;
-                if (only.Count > 0 && !only.Contains(charge.Id)) continue;
-                if (mode == "unsent" && charge.IsRequestSent) continue;
-                if (mode == "reminder" && !charge.IsRequestSent) continue;
+                if (charge.Amount <= 0 && !charge.NeedsTypeChoice) return false;
+                if (only.Count > 0 && !only.Contains(charge.Id)) return false;
+                if (mode == "unsent" && charge.IsRequestSent) return false;
+                if (mode == "reminder" && !charge.IsRequestSent) return false;
+                return true;
+            }).ToList();
 
+            // ⚠️ Högst MailLimits mejl per tryck (samma tak som alla andra utskick via pistol.nu).
+            //    "unsent": de första går och resten är kvar som ej skickade (varje skickat mejl märks), så nästa tryck tar
+            //    nästa omgång. Övriga lägen (påminnelse, alla obetalda) lämnar inget märke på dem som fått mejlet, så ett
+            //    andra tryck skulle mejla samma första personer igen — där vägras utskicket FÖRE första mejlet.
+            var maxSend = HpskSite.Services.Mail.MailLimits.MaxRecipientsPerSend;
+            var mailable = planned.Count(c => !string.IsNullOrWhiteSpace(feeEmails.GetValueOrDefault(c.MemberId) ?? c.MemberEmail));
+            if (mode != "unsent" && mailable > maxSend)
+                return Json(new { success = false, message = $"Det blir {mailable} mejl, och ett utskick via pistol.nu får ha högst {maxSend}. Skicka några åt gången: välj Åtgärder på en rad och skicka mejlet därifrån." });
+
+            foreach (var charge in planned)
+            {
                 var name = charge.MemberName ?? $"Medlem {charge.MemberId}";
                 var to = feeEmails.GetValueOrDefault(charge.MemberId) ?? charge.MemberEmail;
                 if (string.IsNullOrWhiteSpace(to)) { noEmail.Add(name); continue; }
+
+                if (sent.Count + failed.Count >= maxSend) { remaining++; continue; }
 
                 bool ok;
                 try
@@ -1114,7 +1130,7 @@ namespace HpskSite.Controllers
                 if (ok) _feeService.MarkRequestSent(charge.Id);
             }
 
-            return Json(new { success = true, sent = sent.Count, noEmail, failed, pendingAgeProposals = PendingAgeProposals(clubId, year) });
+            return Json(new { success = true, sent = sent.Count, noEmail, failed, remaining, limit = maxSend, pendingAgeProposals = PendingAgeProposals(clubId, year) });
         }
 
         // ══ KRETSAVGIFTEN ═══════════════════════════════════════════════════════════════════

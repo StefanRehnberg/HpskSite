@@ -12,7 +12,11 @@ namespace HpskSite.Services.Mail
     /// </summary>
     public static class MailLimits
     {
-        /// <summary>Högsta antal mottagare i ETT utskick via sajtens e-post.</summary>
-        public const int MaxRecipientsPerSend = 250;
+        /// <summary>
+        /// Högsta antal mottagare i ETT utskick via sajtens e-post (Stefan 2026-11-29: 200, tidigare 250).
+        /// Simplys egen gräns för <c>websmtp</c> är "ingen", men Simply förbjuder nyhetsbrev och massutskick
+        /// utan att ange något tal — taket ligger därför lågt. Modalen "Skicka mail till medlemmar" visar det.
+        /// </summary>
+        public const int MaxRecipientsPerSend = 200;
     }
 }
