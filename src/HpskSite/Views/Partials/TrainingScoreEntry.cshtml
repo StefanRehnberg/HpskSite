@@ -30,6 +30,21 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
+                @* Visas efter en lyckad sparning: passet ligger i loggen, och skytten väljer att fortsätta eller vara klar.
+                   Ett pass som sparats för tidigt går alltså att fortsätta direkt, utan att veta att Ändra finns. *@
+                <div id="trainingSavedPanel" class="d-none text-center py-4" role="status">
+                    <div class="display-6 text-success mb-2"><i class="bi bi-check-circle"></i></div>
+                    <h5 class="mb-1">Resultatet har sparats</h5>
+                    <p class="text-muted mb-3">Tryckte du på Spara för tidigt? Du kan fortsätta skjuta på samma pass.</p>
+                    <div id="trainingSavedNote" class="alert alert-warning small d-none text-start"></div>
+                    <div class="d-grid gap-2 col-12 col-sm-8 mx-auto">
+                        <button type="button" class="btn btn-primary btn-lg" id="trainingContinueBtn" onclick="continueShootingSaved()">
+                            <i class="bi bi-plus-circle"></i> Fortsätt skjuta
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Klar</button>
+                    </div>
+                </div>
+
                 <form id="trainingScoreForm">
                     @Html.AntiForgeryToken()
 
@@ -393,7 +408,7 @@
                     </div>
                 </form>
             </div>
-            <div class="modal-footer">
+            <div class="modal-footer" id="trainingModalFooter">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Avbryt</button>
                 <button type="button" class="btn btn-primary" id="submitBtn" onclick="submitTrainingScore()" disabled>
                     <i class="bi bi-check-circle"></i> Spara resultat
@@ -1038,6 +1053,28 @@ function submitTrainingScore() {
     // Build payload based on entry method
     switch(selectedMethod) {
         case 'ShotByShot':
+            // ⚠️ En serie med 1–4 skott sparas aldrig (bara kompletta serier följer med). Utan den här frågan
+            // försvann den tyst — t.ex. när "Spara resultat" i fotens alltid synliga rad trycktes i stället för
+            // "KLAR SERIE" i sifferpanelen. Den tomma serien man är på väg att skjuta (0 skott) är normal och frågas inte om.
+            const unfinished = trainingEntryState.allSeries
+                .map((s, i) => ({ s, i }))
+                .filter(x => x.s.shots.length > 0 && x.s.shots.length < 5);
+            if (unfinished.length > 0) {
+                const nums = unfinished.map(x => x.s.seriesNumber);
+                const what = unfinished.length === 1
+                    ? 'Serie ' + nums[0] + ' har bara ' + unfinished[0].s.shots.length + ' av 5 skott och sparas inte.'
+                    : 'Serie ' + nums.join(', ') + ' har inte 5 skott och sparas inte.';
+                if (!confirm(what + '\n\nOK = spara passet utan ' + (unfinished.length === 1 ? 'den serien' : 'de serierna') +
+                             '.\nAvbryt = tillbaka för att skjuta klart.')) {
+                    // Ta skytten till den halvskjutna serien och till KLAR SERIE, som annars ligger utom synhåll.
+                    trainingEntryState.currentSeriesIndex = unfinished[0].i;
+                    updateSeriesDisplay();
+                    updateNavigationButtons();
+                    document.getElementById('enterBtn')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    return;
+                }
+            }
+
             // Existing shot-by-shot logic
             const completedSeries = trainingEntryState.allSeries.filter(s => s.shots.length === 5);
             if (completedSeries.length === 0) {
@@ -1205,6 +1242,15 @@ function submitTrainingScore() {
             const tagProblem = await tagSavedTrainingScore(
                 result.trainingScoreId, document.getElementById('trainingDate').value);
 
+            // Serie för serie: passet ligger i loggen, och skytten får välja att fortsätta (Ändra på en ny
+            // serie) eller vara klar. "Bara totalt" har inga serier att fortsätta med.
+            if ((selectedMethod === 'ShotByShot' || selectedMethod === 'SeriesTotal')
+                && typeof openEditScoreModal === 'function') {
+                showTrainingSavedPanel(result.trainingScoreId, tagProblem);
+                if (typeof loadResults === 'function') loadResults();
+                return;
+            }
+
             alert(tagProblem
                 ? 'Resultatet har sparats!\n\n' + tagProblem +
                   '\nDu kan ange vapnet efteråt i Vapen-kolumnen på Resultat-fliken.'
@@ -1231,6 +1277,58 @@ function submitTrainingScore() {
     });
 }
 
+
+// ── Efter sparning: fortsätt skjuta eller klar ────────────────────────────────────
+function showTrainingSavedPanel(scoreId, tagProblem) {
+    window.__trainingSavedId = scoreId;
+    const note = document.getElementById('trainingSavedNote');
+    note.textContent = tagProblem ? tagProblem + ' Du kan ange vapnet efteråt i Vapen-kolumnen på Resultat-fliken.' : '';
+    note.classList.toggle('d-none', !tagProblem);
+    document.getElementById('trainingScoreForm').classList.add('d-none');
+    document.getElementById('trainingModalFooter').classList.add('d-none');
+    document.getElementById('trainingSavedPanel').classList.remove('d-none');
+    document.getElementById('trainingContinueBtn').disabled = false;
+    document.querySelector('#addTrainingScoreModal .modal-body').scrollTop = 0;
+}
+
+function resetTrainingSavedPanel() {
+    document.getElementById('trainingSavedPanel')?.classList.add('d-none');
+    document.getElementById('trainingScoreForm')?.classList.remove('d-none');
+    document.getElementById('trainingModalFooter')?.classList.remove('d-none');
+}
+
+// Öppnar passet som just sparades i Ändra, redan på en ny serie. Samma fönster som Resultat → Ändra,
+// så allt som fungerar där (provserie, ta bort serie, ändra poäng) gäller också här.
+async function continueShootingSaved() {
+    const id = window.__trainingSavedId;
+    const btn = document.getElementById('trainingContinueBtn');
+    btn.disabled = true;
+    try {
+        const r = await (await fetch('/umbraco/surface/TrainingScoring/GetMyTrainingScores')).json();
+        const score = (r.scores || []).find(s => s.id === id);
+        if (!score) throw new Error('Passet hittades inte');
+        window.__currentEditScore = score;
+
+        const addModalEl = document.getElementById('addTrainingScoreModal');
+        addModalEl.addEventListener('hidden.bs.modal', function () {
+            openEditScoreModal();
+            const method = (score.series && score.series[0] && score.series[0].entryMethod) || 'ShotByShot';
+            if (method === 'SeriesTotal') {
+                editAddSeriesInput();
+                document.querySelector('#editSeriesInputsContainer .edit-series-input-row:last-child .edit-series-score-input')?.focus();
+            } else if (method === 'ShotByShot') {
+                editAddNewSeries();
+                // Ändra öppnas överst i formuläret; sifferpanelen ska vara det första man ser.
+                setTimeout(() => document.getElementById('editShotByShotEntry')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 400);
+            }
+        }, { once: true });
+        bootstrap.Modal.getInstance(addModalEl).hide();
+    } catch (e) {
+        console.error('Kunde inte öppna passet för att fortsätta:', e);
+        btn.disabled = false;
+        alert('Kunde inte öppna passet. Du hittar det under Resultat → ögonikonen → Ändra.');
+    }
+}
 
 // ── Vapentaggning: vilket av MINA vapen jag sköt med ──────────────────────────────
 //
@@ -1579,6 +1677,7 @@ document.addEventListener('DOMContentLoaded', function() {
             trainingDraftSuspended = true;
 
             // Reset state
+            resetTrainingSavedPanel();
             trainingEntryState = {
                 currentSeriesIndex: 0,
                 allSeries: [{ seriesNumber: 1, shots: [] }]

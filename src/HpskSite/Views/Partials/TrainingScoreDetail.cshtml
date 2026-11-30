@@ -1048,6 +1048,24 @@ function submitEditScore() {
     let seriesData = [];
 
     if (method === 'ShotByShot') {
+        // En serie med 1–4 skott sparas aldrig; fråga i stället för att tappa den tyst (samma som i inmatningen).
+        const unfinished = editEntryState.allSeries
+            .map((s, i) => ({ s, i }))
+            .filter(x => x.s.shots.length > 0 && x.s.shots.length < 5);
+        if (unfinished.length > 0) {
+            const nums = unfinished.map(x => x.s.seriesNumber);
+            const what = unfinished.length === 1
+                ? 'Serie ' + nums[0] + ' har bara ' + unfinished[0].s.shots.length + ' av 5 skott och sparas inte.'
+                : 'Serie ' + nums.join(', ') + ' har inte 5 skott och sparas inte.';
+            if (!confirm(what + '\n\nOK = spara utan ' + (unfinished.length === 1 ? 'den serien' : 'de serierna') +
+                         '.\nAvbryt = tillbaka för att skjuta klart.')) {
+                editEntryState.currentSeriesIndex = unfinished[0].i;
+                editUpdateSeriesDisplay();
+                editUpdateNavigationButtons();
+                return;
+            }
+        }
+
         const completed = editEntryState.allSeries.filter(s => s.shots.length === 5);
         if (completed.length === 0) {
             alert('Du måste ha minst en komplett serie (5 skott).');
