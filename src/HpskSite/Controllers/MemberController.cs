@@ -1068,7 +1068,7 @@ namespace HpskSite.Controllers
                                     }
                                     else
                                     {
-                                        seriesCount = series.Count;
+                                        seriesCount = TrainingSeries.CountedCount(series);
                                     }
                                 }
                             }
@@ -2932,7 +2932,7 @@ namespace HpskSite.Controllers
                                 if (trainingSeries.Count == 1 && trainingSeries[0].EntryMethod == "TotalOnly")
                                     seriesCount = trainingSeries[0].SeriesCount ?? 0;
                                 else
-                                    seriesCount = trainingSeries.Count;
+                                    seriesCount = TrainingSeries.CountedCount(trainingSeries);
                             }
                         }
                     }

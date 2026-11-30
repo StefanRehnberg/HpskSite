@@ -237,7 +237,7 @@
                     <div id="shotByShotEntry" style="display:block;">
                         <div class="mb-3">
                             <div class="d-flex justify-content-between align-items-center mb-2">
-                                <label class="form-label mb-0">Serie <span id="currentSeriesLabel">1</span> <span class="text-danger">*</span></label>
+                                <label class="form-label mb-0">Serie <span id="currentSeriesLabel">1</span> <span class="badge bg-secondary d-none" id="currentSeriesTrialBadge">PROV</span> <span class="text-danger">*</span></label>
                                 <div class="btn-group btn-group-sm" role="group">
                                     <button type="button" class="btn btn-outline-secondary" id="prevSeriesBtn" onclick="navigateSeries(-1)" disabled>
                                         <i class="bi bi-arrow-left"></i> Föregående
@@ -263,6 +263,11 @@
                                 <div class="mt-2">
                                     <strong>Totalt: <span id="currentSeriesTotal">0</span>p</strong> |
                                     <strong>X: <span id="currentSeriesX">0</span></strong>
+                                </div>
+                                @* Provserie: sparas och visas, men räknas inte i passets resultat. *@
+                                <div class="form-check form-switch d-flex justify-content-center align-items-center gap-2 mt-2 mb-0 ps-0">
+                                    <input class="form-check-input m-0" type="checkbox" role="switch" id="currentSeriesTrial" onchange="setCurrentSeriesTrial(this.checked)">
+                                    <label class="form-check-label small" for="currentSeriesTrial">Provserie <span class="text-muted">– räknas inte i resultatet</span></label>
                                 </div>
                             </div>
 
@@ -310,7 +315,7 @@
                         <div class="card mb-3">
                             <div class="card-body">
                                 <h6 class="card-title">Serie-totaler</h6>
-                                <p class="card-text text-muted small">Ange totalt poäng för varje serie. X-antal är valfritt.</p>
+                                <p class="card-text text-muted small">Ange totalt poäng för varje serie. X-antal är valfritt. Slå på <strong>Prov</strong> för en provserie — den sparas men räknas inte i resultatet.</p>
 
                                 <div id="seriesInputsContainer">
                                     @* Dynamic series inputs will be added here *@
@@ -323,7 +328,7 @@
                                 <div class="mt-3">
                                     <strong>Totalt: <span id="seriesTotalSum">0</span>p</strong> |
                                     <strong>X-antal: <span id="seriesTotalXSum">0</span></strong> |
-                                    <span class="text-muted">(<span id="seriesTotalCount">0</span> serier)</span>
+                                    <span class="text-muted">(<span id="seriesTotalCount">0</span> serier<span id="seriesTotalTrialNote"></span>)</span>
                                 </div>
                             </div>
                         </div>
@@ -366,6 +371,7 @@
                             <strong id="summarySeriesCount">0</strong> serier |
                             <strong id="summaryTotalScore">0</strong> poäng totalt |
                             X-antal: <strong id="summaryXCount">0</strong>
+                            <span id="summaryTrialNote" class="text-muted"></span>
                         </p>
                     </div>
 
@@ -626,7 +632,7 @@ function switchEntryMethod(method) {
     switch(method) {
         case 'ShotByShot':
             document.getElementById('shotByShotEntry').style.display = 'block';
-            document.getElementById('submitBtn').disabled = trainingEntryState.allSeries.filter(s => s.shots && s.shots.length === 5).length === 0;
+            document.getElementById('submitBtn').disabled = trainingEntryState.allSeries.filter(s => s.shots && s.shots.length === 5 && !s.isTrial).length === 0;
             break;
         case 'SeriesTotal':
             document.getElementById('seriesTotalEntry').style.display = 'block';
@@ -645,26 +651,24 @@ function addSeriesInput() {
     const container = document.getElementById('seriesInputsContainer');
     const seriesNumber = seriesInputs.length + 1;
 
+    // En rad: nummer · poäng · X · Prov-reglage · radera. Fälten är smala (poäng är högst 50, X högst 5)
+    // så att allt ryms på en telefon. Prov-reglaget ligger till vänster om raderaknappen.
     const inputHTML = `
-        <div class="row mb-2 series-input-row" data-series="${seriesNumber}">
-            <div class="col-1 text-center pt-2">
-                <strong>${seriesNumber}.</strong>
-            </div>
-            <div class="col-5">
-                <input type="number" class="form-control form-control-sm series-score-input"
-                       min="0" max="50" placeholder="Poäng"
-                       data-series="${seriesNumber}" oninput="updateSeriesTotalSummary()">
-            </div>
-            <div class="col-4">
-                <input type="number" class="form-control form-control-sm series-x-input"
-                       min="0" max="5" placeholder="X-antal"
-                       data-series="${seriesNumber}" oninput="updateSeriesTotalSummary()">
-            </div>
-            <div class="col-2">
-                <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeSeriesInput(${seriesNumber})">
-                    <i class="bi bi-trash"></i>
-                </button>
-            </div>
+        <div class="d-flex align-items-center gap-1 mb-2 series-input-row" data-series="${seriesNumber}">
+            <strong class="text-center flex-shrink-0" style="width:1.75rem;">${seriesNumber}.</strong>
+            <input type="number" class="form-control form-control-sm series-score-input" style="width:4rem;"
+                   min="0" max="50" placeholder="Poäng" aria-label="Poäng"
+                   data-series="${seriesNumber}" oninput="updateSeriesTotalSummary()">
+            <input type="number" class="form-control form-control-sm series-x-input" style="width:3.5rem;"
+                   min="0" max="5" placeholder="X" aria-label="X-antal"
+                   data-series="${seriesNumber}" oninput="updateSeriesTotalSummary()">
+            <label class="form-check form-switch small mb-0 ms-auto flex-shrink-0" title="Provserie – räknas inte i resultatet">
+                <input type="checkbox" class="form-check-input series-trial-input" role="switch" onchange="updateSeriesTotalSummary()">
+                Prov
+            </label>
+            <button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0" onclick="removeSeriesInput(${seriesNumber})" aria-label="Ta bort serie">
+                <i class="bi bi-trash"></i>
+            </button>
         </div>
     `;
 
@@ -699,24 +703,24 @@ function removeSeriesInput(seriesNumber) {
 function updateSeriesTotalSummary() {
     let totalScore = 0;
     let totalX = 0;
-    let count = 0;
+    let count = 0;      // serier som räknas
+    let trialCount = 0; // provserier: sparas, men räknas inte
 
-    document.querySelectorAll('.series-score-input').forEach(input => {
-        const score = parseInt(input.value) || 0;
-        totalScore += score;
-        if (input.value) count++;
-    });
-
-    document.querySelectorAll('.series-x-input').forEach(input => {
-        const x = parseInt(input.value) || 0;
-        totalX += x;
+    document.querySelectorAll('.series-input-row').forEach(row => {
+        const scoreInput = row.querySelector('.series-score-input');
+        if (!scoreInput.value) return;
+        if (row.querySelector('.series-trial-input')?.checked) { trialCount++; return; }
+        totalScore += parseInt(scoreInput.value) || 0;
+        totalX += parseInt(row.querySelector('.series-x-input').value) || 0;
+        count++;
     });
 
     document.getElementById('seriesTotalSum').textContent = totalScore;
     document.getElementById('seriesTotalXSum').textContent = totalX;
     document.getElementById('seriesTotalCount').textContent = count;
+    document.getElementById('seriesTotalTrialNote').textContent = trialCount > 0 ? ' + ' + trialCount + ' prov' : '';
 
-    // Enable submit if at least one series has a score
+    // Enable submit if at least one counted series has a score (ett pass med bara provserier har inget att räkna)
     document.getElementById('submitBtn').disabled = count === 0;
     saveTrainingDraft();
 }
@@ -755,6 +759,17 @@ function addShot(value) {
     }
 }
 
+// Provserie: den serie man står på sparas men räknas inte i resultatet
+function setCurrentSeriesTrial(isTrial) {
+    const currentSeries = trainingEntryState.allSeries[trainingEntryState.currentSeriesIndex];
+    currentSeries.isTrial = !!isTrial;
+    updateSeriesDisplay();
+    updateOverallSummary();
+    // Spara-knappen kräver minst en komplett serie som räknas
+    document.getElementById('submitBtn').disabled =
+        trainingEntryState.allSeries.filter(s => s.shots && s.shots.length === 5 && !s.isTrial).length === 0;
+}
+
 // Clear current series
 function clearCurrentSeries() {
     const currentSeries = trainingEntryState.allSeries[trainingEntryState.currentSeriesIndex];
@@ -777,9 +792,10 @@ function handleEnterSeries() {
         return;
     }
 
-    // Series is complete, enable submit button
+    // Series is complete, enable submit button (needs at least one series that counts — not a provserie)
     updateOverallSummary();
-    document.getElementById('submitBtn').disabled = false;
+    document.getElementById('submitBtn').disabled =
+        trainingEntryState.allSeries.filter(s => s.shots.length === 5 && !s.isTrial).length === 0;
 
     // Standing on a series further back: just step forward to the one that already exists. Appending
     // here is what produced the blanks — the shooter is revisiting, not shooting a new series.
@@ -832,6 +848,12 @@ function updateSeriesDisplay() {
 
     // Update series label
     document.getElementById('currentSeriesLabel').textContent = currentSeries.seriesNumber;
+
+    // Provserie: reglage, bricka och streckade skott följer serien man står på
+    const isTrial = !!currentSeries.isTrial;
+    document.getElementById('currentSeriesTrial').checked = isTrial;
+    document.getElementById('currentSeriesTrialBadge').classList.toggle('d-none', !isTrial);
+    document.querySelector('#shotByShotEntry .shot-display')?.classList.toggle('is-trial', isTrial);
 
     // Update shot circles
     for (let i = 0; i < 5; i++) {
@@ -924,10 +946,13 @@ function updateNavigationButtons() {
 
 // Update overall summary
 function updateOverallSummary() {
-    // Count completed series (5 shots each)
-    const completedSeries = trainingEntryState.allSeries.filter(s => s.shots.length === 5);
+    // Count completed series (5 shots each). Provserier sparas men räknas inte.
+    const allCompleted = trainingEntryState.allSeries.filter(s => s.shots.length === 5);
+    const completedSeries = allCompleted.filter(s => !s.isTrial);
+    const trialCount = allCompleted.length - completedSeries.length;
+    document.getElementById('summaryTrialNote').textContent = trialCount > 0 ? '| + ' + trialCount + ' provserie' + (trialCount > 1 ? 'r' : '') + ' (räknas inte)' : '';
 
-    if (completedSeries.length === 0) {
+    if (allCompleted.length === 0) {
         document.getElementById('overallSummary').classList.add('d-none');
         return;
     }
@@ -1019,10 +1044,15 @@ function submitTrainingScore() {
                 alert('Du måste ha minst en komplett serie (5 skott) för att spara!');
                 return;
             }
+            if (completedSeries.every(s => s.isTrial)) {
+                alert('Minst en serie måste räknas — en provserie räknas inte i resultatet.');
+                return;
+            }
             seriesData = completedSeries.map((s, index) => ({
                 seriesNumber: index + 1,
                 shots: s.shots,
-                entryMethod: 'ShotByShot'
+                entryMethod: 'ShotByShot',
+                isTrial: !!s.isTrial
             }));
             break;
 
@@ -1037,21 +1067,26 @@ function submitTrainingScore() {
             seriesInputElements.forEach((input, index) => {
                 const score = parseInt(input.value);
                 if (score) {
-                    const xInput = document.querySelectorAll('.series-x-input')[index];
-                    const xCount = parseInt(xInput.value) || 0;
+                    const row = input.closest('.series-input-row');
+                    const xCount = parseInt(row.querySelector('.series-x-input').value) || 0;
 
                     seriesData.push({
                         seriesNumber: index + 1,
                         shots: null,
                         total: score,
                         xCount: xCount,
-                        entryMethod: 'SeriesTotal'
+                        entryMethod: 'SeriesTotal',
+                        isTrial: !!row.querySelector('.series-trial-input')?.checked
                     });
                 }
             });
 
             if (seriesData.length === 0) {
                 alert('Du måste ange minst en serie med poäng!');
+                return;
+            }
+            if (seriesData.every(s => s.isTrial)) {
+                alert('Minst en serie måste räknas — en provserie räknas inte i resultatet.');
                 return;
             }
             break;
@@ -1102,15 +1137,18 @@ function submitTrainingScore() {
     let validationTotal = 0;
     let validationSeriesCount = 0;
 
+    // Provserier räknas inte — varken i summan eller i antalet — så snittkontrollen gäller bara serier som räknas.
     if (selectedMethod === 'ShotByShot') {
-        validationSeriesCount = data.series.length;
-        validationTotal = data.series.reduce((sum, s) => sum + s.shots.reduce((shotSum, shot) => {
+        const counted = data.series.filter(s => !s.isTrial);
+        validationSeriesCount = counted.length;
+        validationTotal = counted.reduce((sum, s) => sum + s.shots.reduce((shotSum, shot) => {
             if (shot === 'X') return shotSum + 10;
             return shotSum + (parseInt(shot) || 0);
         }, 0), 0);
     } else if (selectedMethod === 'SeriesTotal') {
-        validationSeriesCount = data.series.length;
-        validationTotal = data.series.reduce((sum, s) => sum + (s.total || 0), 0);
+        const counted = data.series.filter(s => !s.isTrial);
+        validationSeriesCount = counted.length;
+        validationTotal = counted.reduce((sum, s) => sum + (s.total || 0), 0);
     } else if (selectedMethod === 'TotalOnly') {
         validationSeriesCount = data.series[0].seriesCount;
         validationTotal = data.series[0].total;
@@ -1300,7 +1338,8 @@ function collectTrainingDraft() {
     document.querySelectorAll('.series-input-row').forEach(row => {
         seriesTotals.push({
             score: row.querySelector('.series-score-input')?.value || '',
-            x: row.querySelector('.series-x-input')?.value || ''
+            x: row.querySelector('.series-x-input')?.value || '',
+            trial: !!row.querySelector('.series-trial-input')?.checked
         });
     });
 
@@ -1424,7 +1463,9 @@ function applyTrainingDraft(draft) {
             if (!row) return;
             row.querySelector('.series-score-input').value = serie.score || '';
             row.querySelector('.series-x-input').value = serie.x || '';
+            row.querySelector('.series-trial-input').checked = !!serie.trial;
         });
+        updateSeriesTotalSummary();
 
         const methodRadio = document.querySelector(`input[name="entryMethod"][value="${draft.method}"]`);
         if (methodRadio) methodRadio.checked = true;
@@ -1626,6 +1667,15 @@ document.addEventListener('DOMContentLoaded', function() {
     padding: 1.5rem;
     border-radius: 0.5rem;
     border: 2px solid var(--bs-border-color);
+}
+
+/* Provserie: dämpade skott och en neutral ram. Streckad ram används INTE — i den delade
+   .sp-*-komponenten betyder den "nästa ruta att fylla". */
+.shot-display.is-trial {
+    border-color: var(--bs-secondary-color);
+}
+.shot-display.is-trial .sp-shot.filled {
+    opacity: .6;
 }
 
 .shot-circles {

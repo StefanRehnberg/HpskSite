@@ -45,6 +45,13 @@ namespace HpskSite.Models.ViewModels.TrainingScoring
         public int? SeriesCount { get; set; }
 
         /// <summary>
+        /// Provserie (trial series): kept, but never counted. Mirrors HpskSite.Shared.Models.TrainingSeries.
+        /// </summary>
+        [JsonPropertyName("isTrial")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsTrial { get; set; }
+
+        /// <summary>
         /// URL to the target photo for this series (optional).
         /// Relative URL format: /media/target-photos/{filename}
         /// </summary>

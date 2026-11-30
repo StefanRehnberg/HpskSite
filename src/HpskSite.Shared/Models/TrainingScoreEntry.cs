@@ -135,10 +135,17 @@ namespace HpskSite.Shared.Models
                 if (Series.Count == 1 && Series[0].EntryMethod == "TotalOnly" && Series[0].SeriesCount.HasValue)
                     return Series[0].SeriesCount.Value;
 
-                // For other entries, return the array length
-                return Series.Count;
+                // For other entries, the series that count (provserier are kept but not counted)
+                return TrainingSeries.CountedCount(Series);
             }
         }
+
+        /// <summary>
+        /// Provserier (trial series) in this session. They are not part of TotalScore, XCount,
+        /// SeriesCount or AverageScore; they exist so the shooter can compare trial vs. scored series.
+        /// </summary>
+        [JsonIgnore]
+        public IEnumerable<TrainingSeries> TrialSeries => Series?.Where(s => s.IsTrial) ?? Enumerable.Empty<TrainingSeries>();
 
         /// <summary>
         /// Average score per series
@@ -160,6 +167,7 @@ namespace HpskSite.Shared.Models
             foreach (var series in Series)
             {
                 series.CalculateScore();
+                if (series.IsTrial) continue; // provserie: keeps its own Total, never counted
                 TotalScore += series.Total;
                 XCount += series.XCount;
             }
@@ -209,6 +217,13 @@ namespace HpskSite.Shared.Models
                     errorMessage = $"Series {series.SeriesNumber} is invalid - must have exactly 5 valid shots";
                     return false;
                 }
+            }
+
+            // A session of only provserier has nothing to count: no total, no average, no personal best.
+            if (Series.All(s => s.IsTrial))
+            {
+                errorMessage = "At least one series must be a counted series (not a provserie)";
+                return false;
             }
 
             return true;

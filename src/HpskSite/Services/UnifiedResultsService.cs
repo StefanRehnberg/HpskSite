@@ -133,8 +133,8 @@ namespace HpskSite.Services
                             else
                             {
                                 // For all other entries (shot-by-shot, series-total, or old entries without entryMethod)
-                                // Count the actual number of series objects in the array
-                                seriesCount = trainingSeries.Count;
+                                // Count the series that count — provserier are kept but not counted
+                                seriesCount = TrainingSeries.CountedCount(trainingSeries);
                             }
                         }
                         else if (series != null && series.Count > 0)

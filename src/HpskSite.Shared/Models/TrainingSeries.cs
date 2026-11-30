@@ -69,6 +69,17 @@ namespace HpskSite.Shared.Models
         public int? SeriesCount { get; set; }
 
         /// <summary>
+        /// Provserie (trial/sighting series). Stored and shown, but it does NOT count towards the
+        /// session's total, X-count, series count or average — see <see cref="TrainingScoreEntry"/>.
+        /// Kept as a flag on the series (not a separate list) so the series keep their position.
+        /// Omitted from the JSON when false, so every existing row is byte-for-byte unchanged.
+        /// Only valid for ShotByShot and SeriesTotal.
+        /// </summary>
+        [JsonPropertyName("isTrial")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsTrial { get; set; }
+
+        /// <summary>
         /// Number of shots in this group. Only used for the "Practice" entry method
         /// (non-scoring training log — vittavla / fri övning). Null otherwise.
         /// </summary>
@@ -96,6 +107,19 @@ namespace HpskSite.Shared.Models
         public List<PhotoReaction>? Reactions { get; set; }
 
         /// <summary>
+        /// The number of series that COUNT — provserier excluded. Use this (or the SQL twin
+        /// <see cref="CountedSeriesSqlFilter"/>) wherever a stored series array is counted;
+        /// counting the array length directly gives a wrong average as soon as a trial series exists.
+        /// </summary>
+        public static int CountedCount(IEnumerable<TrainingSeries>? series)
+            => series == null ? 0 : series.Count(s => !s.IsTrial);
+
+        /// <summary>
+        /// Appended to <c>FROM OPENJSON(x.SeriesScores)</c> when counting series in SQL.
+        /// </summary>
+        public const string CountedSeriesSqlFilter = "WHERE ISNULL(JSON_VALUE([value], '$.isTrial'), 'false') <> 'true'";
+
+        /// <summary>
         /// Calculate total and X-count from shots array (only for ShotByShot method)
         /// Uses centralized ResultCalculator for consistent behavior across platforms.
         /// </summary>
@@ -118,6 +142,10 @@ namespace HpskSite.Shared.Models
             // Default to ShotByShot for backward compatibility
             if (string.IsNullOrEmpty(EntryMethod))
                 EntryMethod = "ShotByShot";
+
+            // A trial series only makes sense where every series is its own row.
+            if (IsTrial && EntryMethod != "ShotByShot" && EntryMethod != "SeriesTotal")
+                return false;
 
             return EntryMethod switch
             {

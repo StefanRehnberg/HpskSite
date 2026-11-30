@@ -218,7 +218,7 @@ namespace HpskSite.Services
                                 tm.CompletedDate AS MatchDate,
                                 CASE
                                     WHEN ts.SeriesScores IS NOT NULL AND ISJSON(ts.SeriesScores) = 1
-                                    THEN (SELECT COUNT(*) FROM OPENJSON(ts.SeriesScores))
+                                    THEN (SELECT COUNT(*) FROM OPENJSON(ts.SeriesScores) WHERE ISNULL(JSON_VALUE([value], '$.isTrial'), 'false') <> 'true')
                                     ELSE 0
                                 END AS SeriesCount,
                                 ts.TotalScore AS TotalPoints
@@ -242,7 +242,7 @@ namespace HpskSite.Services
                                     THEN CASE
                                         WHEN JSON_VALUE(ts.SeriesScores, '$[0].seriesCount') IS NOT NULL
                                         THEN CAST(JSON_VALUE(ts.SeriesScores, '$[0].seriesCount') AS INT)
-                                        ELSE (SELECT COUNT(*) FROM OPENJSON(ts.SeriesScores))
+                                        ELSE (SELECT COUNT(*) FROM OPENJSON(ts.SeriesScores) WHERE ISNULL(JSON_VALUE([value], '$.isTrial'), 'false') <> 'true')
                                     END
                                     ELSE 0
                                 END AS SeriesCount,
@@ -380,7 +380,7 @@ namespace HpskSite.Services
                         $@";WITH AllMatches AS (
                             SELECT 'TrainingMatch' AS Source, ts.TrainingMatchId AS MatchId, tm.CompletedDate AS MatchDate,
                                 CASE WHEN ts.SeriesScores IS NOT NULL AND ISJSON(ts.SeriesScores) = 1
-                                     THEN (SELECT COUNT(*) FROM OPENJSON(ts.SeriesScores)) ELSE 0 END AS SeriesCount,
+                                     THEN (SELECT COUNT(*) FROM OPENJSON(ts.SeriesScores) WHERE ISNULL(JSON_VALUE([value], '$.isTrial'), 'false') <> 'true') ELSE 0 END AS SeriesCount,
                                 ts.TotalScore AS TotalPoints
                             FROM TrainingScores ts
                             INNER JOIN TrainingMatches tm ON ts.TrainingMatchId = tm.Id
@@ -391,7 +391,7 @@ namespace HpskSite.Services
                                 CASE WHEN ts.SeriesScores IS NOT NULL AND ISJSON(ts.SeriesScores) = 1
                                      THEN CASE WHEN JSON_VALUE(ts.SeriesScores, '$[0].seriesCount') IS NOT NULL
                                                THEN CAST(JSON_VALUE(ts.SeriesScores, '$[0].seriesCount') AS INT)
-                                               ELSE (SELECT COUNT(*) FROM OPENJSON(ts.SeriesScores)) END
+                                               ELSE (SELECT COUNT(*) FROM OPENJSON(ts.SeriesScores) WHERE ISNULL(JSON_VALUE([value], '$.isTrial'), 'false') <> 'true') END
                                      ELSE 0 END AS SeriesCount,
                                 ts.TotalScore AS TotalPoints
                             FROM TrainingScores ts

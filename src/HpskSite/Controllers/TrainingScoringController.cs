@@ -754,6 +754,9 @@ namespace HpskSite.Controllers
                     .ThenBy(x => x.seriesCount)
                     .ToList();
 
+                // Provserier vs övriga serier, per pass (bara pass som har båda)
+                var trialComparison = LoadTrialComparison(member.Id, competitionType);
+
                 // Calculate available years
                 var allDates = allResults.Select(r => r.Date.Year).Distinct().OrderByDescending(y => y).ToList();
                 var availableYears = allDates.Any() ? allDates : new List<int> { DateTime.Now.Year };
@@ -798,6 +801,9 @@ namespace HpskSite.Controllers
                     trainingStats,
                     competitionStats,
 
+                    // Provserier jämförda med övriga serier i samma pass
+                    trialComparison,
+
                     // Medal statistics
                     medalStats,
                     medalStatsByYear
@@ -809,6 +815,47 @@ namespace HpskSite.Controllers
             {
                 return Json(new { success = false, message = "Error loading dashboard statistics: " + ex.Message });
             }
+        }
+
+        /// <summary>
+        /// Passen där skytten markerat minst en provserie, med provseriernas och de övriga seriernas
+        /// snitt var för sig. Träningsmatcher är undantagna (provserie kan inte anges där) och tävlingar
+        /// har inga provserier. Läser bara rader som faktiskt innehåller flaggan.
+        /// </summary>
+        private List<HpskSite.Shared.Models.TrialSeriesComparison.SessionRow> LoadTrialComparison(int memberId, string discipline)
+        {
+            var rows = new List<HpskSite.Shared.Models.TrialSeriesComparison.SessionRow>();
+            using (var db = _databaseFactory.CreateDatabase())
+            {
+                var scores = db.Fetch<dynamic>(@"
+                    SELECT Id, TrainingDate, WeaponClass, SeriesScores
+                    FROM TrainingScores
+                    WHERE MemberId = @0
+                      AND (Discipline = @1 OR (@1 = 'Precision' AND Discipline IS NULL))
+                      AND PracticeType IS NULL
+                      AND TrainingMatchId IS NULL
+                      AND SeriesScores LIKE '%isTrial%'
+                    ORDER BY TrainingDate",
+                    memberId, discipline);
+
+                foreach (var score in scores)
+                {
+                    try
+                    {
+                        var json = score.SeriesScores?.ToString();
+                        if (string.IsNullOrEmpty(json)) continue;
+                        var series = System.Text.Json.JsonSerializer.Deserialize<List<HpskSite.Shared.Models.TrainingSeries>>(json);
+                        var row = HpskSite.Shared.Models.TrialSeriesComparison.ForSession(
+                            (int)score.Id, (DateTime)score.TrainingDate, score.WeaponClass?.ToString() ?? "", series);
+                        if (row != null) rows.Add(row);
+                    }
+                    catch
+                    {
+                        // A row that cannot be read is left out of the comparison, never the whole dashboard.
+                    }
+                }
+            }
+            return rows;
         }
 
         /// <summary>
@@ -916,6 +963,13 @@ namespace HpskSite.Controllers
                     if (existing.MemberId != member.Id)
                     {
                         return Json(new { success = false, message = "You can only edit your own training scores" });
+                    }
+
+                    // Provserier belong to self-entered training. A training match counts its series on its
+                    // own (scoreboard, match totals), so a trial flag there would silently diverge.
+                    if (existing.TrainingMatchId != null && entry.Series.Any(s => s.IsTrial))
+                    {
+                        return Json(new { success = false, message = "Provserier kan inte anges på ett resultat från en träningsmatch" });
                     }
 
                     // Track weapon classes for statistics recalculation
@@ -1072,7 +1126,7 @@ namespace HpskSite.Controllers
                                 if (trainingSeries.Count == 1 && trainingSeries[0].EntryMethod == "TotalOnly" && trainingSeries[0].SeriesCount.HasValue)
                                     seriesCount = trainingSeries[0].SeriesCount.Value;
                                 else
-                                    seriesCount = trainingSeries.Count;
+                                    seriesCount = HpskSite.Shared.Models.TrainingSeries.CountedCount(trainingSeries);
                             }
                         }
                     }

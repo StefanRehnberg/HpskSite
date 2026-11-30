@@ -3093,6 +3093,8 @@ function renderDashboard(data, selectedYears = null) {
                 </div>
             </div>
         </div>
+
+        ${renderTrialComparisonCard(data.trialComparison || [], selectedYears)}
     `;
 
     // Remember the year-filtered monthly data so the progress-chart filter buttons
@@ -3105,6 +3107,103 @@ function renderDashboard(data, selectedYears = null) {
         renderProgressChart(filteredData.monthlyData, 'all');
         renderWeaponClassChart(filteredData.weaponClassData);
     }, 100);
+}
+
+// Provserier mot övriga serier. Jämförelsen sker inom samma pass (servern skickar bara pass som har båda),
+// så dagsform och vapen blandas inte in. Snitten är viktade per serie, inte per pass.
+function renderTrialComparisonCard(rows, selectedYears) {
+    const inScope = (rows || []).filter(r => !selectedYears || selectedYears.length === 0 || selectedYears.includes(r.year));
+
+    const header = `
+        <div class="card-header">
+            <h5 class="mb-0"><i class="bi bi-intersect"></i> Provserie jämfört med övriga serier</h5>
+        </div>`;
+
+    if (inScope.length === 0) {
+        return `
+        <div class="row mb-4" id="trialComparisonRow">
+            <div class="col-12">
+                <div class="card">
+                    ${header}
+                    <div class="card-body text-muted small">
+                        Inga pass med provserie${selectedYears ? ' det här året' : ''} ännu. Markera en serie som provserie när du loggar ett pass
+                        (Detaljerad eller Serie-totaler), så jämförs den här med dina övriga serier i samma pass.
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    const byClass = {};
+    inScope.forEach(r => {
+        const c = byClass[r.weaponClass] || (byClass[r.weaponClass] = { weaponClass: r.weaponClass, sessions: 0, trialCount: 0, trialTotal: 0, otherCount: 0, otherTotal: 0, better: 0 });
+        c.sessions += 1;
+        c.trialCount += r.trialCount;
+        c.trialTotal += r.trialTotal;
+        c.otherCount += r.otherCount;
+        c.otherTotal += r.otherTotal;
+        if (r.trialAverage > r.otherAverage) c.better += 1;
+    });
+
+    const classes = Object.values(byClass).sort((a, b) => a.weaponClass.localeCompare(b.weaponClass));
+    const totalTrials = classes.reduce((n, c) => n + c.trialCount, 0);
+    const totalSessions = classes.reduce((n, c) => n + c.sessions, 0);
+    const totalBetter = classes.reduce((n, c) => n + c.better, 0);
+    const totalWorse = inScope.filter(r => r.trialAverage < r.otherAverage).length;
+
+    const fmt = v => v.toFixed(1).replace('.', ',');
+    const diffCell = d => {
+        if (Math.abs(d) < 0.05) return '<span class="text-muted">lika</span>';
+        const cls = d > 0 ? 'text-success' : 'text-danger';
+        return `<span class="${cls} fw-semibold">${d > 0 ? '+' : '-'}${fmt(Math.abs(d))}p</span>`;
+    };
+
+    const rowsHtml = classes.map(c => {
+        const trialAvg = c.trialTotal / c.trialCount;
+        const otherAvg = c.otherTotal / c.otherCount;
+        return `
+            <tr>
+                <td><span class="badge bg-secondary">${c.weaponClass}</span></td>
+                <td class="text-end">${c.sessions}</td>
+                <td class="text-end">${fmt(trialAvg)}p<div class="text-muted small">${c.trialCount} ${c.trialCount === 1 ? 'serie' : 'serier'}</div></td>
+                <td class="text-end">${fmt(otherAvg)}p<div class="text-muted small">${c.otherCount} ${c.otherCount === 1 ? 'serie' : 'serier'}</div></td>
+                <td class="text-end">${diffCell(trialAvg - otherAvg)}</td>
+            </tr>`;
+    }).join('');
+
+    const caution = totalTrials < 10
+        ? `<div class="alert alert-secondary py-2 small mb-0 mt-3"><i class="bi bi-info-circle"></i> Du har ${totalTrials} provserie${totalTrials === 1 ? '' : 'r'} hittills. Med så få kan skillnaden lika gärna vara slump, så dra inga stora slutsatser än.</div>`
+        : '';
+
+    return `
+        <div class="row mb-4" id="trialComparisonRow">
+            <div class="col-12">
+                <div class="card">
+                    ${header}
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead>
+                                    <tr class="text-muted small">
+                                        <th>Vapen</th>
+                                        <th class="text-end">Pass</th>
+                                        <th class="text-end">Prov</th>
+                                        <th class="text-end">Övriga</th>
+                                        <th class="text-end">Skillnad</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${rowsHtml}</tbody>
+                            </table>
+                        </div>
+                        <p class="mb-0 mt-3">
+                            Provserien var bättre än dina övriga serier i <strong>${totalBetter}</strong> av <strong>${totalSessions}</strong> pass${totalWorse > 0 ? ` och sämre i <strong>${totalWorse}</strong>` : ''}.
+                        </p>
+                        <p class="text-muted small mb-0 mt-1">Prov = snitt per provserie, Övriga = snitt per serie som räknas. Jämförelsen görs inom samma pass. Provserier räknas inte i resultatet, bara här.</p>
+                        ${caution}
+                    </div>
+                </div>
+            </div>
+        </div>`;
 }
 
 function renderProgressChart(monthlyData, filter) {
