@@ -115,3 +115,6 @@ appsettings.Development.json
 
 # Startlistor och resultatlistor med skyttars namn (personuppgifter) – ska aldrig in i ett publikt repo.
 /FieldResults/
+
+# PQT: lokalt arbetsmaterial (pistolprovet), committas inte
+/PQT/
