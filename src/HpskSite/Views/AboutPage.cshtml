@@ -56,8 +56,8 @@
     // och fungerar överallt — även i utdrag, i en söktreff och för en skärmläsare. Att i stället
     // byta mallen till `Html.Raw` vore att öppna en HTML-väg genom modellen för en fetstil.
     //
-    // Rutnätet "På gång" längre ner är RÅ MARKUP i vyn, inte modellvärden, och bär därför HTML
-    // som vanligt. Blanda inte ihop de två.
+    // Listan "Det här har hänt" längre ner är också ren text (HTML-kodad vid utskrift) — skriv
+    // ingen HTML i releaseraderna heller.
     var shooterSlabs = new[]
     {
         new {
@@ -387,6 +387,45 @@
     }
     .about-slab .read-more-btn .bi-chevron-down {
         transition: transform 0.2s ease;
+    }
+    /* Release-listan ("Det här har hänt") */
+    .about-release-toggle {
+        color: inherit;
+        border: 0;
+        border-radius: 0.375rem;
+    }
+    .about-release-toggle:focus-visible {
+        outline: 2px solid var(--bs-primary);
+        outline-offset: -2px;
+    }
+    .about-release-date {
+        flex: 0 0 9.5rem;
+        padding-top: 0.15rem;
+    }
+    .about-release-chevron {
+        transition: transform 0.2s ease;
+        padding-top: 0.15rem;
+    }
+    .about-release-toggle[aria-expanded="true"] .about-release-chevron {
+        transform: rotate(180deg);
+    }
+    .about-release-body {
+        margin-left: 10.75rem;
+    }
+    @@media (max-width: 575.98px) {
+        .about-release-toggle {
+            flex-wrap: wrap;
+            gap: 0.25rem !important;
+        }
+        .about-release-date {
+            flex-basis: 100%;
+        }
+        .about-release-toggle > .flex-grow-1 {
+            flex: 1 1 0;
+        }
+        .about-release-body {
+            margin-left: 0;
+        }
     }
     .about-cta-block {
         background-color: var(--bs-tertiary-bg);
@@ -789,434 +828,466 @@
 </section>
 
 @* ============================================================
-   4. PÅ GÅNG — small roadmap glimpse of major upcoming work
+   4. SENASTE NYTT — release history, newest first
+   ⚠️ Ersätter sektionen "På gång" (2026-12-01). Texterna är ren text (inga HTML-taggar);
+   mallen skriver ut dem HTML-kodade. Ny release = ny post ÖVERST i listan nedan, med samma
+   Month som den förra om den hör till samma månad. "Annat" = antal småsaker som inte fått egen rad.
+   Datum som inte är belagda står som "Slutet av …"/"Mitten av …" — hitta inte på en dag.
 ============================================================ *@
+@{
+    var releases = new[]
+    {
+        // ---------------- NOVEMBER 2026 ----------------
+        new { Month = "November 2026", Date = "30 november", Title = "Provserier i träningsloggen",
+            Items = new[] {
+                "Markera en serie som provserie: den sparas men räknas inte i poäng, snitt, personbästa eller seriantal",
+                "Statistiken jämför provserier med de räknade serierna",
+                "Träningsloggen varnar om du sparar en halvskjuten serie och låter dig fortsätta skjuta efter sparning" },
+            Other = 1 },
+        new { Month = "November 2026", Date = "29 november", Title = "Ny statistik för klubben",
+            Items = new[] {
+                "Klubbens Statistik är omgjord: hur många som använder sajten och hur mycket",
+                "Statistiken visar engagemang, vilka skyttar som tävlar och klubbens standardmedaljer",
+                "Utskick via pistol.nu har ett tak på 200 mottagare, som visas i utskicksfönstret" },
+            Other = 2 },
+        new { Month = "November 2026", Date = "Slutet av november", Title = "Fältkonfigurator med Magnum, skjutkort och guldserier",
+            Items = new[] {
+                "Fältkonfiguratorn kan ställa in Magnumfält, med Magnumklasserna och reglerna för skjuttider och avstånd",
+                "Magnumfält räknas träff först, och medaljer och lag räknas per magnumklass",
+                "Patrullplaneringen läser Magnums skjuttider ur konfigurationen",
+                "Skjutkort: papperskort för patrullen, med val av layout och förhandsvisning, nås från Åtgärder i Startlistor",
+                "Kortinmatningen har tre inmatningssätt, och poängrutorna märks som på skjutkortet",
+                "Sportpistol serie 1–6 och Standardpistol serie 1–4 räknas som guldserier, och Sportpistol 7–12 som duellserier för Elit",
+                "Guldserieräknaren visar \"3/3 klart (17 godkända)\" när antalet överstiger kravet" },
+            Other = 40 },
+        new { Month = "November 2026", Date = "27 november", Title = "Enklare medlemsavgifter för klubben",
+            Items = new[] {
+                "Klubben ställer in avgiften på två egna sidor: Avgiftsregler per år och Medlemstyper och förbund",
+                "Klubben kan ha egna medlemstyper (till exempel veteran) och förbundsavgifter som tillval",
+                "Tillägg och avdrag kan läggas på avgiften, och en exempelräkning visar vad avgiften blir",
+                "Åldersgränser ger förslag på vilken medlemstyp medlemmen ska ha, som styrelsen godkänner",
+                "Kopiera förra årets avgiftsregler till det nya året",
+                "Betalsidan och avgiftsmejlet visar avgiftens rader och vilka som ingår i en familj",
+                "Dialogen Medlemskap samlar medlemmens typ, status och tillhörighet på ett ställe, med kassörens avgiftsförslag" },
+            Other = 25 },
+        new { Month = "November 2026", Date = "20 november", Title = "Kretsen kan utlysa tävlingar",
+            Items = new[] {
+                "Kretsen kan utlysa en tävling och utse en klubb som arrangör",
+                "Klubbarna ser kretsens utlysningar i sin tävlingsflik och kan önska att få arrangera",
+                "Utsedd klubb får ett mejl och kan skapa tävlingen direkt ur utlysningen",
+                "Nya tävlingar är dolda tills arrangören trycker Publicera",
+                "Utlysningen syns i kretskalendern, och kretsen får påminnelser och en lista över det som behöver åtgärdas" },
+            Other = 6 },
+        new { Month = "November 2026", Date = "19 november", Title = "Medaljer efter klubbens egna regler, nyheter med galleri",
+            Items = new[] {
+                "Arrangören väljer klubbens egna medaljregler: per klass, antal platser och hur oavgjort hanteras",
+                "Medaljer och priser får ett eget kort på tävlingens Resultat-flik, för både precision och fält",
+                "Tävlingssidan visar hur medaljerna delas ut när klubbens regler avviker från förbundets",
+                "Prisutdelningen visar de tre bästa per klass när tävlingen inte är ett mästerskap",
+                "Klubbens nyheter får bildgalleri, gilla-reaktioner och möjlighet att ta bort sin egen bild",
+                "Nyheter kan få kommentarer, med moderering, anmälan av kommentarer, fästa inlägg och delning" },
+            Other = 15 },
+        new { Month = "November 2026", Date = "Mitten av november", Title = "Ny sidbyggare, sidikoner och signatur",
+            Items = new[] {
+                "Sidbyggaren är omgjord, med platsknappar, nivåmärken, Ångra och förhandsgranskning",
+                "Blocket Funktionärer sökes kan läggas på klubbens sidor",
+                "Egna sidor kan få en vald ikon",
+                "Klubbens Statistik visar användningen av Hemsidan",
+                "Signatur i textblock och nyheter, med rund avatar, namn och roll" },
+            Other = 10 },
+        new { Month = "November 2026", Date = "14 november", Title = "Kortinmatning för tävlingssekretariatet",
+            Items = new[] {
+                "Sekretariatet matar in fältskyttets papperskort, och flera kan mata in samtidigt",
+                "Poäng som skrivs medan träffarna sparas försvinner inte längre",
+                "Nyheter får en egen sida för klubb och krets, med arkiv, skrivyta och mejl till medlemmarna" },
+            Other = 4 },
+        new { Month = "November 2026", Date = "12 november", Title = "Klubbens egen hemsida, Hemsidan",
+            Items = new[] {
+                "Klubb och krets kan göra egna sidor och undersidor, med bilder, i en ny vänstermeny",
+                "Färdiga sidor att börja från: Välkomstsida, Om oss och kontakt, Tävlingar och resultat, Skjutbanor",
+                "Klubben väljer vem som ser varje sida, och kan öppna sidor, kalender, tävlingar och rekord för alla",
+                "Block för klubbens tävlingar, rekord, banor, mästare, siffror och nyheter går att lägga på sidorna",
+                "Klubben väljer grunddesign och färg, och lägger själv till länkar i menyn",
+                "Bildbibliotek med album, sök och galleri",
+                "Anmälnings- och ansökningsformulär med kö",
+                "Hemsidan kan visas som en viss besökare ser den, innan den publiceras",
+                "Ändringslogg och tidigare versioner av varje sida" },
+            Other = 90 },
+        new { Month = "November 2026", Date = "8 november", Title = "Utanför mästerskapet även i precision",
+            Items = new[] {
+                "Arrangören kan markera skyttar som tävlar utanför mästerskapet också i precisionstävlingar",
+                "Skytten får märket Utanför mästerskapet i stället för plats, och räknas inte med i medaljer, final och lag",
+                "Gäster står inte i finalstartlistan och räknas inte i hederspriser och lag" },
+            Other = 15 },
+        new { Month = "November 2026", Date = "6 november", Title = "Utanför mästerskapet i fältskytte",
+            Items = new[] {
+                "Arrangören kan låta en skytt tävla utanför mästerskapet, och väljer själv vilka som deltar i mästerskapet",
+                "Skytten får märket Utanför mästerskapet i resultat, live-tavla, patrullvy, utskrifter och Min sida",
+                "Arrangören kan rätta publicerade listor genom att flytta en skytt ut ur eller in i mästerskapet",
+                "Skytt utanför mästerskapet kan inte gå med i ett lag",
+                "Tävlingens högsta antal skyttar per patrull sätts av arrangören, med varning vid överskridande" },
+            Other = 40 },
+        new { Month = "November 2026", Date = "3 november", Title = "Smidigare patrullplanering",
+            Items = new[] {
+                "Patrullgeneratorn sorterar vapengrupperna i ordning och kan utgå från Bockstensträffen",
+                "Generera patruller fungerar även utan anmälningar",
+                "Startsidan för utloggade visar fler funktioner under Vad du får",
+                "Statistiken räknar en klubb som aktiv först med minst tre medlemmar och aktivitet" },
+            Other = 25 },
+        new { Month = "November 2026", Date = "1 november", Title = "Tävlingsplanering och patrullgenerator",
+            Items = new[] {
+                "Planera en tävling långt innan den finns, med hela gruppen på ett ställe",
+                "Bjud in medlemmar eller utomstående på olika nivåer, med meddelanden och möten",
+                "Uppgifter från mallar per gren och storlek, med milstolpar och dokumentarkiv",
+                "Bemanningen görs steg för steg, och funktionärerna ser sina uppdrag i Mitt schema",
+                "Patrullgeneratorn bygger fältets startlista så att ingen funktionär får en start som krockar med sitt uppdrag",
+                "Sex videoguider förklarar planeringen och patrullgeneratorn" },
+            Other = 10 },
+
+        // ---------------- OKTOBER 2026 ----------------
+        new { Month = "Oktober 2026", Date = "21 oktober", Title = "Årshjulet med återkommande uppgifter och påminnelser",
+            Items = new[] {
+                "Föreningen kan lägga in uppgifter som återkommer varje år, till exempel banans besiktning",
+                "Påminnelser går ut 90 dagar före, ett samlat mejl per förening och omgång",
+                "Den som får påminnelsen kan bocka av punkten när den är klar" },
+            Other = 2 },
+        new { Month = "Oktober 2026", Date = "18 oktober", Title = "Nya, tydligare adresser till klubbar och tävlingar",
+            Items = new[] {
+                "Klubbens sida får en kort adress, och klubbens och kretsens tävlingar, serier och händelser ligger under den",
+                "Gamla länkar och bokmärken leder fortfarande rätt, även de med å, ä och ö",
+                "Tävlingar, serier och händelser har en ordnad adress per år",
+                "All tid visas i svensk tid" },
+            Other = 45 },
+        new { Month = "Oktober 2026", Date = "16 oktober", Title = "Seriens resultatlista kan skrivas ut",
+            Items = new[] {
+                "Seriens resultatlista kan skrivas ut på en egen sida, även för en serie som markerats som inaktiv",
+                "Startsidans \"Det här händer i klubben\" ersätter \"Utvalda tävlingar\"",
+                "Bokförings-Bella finns bland AI-medarbetarna" },
+            Other = 30 },
+        new { Month = "Oktober 2026", Date = "11 oktober", Title = "Banans kalender och egen sida per skjutbana",
+            Items = new[] {
+                "Varje skjutbana har en egen sida med karta och en kalender över träningar och händelser",
+                "Klubbar som delar en bana ser varandras tider i banans kalender",
+                "Incheckning på banan ger närvaro på det som pågår, via banans QR-kod",
+                "Skjutbanorna finns som en lista, med klubbens egna banor först",
+                "Klubbens flik Banor visar ett kort med karta för varje bana" },
+            Other = 10 },
+        new { Month = "Oktober 2026", Date = "8 oktober", Title = "Styrelsearbete med ärendekö och motioner",
+            Items = new[] {
+                "Styrelsearbetet har fått samma utseende och uppbyggnad som Ekonomi",
+                "Ärenden hamnar i en kö och kan delas upp i underpunkter",
+                "Medlemmar kan lämna motioner till klubben, och klubbar till kretsen",
+                "Statistiken har ett femte kort, Skrivna motioner" },
+            Other = 3 },
+        new { Month = "Oktober 2026", Date = "7 oktober", Title = "Träningar och kurser får egna ytor",
+            Items = new[] {
+                "Klubben hanterar träningar för sig under Admin, med scheman, kopiering och borttagning av flera i taget",
+                "Träningar syns och öppnas i en egen panel, skilda från övriga händelser",
+                "Min kurs: tränaren leder kursen, nybörjaren ser sin kurs, och startsidan visar ett kurskort",
+                "Instruktören kan mejla kursdeltagarna och följa deras serier",
+                "Lånevapen bokas direkt vid träningen och kräver ingen anmälan",
+                "Märken: brons och silver räknas fram ur godkända serier, och utdelning kan föras ur klubbens lager",
+                "Klubbens kalender har fått kretskalenderns utseende, med helgdagar och bättre filter",
+                "Klubben kan själv flytta sina gamla träningshändelser till Träningar" },
+            Other = 40 },
+        new { Month = "Oktober 2026", Date = "4 oktober", Title = "Kretsens granskning, tävlingsansökan och enklare tävlingsdag",
+            Items = new[] {
+                "Kretsen kan utse resultatgranskare, bangranskare och tävlingsansvarig, och granskar resultatlistor och fältbanor",
+                "Klubben ansöker om tävling hos kretsen, med påminnelser och en kretskalender som visar helgdagar och grannkretsar",
+                "Kretsens inkorgar ligger som flikar i adminpanelen",
+                "Kortet \"Nästa steg\" överst på tävlingssidan visar vad som ska göras härnäst",
+                "Startlistorna har en växel mellan Grundomgång och Final, och finalen får en egen startlista",
+                "Resultatfliken är samlad i ett kort, och listan räknas om av sig själv",
+                "Skjutledarens guide och inmatningen fungerar bättre på telefon" },
+            Other = 35 },
+
+        // ---------------- SEPTEMBER 2026 ----------------
+        new { Month = "September 2026", Date = "24 september", Title = "Bokföring och ekonomi i pistol.nu",
+            Items = new[] {
+                "Klubbens kassör kan sköta bokföringen i pistol.nu, med egen ekonomisida och en sandlåda att öva i",
+                "Verifikationslista, huvudbok och underlag som går att följa hela kedjan",
+                "Utlägg, leverantörsfakturor och attest, samt ett register över föreningens tillgångar och avskrivningar",
+                "Bankavstämning: läs in kontoutdrag och bokför raderna direkt",
+                "Bokslut med noter som kan skrivas ut till årsmötet, och export av året som SIE-fil",
+                "Föreningen kan flytta över sin bokföring till pistol.nu även mitt under året (SIE-import)",
+                "Moms: registrering, momssats per konto och underlag till momsdeklarationen",
+                "Revisorn får egen inloggning och kan läsa hela kedjan och skriva sin berättelse",
+                "Styrelsen läser ekonomin, kassören skriver; kassören kan ge någon annan behörighet för en tid",
+                "Kretsavgift: kretsen kan ta ut avgift av sina klubbar med samma metod som medlemsavgiften",
+                "Medlemmen väljer själv medlemstyp på betalsidan och kan byta typ, till exempel senior till veteran",
+                "Avgiftsmejlen har Swish och bankgiro som egna sektioner med var sin knapp",
+                "Tävlingsavgifter bokförs i liggaren, och fakturorna ligger i Ekonomi",
+                "Huvudbok per konto och överföring mellan egna konton" },
+            Other = 60 },
+        new { Month = "September 2026", Date = "9 september", Title = "Resultatfliken, finaler per vapengrupp och prisutdelning",
+            Items = new[] {
+                "Resultatfliken är samlad och visar klassammanslagningen som ett beslut i stället för bakom en dialog",
+                "Uppdatera resultatlistan går mycket snabbare",
+                "Finalen kan skapas per vapengrupp, med en egen finalstartlista för varje grupp",
+                "Medaljreduktionen räknas på mästerskapsklassen",
+                "Prisutdelaren får en lista över vem som ska ha vilken medalj, även när en särskjutning avgjort" },
+            Other = 35 },
+        new { Month = "September 2026", Date = "Början av september", Title = "Vapenregister, lånevapen och föreningsintyg",
+            Items = new[] {
+                "Medlemmen kan föra ett krypterat register över sina egna vapen, som bara hen själv ser",
+                "Påminnelse 90 och 30 dagar innan en vapenlicens förfaller",
+                "Klubben kan lägga in sina egna vapen och låta medlemmar boka dem till träning eller tävling",
+                "Valvet: en telefonsida där vapenansvarig lämnar ut och tar emot lånevapen, med QR-etiketter på vapnen",
+                "Föreningsintyg till vapenlicensansökan: blankett förifylld med medlemmens träningar, tävlingar och märken",
+                "Medlemmen begär intyget själv, klubben handlägger det och kan begära komplettering",
+                "Träningsmatcher räknas inte längre som tävlingar i aktivitetsunderlaget",
+                "Mejl om föreningsintyg har rätt svarsadress, så svaret når klubben" },
+            Other = 45 },
+
+        // ---------------- AUGUSTI 2026 ----------------
+        new { Month = "Augusti 2026", Date = "31 augusti", Title = "Anmälan till klubbens evenemang",
+            Items = new[] {
+                "Anmälan slås på per evenemang, med deltagarlista, deltagartak, reservlista och närvaro på plats",
+                "En publicerad startlista kan stänga självanmälan",
+                "Gästblock och prisval vid anmälan till evenemang" },
+            Other = 25 },
+        new { Month = "Augusti 2026", Date = "Slutet av augusti", Title = "Standardpistol, sportpistol och guldserier",
+            Items = new[] {
+                "Standardpistol och sportpistol är egna grenar med klasser, startlistor och resultatinmatning",
+                "Guldserier och märken för skytten, med klubbadministratörens genomgång av märkesrapporter",
+                "Veteranen med guldmärke slipper skjuta om nybörjartrappan",
+                "Tävlingslistan visar den egna kretsen först, sedan grannkretsarna och resten",
+                "Tävlingen kan redigeras av den som ansvarar för den, inte bara av sajtadmin",
+                "Resultatlistan kan läsas för flera klasser samtidigt",
+                "Dubbletter av medlemmar kan slås ihop från klubbadmin" },
+            Other = 40 },
+        new { Month = "Augusti 2026", Date = "21 augusti", Title = "Tryggare medlemsimport",
+            Items = new[] {
+                "Klubbadmin kan provköra medlemsimporten innan något skrivs",
+                "Importen skapar inga dubbletter av medlemmar längre" },
+            Other = 5 },
+        new { Month = "Augusti 2026", Date = "20 augusti", Title = "Samlingsfaktura för klubbar och kretsar",
+            Items = new[] {
+                "Klubben kan få en samlingsfaktura för flera anmälningar och betala allt med en QR-kod",
+                "Arrangören kan slå ihop klubbens fakturor till en samlingsfaktura, och kreditfaktura kan utfärdas",
+                "Både klubbar och kretsar kan skicka samlingsfaktura",
+                "Bankgiro som betalningssätt vid sidan av Swish, med utskrivbar faktura",
+                "Kretsens adminflikar blir en grupperad vänsterräl, som klubbens" },
+            Other = 30 },
+        new { Month = "Augusti 2026", Date = "17 augusti", Title = "Anmäl skyttar för valfri klubb",
+            Items = new[] {
+                "En skytt kan anmälas för vilken som helst av sina klubbar" },
+            Other = 1 },
+        new { Month = "Augusti 2026", Date = "15 augusti", Title = "Flera starter per startlista i springskytte",
+            Items = new[] {
+                "En startlista i springskytte kan ha flera starter med olika första starttid",
+                "Arrangören kan samla in önskemål om tidig eller sen start" },
+            Other = 10 },
+        new { Month = "Augusti 2026", Date = "14 augusti", Title = "Bemanningsrutnät och SM-sida",
+            Items = new[] {
+                "Bemanning som ett rutnät med roll och dag, med egna rollnamn och bygg- och återställningsdagar",
+                "En samlad sida för springskytte-SM i stället för spridda PDF:er",
+                "Mitt schema och notiser går att hitta i tid" },
+            Other = 25 },
+        new { Month = "Augusti 2026", Date = "12 augusti", Title = "Live-resultattavla för springskytte",
+            Items = new[] {
+                "Resultattavla på storbild som visar vems tävling det är, med band och sidbyte" },
+            Other = 5 },
+
+        // ---------------- JULI 2026 ----------------
+        new { Month = "Juli 2026", Date = "Slutet av juli", Title = "Tävlingsnotiser, planering och bemanning",
+            Items = new[] {
+                "Arrangören kan skicka notiser till anmälda skyttar, och skytten kan välja notis när resultat publiceras",
+                "Skytten väljer notiser i anmälan och på Min sida",
+                "Funktionärer kan få meddelanden från tävlingsledningen under tävlingsdagen",
+                "Planera förberedelser som områden och uppgifter med ansvarig, deadline och status",
+                "Bemanna med roller, pass och skift, med täckningsmatris och egen anmälan som funktionär",
+                "Materielberäkning ger en färdig beställningslista för tävlingen",
+                "Springskytte: startlistor, stafett med lagresultat och poängpad för enhands- eller tvåhandsfattning",
+                "Fältskytte: starter, patrullhantering och mörka väggskärmar" },
+            Other = 90 },
+        new { Month = "Juli 2026", Date = "Början av juli", Title = "Medlemsregister och ny klubbadmin",
+            Items = new[] {
+                "Klubben kan importera sitt medlemsregister och hålla nycklar, funktioner och föreningsintyg",
+                "Klubbadmins flikar är grupperade i en vänsterräl",
+                "Finalstartlista med tre lägen: fortsätta, placera om eller mästerskapsfinal" },
+            Other = 15 },
+
+        // ---------------- JUNI 2026 ----------------
+        new { Month = "Juni 2026", Date = "Slutet av juni", Title = "Ny startsida och träningsmatchens topplista",
+            Items = new[] {
+                "Ny startsida: en landningssida för utloggade och en personlig hubb för inloggade",
+                "Träningsmatch: topplista över träningsform, med web push och samlade inställningar",
+                "Rankning med förändringslistor och säsongsbaslinje" },
+            Other = 10 },
+        new { Month = "Juni 2026", Date = "Juni", Title = "Styrelsearbete och utbildningar",
+            Items = new[] {
+                "Styrelsen får en egen arbetsyta med möten, automatisk dagordning, närvaro och beslutsförhet",
+                "Beslut och åtgärder följs upp, och protokollet låses när det är justerat",
+                "Kallelse till möten skickas med e-post, och årsmötet kan kallas till alla medlemmar",
+                "Roller med mandattider, samt valberedningens arbetsyta med utskrivbart förslag",
+                "Ett årshjul påminner om årsmöte, bokslut, revision, budget och medlemsrapportering",
+                "Utbildning i Träning-menyn med kurskatalog, kapitel och demovideo för kurserna",
+                "Kursdeltagare gör ett test på nätet, och instruktören får en egen vy samt kan skriva ut provet",
+                "Instruktörer når kursmaterialet för sin nivå, och en administratör kan ge granskare åtkomst",
+                "Klubbadmin kan ta bort medlemmar, och klubblistan länkar alltid till klubbens sida" },
+            Other = 40 },
+        new { Month = "Juni 2026", Date = "Juni", Title = "Enklare betalning, kvitton och lagföranmälan",
+            Items = new[] {
+                "Skytten får ett bekräftelsemejl när avgiften är betald och kan själv skriva ut ett kvitto",
+                "Betalaren kan anmäla \"Jag har betalat\" utan att markera att arrangören fått pengarna",
+                "Knappen \"Öppna Swish och betala\" finns även vid lag-, stafett- och springskyttanmälan",
+                "Lag och stafetter i springskytte kan anmälas med bara namn, och skyttarna läggs till senare",
+                "Anmälan får faktura direkt, och lagen syns på Anmälningar med betalhantering",
+                "Klubb och krets kan ange organisationsnummer, adress och mejladress för kvitton",
+                "Långa tävlingsbeskrivningar kortas ner med \"Visa mer\", och anmälda syns för alla medlemmar" },
+            Other = 15 },
+        new { Month = "Juni 2026", Date = "Juni", Title = "Siktbild-simulatorn och skjutbanedatabasen",
+            Items = new[] {
+                "Siktbild-simulatorn i Träning-menyn visar hur korn, mål och skärpa samverkar",
+                "I simulatorn justerar du kornet och visirlinjen och ser hur darrande hand och ryckskott påverkar",
+                "Nationell bandatabas med karta, där klubben kan göra anspråk på sin bana",
+                "Banor och vallar kan delas mellan klubbar, med tillstånd och dokument samlade per bana",
+                "QR-skylt för incheckning på banan, och bana kan väljas när en tävling skapas",
+                "Träningsmatcher går att koppla till rätt klubb, och skräpmatcher städas bort vid avslut" },
+            Other = 25 },
+        new { Month = "Juni 2026", Date = "3 juni", Title = "Märken klara för alla grenar",
+            Items = new[] {
+                "Hela Pistolskyttemärket: brons, silver och guld med guldnummer, samt årliga Guldfordringar",
+                "Grenmärken för fält, precision, militär snabbmatch, nationell helmatch, luftpistol och elit",
+                "Mästarmärket och Stormästarmärket",
+                "Skytten registrerar guld- och snabbserier med QR, och funktionären validerar på plats",
+                "Märken från tävlingar räknas fram automatiskt, och egenrapporterade tävlingar kan intygas",
+                "Klubben ser en Guldserie-liga och kan godkänna märken i sin egen flik",
+                "Min sida visar varje märke med nuvarande valör, krav och status" },
+            Other = 25 },
+
+        // ---------------- MAJ 2026 ----------------
+        new { Month = "Maj 2026", Date = "29 maj", Title = "Standardmedaljer",
+            Items = new[] {
+                "Skytten registrerar sina standardmedaljer med bevis och kan klistra in skärmbilder",
+                "Tävlingar på pistol.nu fyller på medaljerna automatiskt",
+                "Klubbadmin och sekreterare verifierar, ändrar, exporterar och rapporterar medaljerna",
+                "Medlemmarna får påminnelseutskick om medaljer som inte rapporterats" },
+            Other = 5 },
+        new { Month = "Maj 2026", Date = "Maj", Title = "Fältkonfigurator, stationschefens tidtagare och live-tavla",
+            Items = new[] {
+                "Fältskytte-konfigurator med egna konfigurationer som kan delas med andra klubbar",
+                "Stationer kan länkas eller kopieras mellan konfigurationer",
+                "Föreslagen skjuttid per station enligt SHB, med förklaring",
+                "Banläggare kan godkänna en konfiguration, och klubben ser godkännandet vid val av konfiguration",
+                "Stationschefens tidtagare med inspelade kommandon och synlighetstidslinje per figur",
+                "Skjutledarvy för precision och magnumprecision med uppläsning av kommandon",
+                "Live-tavlan på egen adress för TV, med flera paneler samt stöd för fältskytte",
+                "Stationsöversikt med QR-koder per station, patrullista och avprickning när patrullerna går ut",
+                "Särskjutning i alla grenar, och finalstartlista för precision" },
+            Other = 90 },
+        new { Month = "Maj 2026", Date = "6 maj", Title = "Kassörens och receptionens flöde vid tävling",
+            Items = new[] {
+                "Efteranmälan vid disken med flera klasser, plats i startlistan och direkt patrullplacering",
+                "Byte av skytt och anmälan med flera fakturor eller tillägg i efterhand",
+                "Kassören markerar betalt med faktiskt belopp och ser avvikelser",
+                "Skytten får kvitto på e-post, och Swish-QR kan skickas till rätt person",
+                "Bokföringsunderlag och betalningslogg, påminnelser i grupp och incheckning vid disken",
+                "Fältskytte: skytten kan mata in sina egna resultat under tävlingen",
+                "Tävlingsflik på klubb- och kretssidor med årsfilter, och inloggning krävs för att se startlistor" },
+            Other = 45 },
+
+        // ---------------- APRIL 2026 ----------------
+        new { Month = "April 2026", Date = "April", Title = "Fältskytte, AI-hjälp och styrelseroller",
+            Items = new[] {
+                "Fältskytte som egen gren: stationssidor, resultatinmatning, resultatlistor och rullande start",
+                "Deltävlingar, även för springskytte",
+                "AI-chatt som svarar på frågor om sajten, med kunskapsbas",
+                "Styrelseroller och e-post till klubbar och kretsar",
+                "Egenbokning av plats i precisionstävlingar",
+                "Rekord och mästare samt statistik för klubb och krets",
+                "Certifieringar kan registreras på skyttar" },
+            Other = 15 },
+
+        // ---------------- MARS 2026 ----------------
+        new { Month = "Mars 2026", Date = "Mars", Title = "Fler tävlingsformer och nya sätt att anmäla sig",
+            Items = new[] {
+                "Nya tävlingstyper: Milsnabb, Duell, nationell helmatch, magnumprecision och springskytte",
+                "Lag- och stafettanmälan, och tävlingsledare kan anmäla vem som helst",
+                "Skytten kan registrera egna resultat och anmäla sig på plats vid banan",
+                "Live-tavla med resultat under pågående tävling",
+                "Handikapp har en egen flik, och träningsmatch finns även för Milsnabb",
+                "Klasser kan slås ihop när det är för få i en klass",
+                "Klubbadmin ser statistik och kan kopiera klubbens evenemang mellan år" },
+            Other = 15 },
+
+        // ---------------- FEBRUARI 2026 ----------------
+        new { Month = "Februari 2026", Date = "Februari", Title = "Kretsar, dokumentarkiv och träningsgrupper",
+            Items = new[] {
+                "Kretsadministratörer med egen behörighet och filter per krets",
+                "Dokumentarkiv för kretsen och en omgjord klubbsida",
+                "Evenemangssidor som arrangören kan redigera",
+                "Serier med flera sätt att räkna resultat, och flera klasser per serie",
+                "Träningsgrupper och en ny roll som skjutledare",
+                "Guide för att skapa tävlingar, med arrangör och synlighet i ett eget steg",
+                "Träningsmatch: påminnelse efter inaktivitet och automatisk avslutning efter sex timmar",
+                "Godkänn anmälan med ett klick direkt i mejlet, och skydd mot skräpregistreringar" },
+            Other = 25 },
+
+        // ---------------- JANUARI 2026 ----------------
+        new { Month = "Januari 2026", Date = "Januari", Title = "Träningsmatcher på webb och mobil",
+            Items = new[] {
+                "Träningsmatch med inställningar, gäster och inbjudan även till dem utan lösenord",
+                "Träningsmatch med lag och handikappberäkning, med förklaring av hur handikappet räknas",
+                "Resultatkort med emojis och bildvisning av tavlan",
+                "Ny utformning av träningsmatchsidan, och förbättrad mobilversion",
+                "Resultat och händelser uppdateras direkt mellan webb och mobil",
+                "Kretshantering i adminsidan och regionindelning" },
+            Other = 25 }
+    };
+    var relIndex = 0;
+    var relMonth = "";
+}
 <section class="container-fluid">
     <header class="about-section-heading text-center">
-        <h2 class="mb-3"><i class="bi bi-signpost-2 me-2"></i>På gång</h2>
-        @* ⚠️ INLEDNINGEN MÅSTE STÄMMA MED INNEHÅLLET. Den sa "vad som är på väg in härnäst"
-           medan sektionen vuxit till 18 levererade poster och 3 kvarvarande — alltså läste den
-           som ett löfte om att allt nedan var ogjort. De kvarvarande ligger nu först, och texten
-           säger vad de överstrukna är. *@
+        <h2 class="mb-3"><i class="bi bi-rocket-takeoff me-2"></i>Det här har hänt</h2>
         <p class="text-muted prose-wide mx-auto">
-            Först det som är på väg in i pistol.nu härnäst — och därefter det vi redan levererat,
-            <span class="text-decoration-line-through">överstruket</span> med en kort rad om vad
-            det blev. Saknar du något? <a href="@contactUrl">Hör av dig.</a>
+            Ett urval av vad som släppts i pistol.nu under 2026, med det senaste överst. Klicka på en rad
+            för att se vad som ingick. Mindre förbättringar och rättelser samlas under <em>Annat</em>.
+            Saknar du något? <a href="@contactUrl">Hör av dig.</a>
         </p>
     </header>
 
-    <div class="row g-3 mb-5">
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative border-start border-4 border-info">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-info text-dark">
-                        <i class="bi bi-question-circle-fill me-1"></i>Vad tycker ni?
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title"><i class="bi bi-chat-dots text-info me-2"></i>Gotländsk helmatch — är det någon som vill ha den?</h6>
-                    <p class="card-text small mb-0">
-                        Gotländsk helmatch är i princip <strong>nationell helmatch fast på enklare tavlor</strong> — precisionstavlan och snabbskjutningstavlan i stället för helmatchtavlan. Den är <strong>ingen sanktionerad gren</strong>, så den skulle inte ge standardmedaljer eller rekord — men allt annat (startlistor, resultatinmatning, klasser, live-resultat) skulle fungera som vanligt.
-                        <span class="d-block mt-1">Vi bygger den om det finns ett intresse. <strong>Skjuter din klubb gotländsk helmatch, eller skulle ni vilja?</strong> <a href="@contactUrl">Hör av er</a> så vet vi om det är värt att lägga tid på.</span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm">
-                <div class="card-body">
-                    <h6 class="card-title"><i class="bi bi-file-earmark-richtext text-primary me-2"></i>Klubbens egen sida — eget innehåll och internt material</h6>
-                    <p class="card-text small mb-0">Klubben ska kunna göra sidan till sin egen: skriva egen information och lägga upp egna undersidor, och ha ett <strong>internt utrymme som bara syns för inloggade medlemmar i klubben</strong> — för material som inte hör hemma publikt. Samma val gäller nyheter: när klubben publicerar en nyhet väljer den om den ska gå ut publikt eller bara internt.</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm">
-                <div class="card-body">
-                    <h6 class="card-title"><i class="bi bi-chat-square-text text-primary me-2"></i>Förslagslåda</h6>
-                    <p class="card-text small mb-0">En öppen kanal där användare lämnar förslag och röstar på vad som ska byggas härnäst.</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-bullseye text-success me-2"></i>Fler grenar: Standardpistol &amp; Sportpistol
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Standardpistol och sportpistol blir egna grenar i pistol.nu — med startlistor, resultatinmatning, klasser och märken precis som för övriga grenar.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat augusti 2026 — båda är egna grenar i tävlingsguiden med egna klasser, egna startlistor och egen resultatinmatning, och de räknas in i klubbrekord, klubbmästare, träningsloggen, träningsmatcher och underlaget för föreningsintyg precis som övriga grenar. Resultatlistan visar delsummor per sträng: <strong>150 s / 20 s / 10 s</strong> för standardpistol och <strong>precisionshalva + duellhalva</strong> för sportpistol. Funktionärsnavet och materielberäkningen följer med. <span class="fw-normal">Skjutledarvyn med automatisk kommandouppläsning är avsiktligt inte påslagen för dem — snabbskyttegrenarna har andra kommandon och annan tidssättning, så den skulle läsa upp fel; den byggs separat.</span>
+    <div class="row justify-content-center mb-5">
+        <div class="col-lg-10 col-xl-8">
+            @foreach (var rel in releases)
+            {
+                var relId = $"release{relIndex}";
+                var relOpen = relIndex == 0;
+                if (rel.Month != relMonth)
+                {
+                    relMonth = rel.Month;
+                    <h3 class="about-release-month h6 text-uppercase text-muted mt-4 mb-2">@rel.Month</h3>
+                }
+                <div class="card border-0 shadow-sm mb-2 about-release">
+                    <button class="about-release-toggle btn w-100 text-start d-flex align-items-start gap-3 p-3" type="button"
+                            data-bs-toggle="collapse" data-bs-target="#@relId"
+                            aria-expanded="@(relOpen ? "true" : "false")" aria-controls="@relId">
+                        <span class="about-release-date text-muted small">@rel.Date</span>
+                        <span class="flex-grow-1">
+                            <span class="d-block fw-semibold">@rel.Title</span>
+                            <span class="d-block text-muted small">@rel.Items.Length @(rel.Items.Length == 1 ? "nyhet" : "nyheter")</span>
                         </span>
-                    </p>
+                        <i class="bi bi-chevron-down about-release-chevron"></i>
+                    </button>
+                    <div class="collapse @(relOpen ? "show" : "")" id="@relId">
+                        <div class="px-3 pb-3 about-release-body">
+                            <ul class="small mb-2 ps-3">
+                                @foreach (var relItem in rel.Items)
+                                {
+                                    <li class="mb-1">@relItem</li>
+                                }
+                            </ul>
+                            @if (rel.Other > 0)
+                            {
+                                <p class="small text-muted mb-0">@(rel.Other == 1 ? "Annat: en mindre förbättring." : $"Annat: ca {rel.Other} mindre förbättringar och rättelser.")</p>
+                            }
+                        </div>
+                    </div>
                 </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-card-checklist text-success me-2"></i>Årlig märkes- och medaljlista för klubben
-                    </h6>
-                    <p class="card-text small mb-0">
-                        En färdig sammanställning per klubb och år av de märken och standardmedaljer skyttarna förtjänat — att beställa från SPSF och dela ut på årsmötet.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat augusti–september 2026 — två listor ur samma underlag: <strong>att beställa</strong>, räknad per artikel och valör, och <strong>att dela ut</strong>, en rad per medlem med allt hen tog under året. Båda kan skrivas ut (utdelningslistan med en kryssruta per rad — vid utdelningen står någon med en penna) eller exporteras som CSV. Listan visar <strong>årets förvärvade märken</strong> och lagrar ingenting, så samma år ger alltid samma svar och kan aldrig glida från liggarna. Saknas ett guldnummer eller är en egenrapporterad medalj overifierad står det utskrivet i stället för att raden tystnar. Utdelningen kan dessutom föras in som en <strong>egen punkt i årsmötesprotokollet</strong> och prickas av där — det är klubbens enda beständiga uppgift om vem som faktiskt <em>fick</em> sitt märke, till skillnad från vem som skulle få det.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-shield-lock text-success me-2"></i>Krypterat vapeninnehav
-                    </h6>
-                    <p class="card-text small mb-0">
-                        En krypterad förteckning över medlemmens egna vapen, som grund både för licenspåminnelser och för att kunna se vilket vapen som användes vid ett resultat.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat september 2026 — de känsliga uppgifterna (fabrikat, modell, kaliber, piplängd, tillverknings- och licensnummer) krypteras var för sig och <strong>bara du ser din lista</strong>. Varje vapen får ett eget alias som får visas, påminnelser går ut 90 och 30 dagar före licensen förfaller, och du kan koppla ett vapen till ett träningspass eller ett tävlingsresultat. Klubben lägger in sina egna vapen på samma sätt. Vill du att klubben ska kunna läsa dina uppgifter för ett föreningsintyg måste styrelsen först utse någon — och du ser i en logg vem som tittat och när. Se bilden ovan.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-safe text-success me-2"></i>Boka klubbens lånevapen
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Medlemmar bokar ett av klubbens lånevapen till en träning eller en tävling, och klubben håller ordning på utlämning och återlämning.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat september 2026 — bokning på <code>/lanevapen</code> och som en kryssruta direkt i anmälan till en träning, med numret du brukar få som förval. <strong>Valvet</strong> är en telefonsida för den som lämnar ut vapnen, med ett tryck per vapen och en knapp som stänger kvällen. <strong>QR-etiketter på vapnen</strong> gör att lånet hamnar på rätt vapen utan att någon skriver något, och en affisch i valvet tar vapenansvarig dit utan att leta i en meny. Instruktören kan tilldela en hel nybörjarkurs på en gång, och klubben väljer själv hur långt fram medlemmar får boka och om vapen får följa med till en tävling utanför banan — då krävs en namngiven person från klubben som själv godkänner ansvaret. Gäller <strong>klubbens egna lånevapen till klubbens egna medlemmar</strong> — inget publikt bokningssystem och ingen marknadsplats. Se bilderna ovan.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-file-earmark-text text-success me-2"></i>Föreningsintyg med automatisk aktivitet
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Färdig blankett för föreningsintyg till vapenlicensansökan, ifylld med medlemmens aktivitet i pistol.nu.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat september 2026 — en egen blankett efter Polisens formulär, förifylld med medlemmens träningar, tävlingar, matcher och märken. De fält bara styrelsen kan svara för är tydligt utmärkta, varje utfärdat intyg sparas som en kopia av exakt vad som stod i det, och styrelsebeslutet får en egen agendapunkt. Medlemmen begär intyget själv från sin sida — även för ett vapen hen ännu inte äger — och klubben kan hämta vapenuppgifterna direkt in i blanketten om medlemmen lagt in vapnet. Kvar: rullande sexmånadersfönster och förslag på §5/§6.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-calendar-check text-success me-2"></i>Anmälan till klubbens och kretsens evenemang
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Medlemmar anmäler sig till klubbens och kretsens evenemang, och närvaron kan räknas som aktivitet.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat september 2026 — anmälan slås på per evenemang, med tak för antal deltagare och automatisk reservlista när det är fullt. Arrangören ser deltagarlistan och prickar av närvaron på plats. Klubben väljer om närvaron ska räknas som aktivitet — samma underlag som styrelsen använder när den skriver <strong>föreningsintyg</strong>, tillsammans med träningar, tävlingar och märken. Erbjuder klubben lånevapen på tillfället får medlemmen en kryssruta för det i samma anmälan.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-diagram-3 text-success me-2"></i>Tävlingsplanering och patrullgenerator
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Planera en tävling långt innan den finns, med hela gruppen på ett ställe, och bygg fältets startlista runt funktionärerna.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat november 2026 — en planering kan skapas för en tävling som ännu inte finns, med inbjudna medlemmar eller utomstående på olika nivåer, meddelanden, möten med tidsförslag, uppgifter från mallar per gren och storlek, milstolpar, dokumentarkiv och förslag som gruppen svarar på. Fältskyttets stationer planeras av flera på samma gång, med godkännande av banläggare. Bemanningen görs steg för steg i planeringen, med förslag från en namnlista, och funktionärerna ser sina uppdrag och sin egen start i Mitt schema. <strong>Patrullgeneratorn</strong> bygger startlistan så att ingen funktionär får en start som krockar med sitt uppdrag, visar vem som flyttas innan något ändras och går att ångra. Den kan provas med påhittade skyttar under Tävling → Patrullgenerator, och sex videoguider förklarar delarna.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-people text-success me-2"></i>Planera och bemanna tävlingen
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Ett verktyg för att planera och bemanna större tävlingar — från klubbens arrangemang upp till SM, i alla grenar.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat juli 2026 — planera förberedelserna som områden och uppgifter med ansvarig, deadline och status (mallar per gren och storlek, nedräkning till tävlingsdagen och dokument), bemanna med roller per gren, pass och skift och en färgkodad täckningsmatris, och låt funktionärer anmäla sig själva genom att bocka i de pass de kan. Materielberäkning ger en färdig beställningslista, och ett meddelandesystem håller ihop staben på tävlingsdagen.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-bell text-success me-2"></i>Tävlingsnotiser
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Notiser till anmälda skyttar om schemaändringar, upprop till särskjutning och final, och när startlistor och resultat publiceras.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat juli 2026 — anmälda skyttar aktiverar notiser på tävlingssidan och får meddelanden från tävlingsledningen samt en automatisk push när resultaten publiceras — direkt i webbläsaren, utan någon extra app att installera. Skytten väljer själv och kan stänga av det när som helst.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-geo-alt text-success me-2"></i>Skjutbanedatabas
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Ett samlat register över klubbarnas skjutbanor — med tillstånd, besiktningar och miljöunderlag på ett ställe.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat juni 2026 — nationell bandatabas med karta och &quot;gör anspråk på banan&quot;, banor/vallar och delning mellan klubbar, kompletta tillstånds- och dokumentdossiéer med förnyelsepåminnelser, samt QR-incheckning med skotträkning som bygger ett färdigt underlag för miljörapporteringen.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-cash-stack text-success me-2"></i>Hantering av medlemsavgifter
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Klubbar tar in årsavgifter via samma Swish-flöde som tävlingsavgifter.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat juli 2026 — klubben sätter avgiftskategorier per år kopplade till medlemstyp (inkl. familjeavgift där huvudmedlemmen betalar för hela familjen), genererar avgifter för alla medlemmar och skickar betalningsbegäran via e-post. Medlemmen betalar på en egen sida med Swish-QR och ser direkt om året redan är betalt — och klubbadmin markerar betalt och följer betalda/obetalda per år.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-upload text-success me-2"></i>Importera medlemsregistret
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Klubbar ska kunna flytta in sitt medlemsregister från andra system utan handpåläggning post för post.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat juli 2026 — importera en Excel- eller CSV-export (t.ex. från Svenska Lag) med automatisk kolumnmatchning som du kan justera. Befintliga medlemmar känns igen på personnummer/e-post och uppdateras, nya skapas. Klubbspecifika fält mappas till klubbmedlemskap, nycklar, skjutledarroll och Guldmärke.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-clipboard-check text-success me-2"></i>Stöd för styrelsearbete
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Verktyg som stöttar klubb- och kretsstyrelser i arbetet — planering och uppföljning av pågående ärenden, protokoll och mötesanteckningar, samt notiser till medlemmarna om vad som är på gång.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat juni 2026 — en egen arbetsyta för styrelsen: möten med automatisk dagordning, närvaro och beslutsförhet, beslut och åtgärder, samt justering som låser protokollet. Formell utskrift av dagordning och protokoll, kallelse via e-post (årsmöte till alla medlemmar), roller och mandattider, valberedningens arbetsyta med utskrivbart förslag, och ett årshjul som påminner om årsmöte, bokslut, revision, budget och medlemsrapportering.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-award text-success me-2"></i>Standardmedaljer för klubbadmins
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Klubbar ska kunna sammanställa och rapportera medlemmarnas Std-medaljer säsongsvis.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat maj 2026 — skyttar registrerar sina medaljer (med bevis), tävlingar på pistol.nu fyller på automatiskt, och klubbadmins verifierar, ändrar, exporterar och rapporterar till SPSF. Inkluderar påminnelseutskick till medlemmar.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-trophy text-success me-2"></i>Guldfordringar och Märken
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Registrering, verifiering och årlig rapportering av medlemmarnas märken och Guldfordringar — för klubbarna och skyttarna.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat maj–juni 2026 — hela Pistolskyttemärket (brons/silver/guld med guldnummer, årliga Guldfordringar och årtalsmärken), grenmärkena Fält, Precision, Militär snabbmatch, Nationell helmatch, Luftpistol och Elit, samt Mästar- och Stormästarmärket. Skyttar registrerar guld-/snabbserier och tävlingsresultat (med foto och QR), funktionärer validerar på plats, och poäng och valörer räknas fram automatiskt.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-bullseye text-success me-2"></i>Särskjutning i alla discipliner
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Full hantering av särskjutning där det är tillämpligt — så att även täta tävlingar kan avgöras direkt i pistol.nu.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat maj 2026 — täcker precision, duell, militär snabbmatch, helmatch, magnumprecision och fältskytte (normal, poäng och magnumfält).
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-people text-success me-2"></i>Delning av fältskyttestationer
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Klubbar ska kunna dela och samarbeta kring stationsdesigner i konfiguratorn — utbyta beprövade upplägg utan att starta om från noll.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat maj 2026 — fristående konfigurationer på <code>/faltkonfig</code> med synlighetsnivåer, medredigerare, sekretessgrind, samt länkad/kopierad import av enstaka stationer mellan konfigurationer.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-stopwatch text-success me-2"></i>Föreslaget skjuttid enligt SHB
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Konfiguratorn räknar automatiskt ut föreslaget skjuttid per station enligt SHB:s tabeller — utifrån figurernas storleksgrupp, valt avstånd, vapenläge och mörker.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat maj 2026 — föreslaget värde med uppdelad förklaring i Fältskytte-konfiguratorn, plus en &quot;Använd&quot;-knapp som kopierar in det i Skjuttid-fältet.
-                        </span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg-4">
-            <div class="card h-100 border-0 shadow-sm position-relative" style="opacity: 0.85;">
-                <div class="position-absolute top-0 end-0 m-2">
-                    <span class="badge rounded-pill bg-success">
-                        <i class="bi bi-check-circle-fill me-1"></i>Klart
-                    </span>
-                </div>
-                <div class="card-body">
-                    <h6 class="card-title text-decoration-line-through">
-                        <i class="bi bi-mic text-success me-2"></i>R&ouml;ststyrning och tidtagning f&ouml;r stationschefer
-                    </h6>
-                    <p class="card-text small mb-0">
-                        Automatiserade kommandon och tidtagning p&aring; stationschefens / skjutledarens sk&auml;rm &mdash; s&aring; att en person ensam kan leda en station utan separat klocka och manuell kommandogivning.
-                        <span class="d-block mt-1 text-success small fw-semibold">
-                            <i class="bi bi-arrow-right me-1"></i>Levererat maj 2026 &mdash; Tidur i F&auml;ltskytte med Ladda &rarr; F&auml;rdiga &rarr; Eld &rarr; Eld upph&ouml;r-sekvens, per-figur synlighetstidslinje och manuella knappar f&ouml;r &ouml;vriga kommandon. Skjutledare-vy f&ouml;r Precision och Magnumprecision med samma flow, justerbar skjuttid och Vidare-knapp f&ouml;r att hoppa fram&aring;t i sekvensen.
-                        </span>
-                    </p>
-                </div>
-            </div>
+                relIndex++;
+            }
         </div>
     </div>
 </section>
