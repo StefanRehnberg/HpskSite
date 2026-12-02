@@ -14,7 +14,6 @@ namespace HpskSite.Services.Chat
         public int? SourceId { get; set; }
         public string Name { get; set; } = "";
         public string WriteMode { get; set; } = "All";
-        public int RetentionMonths { get; set; } = 12;
         public int LastMessageId { get; set; }
         public int PushedUpToId { get; set; }
         public DateTime CreatedDate { get; set; }
@@ -213,6 +212,57 @@ COMMIT TRANSACTION;", clubId, enabled);
         {
             using var db = _factory.CreateDatabase();
             return db.Fetch<ChatChannelRow>("SELECT * FROM ClubChannel WHERE OwnerType = N'Club' AND OwnerId = @0 AND ClosedDate IS NULL ORDER BY CASE Kind WHEN N'Club' THEN 0 WHEN N'Board' THEN 1 ELSE 2 END, Name", clubId);
+        }
+
+        /// <summary>
+        /// Allt gaten och State behöver veta om EN kanal sedd av EN medlem, ur samma rad (Expertgruppen 1b K4): kanalen, gällande ansvarsrad, medlemmens
+        /// kanalmedlemskap (och när hen gick med = historikgolvet), om den ansvarige själv är aktiv kanalmedlem, och medlemmens läsmarkör.
+        /// </summary>
+        public sealed class ChatChannelViewRow
+        {
+            public int Id { get; set; }
+            public int OwnerId { get; set; }
+            public string Kind { get; set; } = "Club";
+            public string Name { get; set; } = "";
+            public string WriteMode { get; set; } = "All";
+            public int LastMessageId { get; set; }
+            public DateTime? ClosedDate { get; set; }
+            public string? RespKind { get; set; }
+            public int? RespMemberId { get; set; }
+            public int IsActiveMember { get; set; }
+            public DateTime? MyJoinedDate { get; set; }
+            public int RespIsActiveMember { get; set; }
+            public int? LastReadMessageId { get; set; }
+            public bool? Muted { get; set; }
+            public bool? BandDismissed { get; set; }
+        }
+
+        public const string ChannelViewSql = @"
+SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDate,
+       r.ResponsibleKind AS RespKind, r.ResponsibleMemberId AS RespMemberId,
+       CASE WHEN mm.State = N'Active' THEN 1 ELSE 0 END AS IsActiveMember,
+       CASE WHEN mm.State = N'Active' THEN mm.JoinedDate END AS MyJoinedDate,
+       CASE WHEN rm.State = N'Active' THEN 1 ELSE 0 END AS RespIsActiveMember,
+       k.LastReadMessageId, k.Muted, k.BandDismissed
+  FROM ClubChannel c
+  LEFT JOIN ClubChannelResponsibility r ON r.ChannelId = c.Id AND r.EndedDate IS NULL
+  LEFT JOIN ClubChannelMember mm ON mm.ChannelId = c.Id AND mm.MemberId = @1
+  LEFT JOIN ClubChannelMember rm ON rm.ChannelId = c.Id AND rm.MemberId = r.ResponsibleMemberId
+  LEFT JOIN ChannelReadMarker k ON k.ChannelId = c.Id AND k.MemberId = @1
+ WHERE c.OwnerType = N'Club' AND c.OwnerId = @0 AND (@3 = 1 OR c.ClosedDate IS NULL) AND (@2 IS NULL OR c.Id = @2)";
+
+        /// <summary>Klubbens öppna kanaler sedda av medlemmen, i EN fråga (ersätter ChannelsForClub + ansvar + medlemskap + markör per kanal).</summary>
+        public List<ChatChannelViewRow> ChannelViewsForClub(int clubId, int memberId)
+        {
+            using var db = _factory.CreateDatabase();
+            return db.Fetch<ChatChannelViewRow>(ChannelViewSql + " ORDER BY CASE c.Kind WHEN N'Club' THEN 0 WHEN N'Board' THEN 1 ELSE 2 END, c.Name", clubId, memberId, (int?)null, 0);
+        }
+
+        /// <summary>Samma rad för en kanal (gaten); en stängd kanal tas med.</summary>
+        public ChatChannelViewRow? ChannelView(int clubId, int memberId, int channelId)
+        {
+            using var db = _factory.CreateDatabase();
+            return db.FirstOrDefault<ChatChannelViewRow>(ChannelViewSql, clubId, memberId, channelId, 1);
         }
 
         public ChatChannelRow? GetClubKindChannel(int clubId, string kind)

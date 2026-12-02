@@ -69,29 +69,37 @@ namespace HpskSite.Controllers
         private Task<ChatAvailability> AvailabilityAsync(int clubId) => _availability.AvailabilityAsync(clubId);
 
         private sealed record ChannelCtx(IActionResult? Error, int MemberId = 0, ChatViewer? Viewer = null, ChatChannelRow? Channel = null,
-            ChatChannelFacts CF = default, ChatViewerFacts VF = default, bool Moderator = false);
+            ChatChannelFacts CF = default, ChatViewerFacts VF = default, bool Moderator = false, ChatStore.ChatChannelViewRow? View = null);
+
+        private static ChatChannelKind KindOf(string kind) => kind switch { "Board" => ChatChannelKind.Board, "Custom" => ChatChannelKind.Custom, _ => ChatChannelKind.Club };
 
         /// <summary>
-        /// Kanalens fakta. "Har ansvarig" HÄRLEDS (<see cref="ChatResponsibilityRules.IsValid"/>): raden finns och, för en enskild person, hen är fortfarande
-        /// aktiv medlem i kanalen och passerar ChatAccess. Annars står en rad kvar efter att den ansvarige lämnat klubben eller blivit låst.
+        /// Kanalens fakta och betraktarens fakta ur EN rad (<see cref="ChatStore.ChannelViewsForClub"/>). "Har ansvarig" HÄRLEDS
+        /// (<see cref="ChatResponsibilityRules.IsValid"/>): raden finns och, för en enskild person, hen är fortfarande aktiv medlem i kanalen och passerar
+        /// ChatAccess. Annars står en rad kvar efter att den ansvarige lämnat klubben eller blivit låst. <paramref name="accessCache"/> = ansvarigas
+        /// ChatAccess, en uppslagning per person och anrop (inte per kanal).
         /// </summary>
-        private async Task<ChatChannelFacts> FactsOfAsync(ChatChannelRow ch)
+        private async Task<(ChatChannelFacts CF, ChatViewerFacts VF)> FactsOfAsync(ChatStore.ChatChannelViewRow v, ChatViewer viewer, Dictionary<int, bool> accessCache)
         {
-            var resp = _store.CurrentResponsibility(ch.Id);
             bool valid = false;
-            if (resp != null)
+            if (v.RespKind != null)
             {
-                bool isBoard = resp.ResponsibleKind == "Board";
+                bool isBoard = v.RespKind == "Board";
                 bool activeMember = false, hasAccess = false;
-                if (!isBoard && resp.ResponsibleMemberId is int rid)
+                if (!isBoard && v.RespMemberId is int rid)
                 {
-                    activeMember = _store.IsActiveChannelMember(ch.Id, rid);
-                    if (activeMember)
-                        hasAccess = (await _actors.ResolveAsync(rid, ch.OwnerId))?.Access == ChatAccessDecision.Allowed;
+                    activeMember = v.RespIsActiveMember == 1;
+                    if (activeMember && !accessCache.TryGetValue(rid, out hasAccess))
+                    {
+                        hasAccess = (await _actors.ResolveAsync(rid, v.OwnerId))?.Access == ChatAccessDecision.Allowed;
+                        accessCache[rid] = hasAccess;
+                    }
                 }
                 valid = ChatResponsibilityRules.IsValid(new ChatResponsibilityFacts(true, isBoard, activeMember, hasAccess));
             }
-            return new ChatChannelFacts(ch.KindEnum(), ch.WriteModeEnum(), valid, ch.ClosedDate != null);
+            bool iAmResponsible = v.RespKind == "Member" && v.RespMemberId == viewer.MemberId;
+            var cf = new ChatChannelFacts(KindOf(v.Kind), v.WriteMode == "AdminOnly" ? ChatWriteMode.AdminOnly : ChatWriteMode.All, valid, v.ClosedDate != null);
+            return (cf, viewer.ForChannel(v.IsActiveMember == 1, iAmResponsible && v.IsActiveMember == 1));
         }
 
         /// <summary>Kanalens gate för läs/skriv/moderera. Alla fel utom "logga in" och "stängt" svarar som "finns inte".</summary>
@@ -107,15 +115,17 @@ namespace HpskSite.Controllers
             // för anroparen svarar exakt som en kanal som inte finns.
             var viewer = await _actors.ResolveAsync(memberId, ch.OwnerId);
             if (viewer == null) return new ChannelCtx(NotFoundJson());
-            var cf = await FactsOfAsync(ch);
-            var vf = viewer.ForChannel(false, false);
+            var view = _store.ChannelView(ch.OwnerId, memberId, channelId);
+            if (view == null) return new ChannelCtx(NotFoundJson());
+            var (cf, vf) = await FactsOfAsync(view, viewer, new Dictionary<int, bool>());
             if (!ChatChannelRules.CanRead(cf, vf)) return new ChannelCtx(NotFoundJson());
             if (await AvailabilityAsync(ch.OwnerId) != ChatAvailability.Available) return new ChannelCtx(Fail("Klubbchatten är inte öppen.", "unavailable"));
-            return new ChannelCtx(null, memberId, viewer, ch, cf, vf, ChatChannelRules.CanModerate(cf, vf));
+            return new ChannelCtx(null, memberId, viewer, ch, cf, vf, ChatChannelRules.CanModerate(cf, vf), view);
         }
 
-        private DateTime FloorFor(ChatViewer v, ChatChannelRow ch)
-            => ChatChannelRules.HistoryFloor(ch.KindEnum(), v.MemberSince, v.MembershipRowCreated, null, v.BoardRoleAssigned);
+        /// <summary>Historikgolvet. En egen kanal: den dag medlemmen gick med (ur kanalraden), annars klubbens/styrelsens regel.</summary>
+        private static DateTime FloorFor(ChatViewer v, ChatStore.ChatChannelViewRow ch)
+            => ChatChannelRules.HistoryFloor(KindOf(ch.Kind), v.MemberSince, v.MembershipRowCreated, ch.MyJoinedDate, v.BoardRoleAssigned);
 
         private string ClubName(int clubId) => _work.OwnerContact(HpskSite.Models.DocumentOwnerType.Club, clubId).Name;
 
@@ -149,22 +159,22 @@ namespace HpskSite.Controllers
                 return Json(new { success = true, available = true, access = v.Access.ToString(), clubId, clubName, clubs = clubList });
 
             var channels = new List<object>();
-            ChatChannelRow? clubChannel = null;
-            foreach (var ch in _store.ChannelsForClub(clubId))
+            ChatStore.ChatChannelViewRow? clubChannel = null;
+            var accessCache = new Dictionary<int, bool>();
+            foreach (var ch in _store.ChannelViewsForClub(clubId, memberId))
             {
-                var cf = await FactsOfAsync(ch);
-                var vf = v.ForChannel(false, false);
+                var (cf, vf) = await FactsOfAsync(ch, v, accessCache);
                 if (!ChatChannelRules.CanRead(cf, vf)) continue;
                 if (ch.Kind == "Club") clubChannel = ch;
                 var floor = FloorFor(v, ch);
-                var marker = _store.GetMarker(ch.Id, memberId);
-                var unread = ch.LastMessageId > (marker?.LastReadMessageId ?? 0) ? _store.Unread(ch.Id, memberId, floor, marker?.LastReadMessageId ?? 0) : 0;
+                var lastRead = ch.LastReadMessageId ?? 0;
+                var unread = ch.LastMessageId > lastRead ? _store.Unread(ch.Id, memberId, floor, lastRead) : 0;
                 channels.Add(new
                 {
                     id = ch.Id, kind = ch.Kind, name = ch.Name, writeMode = ch.WriteMode,
                     unread, unreadLabel = ChatMessageRules.UnreadLabel(unread), lastMessageId = ch.LastMessageId,
                     canWrite = ChatChannelRules.CanWrite(cf, vf), readOnlyReason = ChatChannelRules.ReadOnlyReason(cf, vf),
-                    canModerate = ChatChannelRules.CanModerate(cf, vf), muted = marker?.Muted ?? false, bandDismissed = marker?.BandDismissed ?? false,
+                    canModerate = ChatChannelRules.CanModerate(cf, vf), muted = ch.Muted ?? false, bandDismissed = ch.BandDismissed ?? false,
                     historyFrom = floor == DateTime.MaxValue ? null : floor.ToString("yyyy-MM-dd"),
                 });
             }
@@ -222,11 +232,11 @@ namespace HpskSite.Controllers
             if (g.Error != null) return g.Error;
             if (Throttled($"chat-poll:{g.MemberId}", PollLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
 
-            var floor = FloorFor(g.Viewer!, g.Channel!);
+            var floor = FloorFor(g.Viewer!, g.View!);
             var rows = _store.ListMessages(channelId, floor, after > 0 ? after : null, before > 0 ? before : null);
             var left = _roster.LeftMemberIds(g.Channel!.OwnerId, rows.Where(r => r.AuthorMemberId.HasValue).Select(r => r.AuthorMemberId!.Value).Distinct().ToList());
             var hasOlder = rows.Count > 0 && _store.HasOlder(channelId, floor, rows[0].Id);
-            var marker = _store.GetMarker(channelId, g.MemberId);
+            var marker = g.View;
             var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
 
             return Json(new
