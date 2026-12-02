@@ -569,11 +569,12 @@
             if (!r.success) { body.appendChild(card('Rapporterna kunde inte läsas', r.message)); return; }
             S.st.reportsOpen = r.reports.length; renderRail();
             if (!r.reports.length) { body.appendChild(card('Inga rapporter just nu', 'När någon rapporterar ett inlägg dyker det upp här. Ni får också ett mejl.')); return; }
-            var c = h('div', { class: 'kc-card' }, h('h2', null, 'Rapporter ', h('span', { class: 'kc-badge warn', text: String(r.reports.length) })));
+            var c = h('div', { class: 'kc-card' }, h('h2', null, 'Rapporter ', h('span', { class: 'kc-badge warn', text: String(r.reports.length) })),
+                h('p', { class: 'kc-help', text: 'Rapporter om inlägg i klubbens egna kanaler går till styrelsen.' }));
             r.reports.forEach(function (x) {
                 c.appendChild(h('div', { class: 'kc-row align-items-start' },
                     h('div', { style: 'min-width:0;flex:1' },
-                        h('b', { text: x.authorName }), h('span', { class: 'kc-help', text: ' · rapporterad ' + dayLabel(x.reportedDate) }),
+                        h('b', { text: x.authorName }), h('span', { class: 'kc-help', text: (x.channelName ? ' · i kanalen ' + x.channelName : '') + ' · rapporterad ' + dayLabel(x.reportedDate) }),
                         h('div', { class: 'kc-quote', text: x.body }),
                         x.comment ? h('div', { class: 'kc-help', text: 'Kommentar: ' + x.comment }) : null,
                         h('span', { class: 'kc-help', text: 'Orsak: ' + (CAT[x.category] || x.category) + ' · ' + x.daysLeft + ' dagar kvar innan den går vidare' })),

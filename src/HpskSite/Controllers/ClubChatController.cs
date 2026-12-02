@@ -415,12 +415,14 @@ namespace HpskSite.Controllers
             if (err != null) return err;
             var now = DateTime.Now;
             var rows = _store.OpenReportsForClub(clubId);
+            // Kanalnamnet visas: rapporterna täcker alla klubbens kanaler, även egna, och styrelsen ska se var inlägget står.
+            var channelNames = rows.Select(r => r.ChannelId).Distinct().ToDictionary(id => id, id => _store.GetChannel(id)?.Name ?? "");
             return Json(new
             {
                 success = true,
                 reports = rows.Select(r => new
                 {
-                    id = r.Id, category = r.Category, body = r.BodySnapshot, authorName = r.AuthorName, channelId = r.ChannelId,
+                    id = r.Id, category = r.Category, body = r.BodySnapshot, authorName = r.AuthorName, channelId = r.ChannelId, channelName = channelNames[r.ChannelId],
                     reportedDate = r.CreatedDate.ToString("yyyy-MM-dd"), daysLeft = ChatMessageRules.DaysLeft(r.DueDate, now),
                     comment = r.Comment,   // rapportörens namn lämnas aldrig ut
                 }),
