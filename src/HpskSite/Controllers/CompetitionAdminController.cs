@@ -202,7 +202,7 @@ namespace HpskSite.Controllers
 
                 // Tre egenskaper per godkänd medlem (skalplanen B), inte hela registret som IMember.
                 var members = HttpContext.RequestServices.GetRequiredService<HpskSite.Services.MemberPropertyReader>()
-                    .Read(new[] { "firstName", "lastName", "primaryClubId" }, approvedOnly: true)
+                    .Read(new[] { "firstName", "lastName", "phoneNumber", "primaryClubId" }, approvedOnly: true)
                     .Select(m =>
                     {
                         int primary = m.PrimaryClubId;
@@ -212,6 +212,7 @@ namespace HpskSite.Controllers
                             firstName = m.Get("firstName"),
                             lastName = m.Get("lastName"),
                             email = m.Email,
+                            phoneNumber = m.Get("phoneNumber"),
                             primaryClubId = primary,
                             primaryClubName = primary > 0 && clubNames.TryGetValue(primary, out var cn) ? cn : "No Club"
                         };
