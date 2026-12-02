@@ -71,7 +71,28 @@ namespace HpskSite.Controllers
         private sealed record ChannelCtx(IActionResult? Error, int MemberId = 0, ChatViewer? Viewer = null, ChatChannelRow? Channel = null,
             ChatChannelFacts CF = default, ChatViewerFacts VF = default, bool Moderator = false);
 
-        private ChatChannelFacts FactsOf(ChatChannelRow ch) => new(ch.KindEnum(), ch.WriteModeEnum(), _store.CurrentResponsibility(ch.Id) != null, ch.ClosedDate != null);
+        /// <summary>
+        /// Kanalens fakta. "Har ansvarig" HÄRLEDS (<see cref="ChatResponsibilityRules.IsValid"/>): raden finns och, för en enskild person, hen är fortfarande
+        /// aktiv medlem i kanalen och passerar ChatAccess. Annars står en rad kvar efter att den ansvarige lämnat klubben eller blivit låst.
+        /// </summary>
+        private async Task<ChatChannelFacts> FactsOfAsync(ChatChannelRow ch)
+        {
+            var resp = _store.CurrentResponsibility(ch.Id);
+            bool valid = false;
+            if (resp != null)
+            {
+                bool isBoard = resp.ResponsibleKind == "Board";
+                bool activeMember = false, hasAccess = false;
+                if (!isBoard && resp.ResponsibleMemberId is int rid)
+                {
+                    activeMember = _store.IsActiveChannelMember(ch.Id, rid);
+                    if (activeMember)
+                        hasAccess = (await _actors.ResolveAsync(rid, ch.OwnerId))?.Access == ChatAccessDecision.Allowed;
+                }
+                valid = ChatResponsibilityRules.IsValid(new ChatResponsibilityFacts(true, isBoard, activeMember, hasAccess));
+            }
+            return new ChatChannelFacts(ch.KindEnum(), ch.WriteModeEnum(), valid, ch.ClosedDate != null);
+        }
 
         /// <summary>Kanalens gate för läs/skriv/moderera. Alla fel utom "logga in" och "stängt" svarar som "finns inte".</summary>
         private async Task<ChannelCtx> ChannelGateAsync(int channelId)
@@ -86,7 +107,7 @@ namespace HpskSite.Controllers
             // för anroparen svarar exakt som en kanal som inte finns.
             var viewer = await _actors.ResolveAsync(memberId, ch.OwnerId);
             if (viewer == null) return new ChannelCtx(NotFoundJson());
-            var cf = FactsOf(ch);
+            var cf = await FactsOfAsync(ch);
             var vf = viewer.ForChannel(false, false);
             if (!ChatChannelRules.CanRead(cf, vf)) return new ChannelCtx(NotFoundJson());
             if (await AvailabilityAsync(ch.OwnerId) != ChatAvailability.Available) return new ChannelCtx(Fail("Klubbchatten är inte öppen.", "unavailable"));
@@ -131,7 +152,7 @@ namespace HpskSite.Controllers
             ChatChannelRow? clubChannel = null;
             foreach (var ch in _store.ChannelsForClub(clubId))
             {
-                var cf = FactsOf(ch);
+                var cf = await FactsOfAsync(ch);
                 var vf = v.ForChannel(false, false);
                 if (!ChatChannelRules.CanRead(cf, vf)) continue;
                 if (ch.Kind == "Club") clubChannel = ch;

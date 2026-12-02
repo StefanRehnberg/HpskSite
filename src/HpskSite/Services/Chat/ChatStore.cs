@@ -191,15 +191,25 @@ IF NOT EXISTS (SELECT 1 FROM ClubChannel WITH (UPDLOCK, HOLDLOCK) WHERE OwnerTyp
             return db.FirstOrDefault<ChatResponsibilityRow>("SELECT * FROM ClubChannelResponsibility WHERE ChannelId = @0 AND EndedDate IS NULL", channelId);
         }
 
-        /// <summary>Avslutar en eventuell gällande rad och lägger in den nya, i EN transaktion (unikt index: högst en gällande).</summary>
-        public void AcceptResponsibility(int channelId, string kind, int? responsibleMemberId, int acceptedByMemberId, string acceptedByName)
+        /// <summary>Är medlemmen en AKTIV medlem i den egna kanalen? (Underlag för den härledda ansvarsgiltigheten.)</summary>
+        public bool IsActiveChannelMember(int channelId, int memberId)
+        {
+            using var db = _factory.CreateDatabase();
+            return db.ExecuteScalar<int>("SELECT COUNT(*) FROM ClubChannelMember WHERE ChannelId = @0 AND MemberId = @1 AND State = N'Active'", channelId, memberId) > 0;
+        }
+
+        /// <summary>
+        /// Avslutar en eventuell gällande rad och lägger in den nya, i EN transaktion (unikt index: högst en gällande).
+        /// <paramref name="endedReason"/> är skälet den gamla raden får (Replaced = ersatt av en ny; annars Delegated | Left | Closed enligt schemat).
+        /// </summary>
+        public void AcceptResponsibility(int channelId, string kind, int? responsibleMemberId, int acceptedByMemberId, string acceptedByName, string endedReason = "Replaced")
         {
             using var db = _factory.CreateDatabase();
             db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
-UPDATE ClubChannelResponsibility WITH (UPDLOCK, HOLDLOCK) SET EndedDate = SYSDATETIME(), EndedReason = N'Replaced' WHERE ChannelId = @0 AND EndedDate IS NULL;
+UPDATE ClubChannelResponsibility WITH (UPDLOCK, HOLDLOCK) SET EndedDate = SYSDATETIME(), EndedReason = @6 WHERE ChannelId = @0 AND EndedDate IS NULL;
 INSERT INTO ClubChannelResponsibility (ChannelId, ResponsibleKind, ResponsibleMemberId, AcceptedByMemberId, AcceptedByName, TextVersion) VALUES (@0, @1, @2, @3, @4, @5);
-COMMIT TRANSACTION;", channelId, kind, responsibleMemberId, acceptedByMemberId, acceptedByName, TextVersion);
+COMMIT TRANSACTION;", channelId, kind, responsibleMemberId, acceptedByMemberId, acceptedByName, TextVersion, endedReason);
         }
 
         // ── Meddelanden ──
