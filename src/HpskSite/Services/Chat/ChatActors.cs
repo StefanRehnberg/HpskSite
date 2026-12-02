@@ -53,6 +53,24 @@ namespace HpskSite.Services.Chat
             public DateTime? MineAssigned { get; set; }
         }
 
+        /// <summary>
+        /// Bulk: de av <paramref name="memberIds"/> som är godkända, ej låsta och vuxna enligt personnumret (för pushutskick). Medlemskapet
+        /// har anroparen redan prövat (<c>ClubRosterService.ActiveMemberIds</c>). Samma regler som <see cref="ChatAccess"/>, utan klubbadminfrågan.
+        /// </summary>
+        public HashSet<int> EligibleAdults(IReadOnlyCollection<int> memberIds)
+        {
+            var ok = new HashSet<int>();
+            if (memberIds.Count == 0) return ok;
+            var locked = new HashSet<int>();
+            using (var db = _factory.CreateDatabase())
+                foreach (var chunk in memberIds.Chunk(1000))
+                    foreach (var id in db.Fetch<int>("SELECT nodeId FROM cmsMember WHERE nodeId IN (@0) AND isLockedOut = 1", chunk)) locked.Add(id);
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            foreach (var row in _props.Read(new[] { "personNumber" }, memberIds, approvedOnly: true))
+                if (!locked.Contains(row.Id) && ChatAge.Evaluate(row.Get("personNumber"), today).Status == ChatAgeStatus.Adult) ok.Add(row.Id);
+            return ok;
+        }
+
         public async Task<ChatViewer?> ResolveAsync(int memberId, int clubId)
         {
             if (memberId <= 0 || clubId <= 0) return null;

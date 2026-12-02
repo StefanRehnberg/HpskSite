@@ -94,7 +94,8 @@ namespace HpskSite.Services.Chat
         public int ChannelId { get; set; }
         public string ResponsibleKind { get; set; } = "Board";
         public int? ResponsibleMemberId { get; set; }
-        public int AcceptedByMemberId { get; set; }
+        public int? AcceptedByMemberId { get; set; }
+        public string? AcceptedByName { get; set; }
         public DateTime AcceptedDate { get; set; }
         public int TextVersion { get; set; }
         public DateTime? EndedDate { get; set; }
@@ -183,14 +184,14 @@ IF NOT EXISTS (SELECT 1 FROM ClubChannel WITH (UPDLOCK, HOLDLOCK) WHERE OwnerTyp
         }
 
         /// <summary>Avslutar en eventuell gällande rad och lägger in den nya, i EN transaktion (unikt index: högst en gällande).</summary>
-        public void AcceptResponsibility(int channelId, string kind, int? responsibleMemberId, int acceptedByMemberId)
+        public void AcceptResponsibility(int channelId, string kind, int? responsibleMemberId, int acceptedByMemberId, string acceptedByName)
         {
             using var db = _factory.CreateDatabase();
             db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 UPDATE ClubChannelResponsibility WITH (UPDLOCK, HOLDLOCK) SET EndedDate = SYSDATETIME(), EndedReason = N'Replaced' WHERE ChannelId = @0 AND EndedDate IS NULL;
-INSERT INTO ClubChannelResponsibility (ChannelId, ResponsibleKind, ResponsibleMemberId, AcceptedByMemberId, TextVersion) VALUES (@0, @1, @2, @3, @4);
-COMMIT TRANSACTION;", channelId, kind, responsibleMemberId, acceptedByMemberId, TextVersion);
+INSERT INTO ClubChannelResponsibility (ChannelId, ResponsibleKind, ResponsibleMemberId, AcceptedByMemberId, AcceptedByName, TextVersion) VALUES (@0, @1, @2, @3, @4, @5);
+COMMIT TRANSACTION;", channelId, kind, responsibleMemberId, acceptedByMemberId, acceptedByName, TextVersion);
         }
 
         // ── Meddelanden ──
@@ -325,6 +326,61 @@ COMMIT TRANSACTION;", channelId, memberId);
 SELECT COUNT(*) FROM (SELECT TOP (100) Id FROM ClubChatMessage
  WHERE ChannelId = @0 AND Id > @1 AND CreatedDate >= @2 AND DeletedDate IS NULL AND HiddenDate IS NULL
    AND (AuthorMemberId IS NULL OR AuthorMemberId <> @3) ORDER BY Id) t", channelId, lastReadId, floor, memberId);
+        }
+
+        // ── Push (tillståndsbaserad: markörerna bär vad som är aviserat) ──
+
+        public sealed class ChatRecentRow
+        {
+            public int Id { get; set; }
+            public int? AuthorMemberId { get; set; }
+        }
+
+        public List<ChatChannelRow> ChannelsNeedingPush()
+        {
+            using var db = _factory.CreateDatabase();
+            return db.Fetch<ChatChannelRow>("SELECT * FROM ClubChannel WHERE ClosedDate IS NULL AND LastMessageId > PushedUpToId");
+        }
+
+        public List<ChatMarkerRow> Markers(int channelId, IReadOnlyCollection<int> memberIds)
+        {
+            var rows = new List<ChatMarkerRow>();
+            using var db = _factory.CreateDatabase();
+            foreach (var chunk in memberIds.Chunk(1000))
+                rows.AddRange(db.Fetch<ChatMarkerRow>("SELECT * FROM ChannelReadMarker WHERE ChannelId = @0 AND MemberId IN (@1)", channelId, chunk));
+            return rows;
+        }
+
+        /// <summary>De senaste (högst 150) synliga meddelandena efter <paramref name="sinceId"/>: id + författare, för att räkna nya per mottagare.</summary>
+        public List<ChatRecentRow> RecentAuthors(int channelId, int sinceId)
+        {
+            using var db = _factory.CreateDatabase();
+            return db.Fetch<ChatRecentRow>(
+                "SELECT TOP (150) Id, AuthorMemberId FROM ClubChatMessage WHERE ChannelId = @0 AND Id > @1 AND DeletedDate IS NULL AND HiddenDate IS NULL ORDER BY Id DESC", channelId, sinceId);
+        }
+
+        public void MarkNotified(int channelId, int memberId, int lastMessageId)
+        {
+            using var db = _factory.CreateDatabase();
+            db.Execute(@"
+SET XACT_ABORT ON; BEGIN TRANSACTION;
+IF EXISTS (SELECT 1 FROM ChannelReadMarker WITH (UPDLOCK, HOLDLOCK) WHERE ChannelId = @0 AND MemberId = @1)
+    UPDATE ChannelReadMarker SET LastNotifiedMessageId = @2, LastPushAt = SYSDATETIME(), UpdatedDate = SYSDATETIME() WHERE ChannelId = @0 AND MemberId = @1;
+ELSE
+    INSERT INTO ChannelReadMarker (ChannelId, MemberId, LastNotifiedMessageId, LastPushAt) VALUES (@0, @1, @2, SYSDATETIME());
+COMMIT TRANSACTION;", channelId, memberId, lastMessageId);
+        }
+
+        public void SetPushedUpTo(int channelId, int messageId)
+        {
+            using var db = _factory.CreateDatabase();
+            db.Execute("UPDATE ClubChannel SET PushedUpToId = @1 WHERE Id = @0 AND PushedUpToId < @1", channelId, messageId);
+        }
+
+        public List<int> BoardMemberIds(int clubId)
+        {
+            using var db = _factory.CreateDatabase();
+            return db.Fetch<int>("SELECT DISTINCT MemberId FROM BoardRoles WHERE OwnerType = 0 AND OwnerId = @0 AND IsActive = 1 AND IsBoardMember = 1", clubId);
         }
 
         // ── Rapporter ──

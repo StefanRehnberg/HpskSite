@@ -342,6 +342,9 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatStore>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatActors>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAlerts>();
+            builder.Services.AddScoped<HpskSite.Services.Chat.ChatAvailabilityService>();
+            builder.Services.AddScoped<HpskSite.Services.Chat.ChatPushService>();
+            builder.Services.AddHostedService<HpskSite.Services.Chat.ChatSweepHostedService>();
             builder.Services.AddScoped<HpskSite.Services.Training.TrainingProgressStore>();
             builder.Services.AddHostedService<HpskSite.Services.MemberTablesSchemaGuardHostedService>();
             // Klubbsidorna steg 1: brytaren per klubb/krets för den nya sidstrukturen. Singleton (mängden av påslagna

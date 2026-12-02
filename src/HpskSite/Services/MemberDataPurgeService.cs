@@ -63,6 +63,9 @@ namespace HpskSite.Services
             ("MemberTutorialWatch",          "MemberId"),
             // Klubbchatten steg 0: medlemmens ämnesinställningar för push. Surrogat-Id + unikt (MemberId, Topic) → sammanslagningen tar krockar rad för rad.
             ("MemberNotificationPreference", "MemberId"),
+            // Klubbchatten: läsmarkör/tystning och medlemskap i egna kanaler är uppgifter om personen och har inget värde utan den → hård radering (surrogat-Id + unikt index: sammanslagningen tar krockar rad för rad).
+            ("ChannelReadMarker",            "MemberId"),
+            ("ClubChannelMember",            "MemberId"),
             ("MemberCertificateIssue",       "MemberId"),
             ("MembershipFeeCharge",          "MemberId"),
             ("ClubMembershipOption",         "MemberId"),   // kassörens ikryssade tillval (unikt per medlem/klubb/tillval — sammanslagningen tar krockar rad för rad)
@@ -242,6 +245,17 @@ namespace HpskSite.Services
             ("PqtComment",                           "DeletedByMemberId", "CreatedDate = CreatedDate"),
             ("PqtCommentReport",                     "ReporterMemberId",  "Reason = NULL"),
             ("PqtCommentReport",                     "HandledByMemberId", "CreatedDate = CreatedDate"),
+            // Klubbchatten (2026-12-02). En raderingsbegäran tömmer meddelandets text och namn (en text kan nämna personen); borttagen-av, rapportens parter och ansvarsraden släpps
+            // (alla kolumner är NULL-bara). Rapportens ögonblicksbild (BodySnapshot) rensas för den raderades EGNA inlägg. Ansvarsraden behåller NAMNET (AcceptedByName) som bevis på godkännandet.
+            ("ClubChatMessage",                      "AuthorMemberId",    "AuthorName = N'Tidigare medlem', Body = N''"),
+            ("ClubChatMessage",                      "DeletedByMemberId", "CreatedDate = CreatedDate"),
+            ("ClubChatReport",                       "AuthorMemberId",    "AuthorName = N'Tidigare medlem', BodySnapshot = N''"),
+            ("ClubChatReport",                       "ReporterMemberId",  "Comment = NULL"),
+            ("ClubChatReport",                       "HandledByMemberId", "CreatedDate = CreatedDate"),
+            ("ClubChannelResponsibility",            "ResponsibleMemberId", "AcceptedDate = AcceptedDate"),
+            ("ClubChannelResponsibility",            "AcceptedByMemberId", "AcceptedDate = AcceptedDate"),
+            ("ClubChannelMember",                    "InvitedByMemberId", "InvitedDate = InvitedDate"),
+            ("ClubChannel",                          "CreatedByMemberId", "CreatedDate = CreatedDate"),
             // Kretsutlysningen F2 (2026-11-20). Tävlingsansökans kontaktperson är en uppgift om personen (namn, e-post, telefon): släpps vid gallring, ansökan står kvar
             // (den hör till klubben och kretsens beslut). Rättning av en lucka som fanns sedan fas 4 — ansökans händelserader (ByName) har ByMemberId NOT NULL och kan inte släppas utan en
             // schemaändring i prod; den är en egen fråga.

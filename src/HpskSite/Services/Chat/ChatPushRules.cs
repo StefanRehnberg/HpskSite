@@ -1,0 +1,42 @@
+namespace HpskSite.Services.Chat
+{
+    public enum ChatPushDecision { Send, NothingNew, Muted, TopicOff, NoSubscription, Throttled }
+
+    /// <summary>
+    /// Pushreglerna för klubbchatten (1a), rena funktioner. Notisen är SAMLAD per kanal ("3 nya i Hela klubben", aldrig ett push per meddelande)
+    /// och bär aldrig meddelandetexten. Ledande kant: första nya efter en tyst period går direkt. Släpande kant: kom fler inom
+    /// <see cref="MinGap"/> väntar de och går som ETT samlat push när spärren släppt.
+    /// </summary>
+    public static class ChatPushRules
+    {
+        public static readonly TimeSpan MinGap = TimeSpan.FromMinutes(10);
+        public const int MaxPerRound = 200;
+
+        public static ChatPushDecision Decide(bool muted, bool topicOn, bool hasSubscription, int newCount, DateTime? lastPushAt, DateTime now)
+        {
+            if (newCount <= 0) return ChatPushDecision.NothingNew;
+            if (muted) return ChatPushDecision.Muted;
+            if (!topicOn) return ChatPushDecision.TopicOff;
+            if (!hasSubscription) return ChatPushDecision.NoSubscription;
+            if (lastPushAt.HasValue && now - lastPushAt.Value < MinGap) return ChatPushDecision.Throttled;
+            return ChatPushDecision.Send;
+        }
+
+        /// <summary>"1 nytt i Hela klubben" / "3 nya i Hela klubben" (99+ över taket). Aldrig meddelandets text.</summary>
+        public static string Text(string channelName, int count)
+            => count <= 1 ? $"1 nytt i {channelName}" : count > ChatMessageRules.UnreadCap ? $"99+ nya i {channelName}" : $"{count} nya i {channelName}";
+
+        /// <summary>En notis per kanal: nästa ersätter den förra (sw-push.js: tag + renotify).</summary>
+        public static string Tag(int channelId) => $"chat:{channelId}";
+
+        /// <summary>Antal nya för en medlem: meddelanden av andra efter både läsmarkören och senast aviserade.</summary>
+        public static int NewFor(int memberId, int lastReadId, int lastNotifiedId, IEnumerable<(int Id, int? AuthorMemberId)> recent)
+        {
+            var floor = Math.Max(lastReadId, lastNotifiedId);
+            return recent.Count(m => m.Id > floor && m.AuthorMemberId != memberId);
+        }
+
+        /// <summary>Kanalen kan markeras som helt aviserad först när ingen mottagare väntar på spärren.</summary>
+        public static bool CanAdvancePushedUpTo(IEnumerable<ChatPushDecision> decisions) => decisions.All(d => d != ChatPushDecision.Throttled);
+    }
+}

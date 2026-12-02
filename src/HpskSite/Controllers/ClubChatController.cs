@@ -32,7 +32,8 @@ namespace HpskSite.Controllers
         private readonly ChatAlerts _alerts;
         private readonly RateCounterService _rate;
         private readonly SiteSettingService _settings;
-        private readonly DpaAcceptanceService _dpa;
+        private readonly ChatAvailabilityService _availability;
+        private readonly ChatPushService _pushService;
         private readonly AdminAuthorizationService _admin;
         private readonly BoardWorkService _work;
         private readonly MemberPropertyReader _props;
@@ -42,12 +43,12 @@ namespace HpskSite.Controllers
         public ClubChatController(IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory,
             ServiceContext services, AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
             IMemberManager members, IMemberService memberService, ChatStore store, ChatActors actors, ChatAlerts alerts, RateCounterService rate,
-            SiteSettingService settings, DpaAcceptanceService dpa, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
-            ClubRosterService roster, MemberNotificationPreferenceService prefs)
+            SiteSettingService settings, ChatAvailabilityService availability, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
+            ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
             _members = members; _memberService = memberService; _store = store; _actors = actors; _alerts = alerts; _rate = rate;
-            _settings = settings; _dpa = dpa; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs;
+            _settings = settings; _availability = availability; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs; _pushService = pushService;
         }
 
         // ── Gemensamt ──
@@ -63,14 +64,7 @@ namespace HpskSite.Controllers
             return _memberService.GetByEmail(cur.Email)?.Id ?? 0;
         }
 
-        private async Task<ChatAvailability> AvailabilityAsync(int clubId)
-        {
-            var mode = ChatMode.Parse(_settings.Get(ChatMode.SettingKey, "off"));
-            if (mode == ChatSiteMode.Off) return ChatAvailability.SiteOff;
-            var pilot = mode == ChatSiteMode.Pilot && _store.IsPilotEnabled(clubId);
-            var dpa = (await _dpa.GetStatusForClubAsync(clubId)).Accepted;
-            return ChatMode.Availability(mode, pilot, dpa);
-        }
+        private Task<ChatAvailability> AvailabilityAsync(int clubId) => _availability.AvailabilityAsync(clubId);
 
         private sealed record ChannelCtx(IActionResult? Error, int MemberId = 0, ChatViewer? Viewer = null, ChatChannelRow? Channel = null,
             ChatChannelFacts CF = default, ChatViewerFacts VF = default, bool Moderator = false);
@@ -188,7 +182,7 @@ namespace HpskSite.Controllers
             var ch = _store.EnsureClubKindChannel(clubId, kind, kind == "Board" ? "Styrelsen" : "Hela klubben", memberId);
             // En befintlig gällande ansvarsrad ersätts inte av ett nytt klick: öppna är idempotent.
             if (_store.CurrentResponsibility(ch.Id) == null)
-                _store.AcceptResponsibility(ch.Id, "Board", null, memberId);
+                _store.AcceptResponsibility(ch.Id, "Board", null, memberId, v.DisplayName);
             return Json(new { success = true, channelId = ch.Id });
         }
 
@@ -448,6 +442,18 @@ namespace HpskSite.Controllers
                 success = true, mode = ChatMode.ToText(ChatMode.Parse(_settings.Get(ChatMode.SettingKey, "off"))),
                 escalated = escalated.Select(e => new { e.id, e.category, e.clubId, clubName = e.clubId > 0 ? ClubName(e.clubId) : "", e.reportedDate }),
             });
+        }
+
+        /// <summary>Kör pushvarvet nu (prov och felsökning). Bara sajtadmin; svarar hur många push som skickades och om Web Push är konfigurerat.</summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync)")]
+        public async Task<IActionResult> RunSweepNow()
+        {
+            var (err, _) = await SiteAdminAsync();
+            if (err != null) return err;
+            var sent = await _pushService.RunOnceAsync(DateTime.Now);
+            return Json(new { success = true, sent });
         }
 
         [HttpPost]

@@ -1,0 +1,76 @@
+using HpskSite.Services.Hosting;
+
+namespace HpskSite.Services.Chat
+{
+    /// <summary>
+    /// Klubbchattens bakgrundsvarv (1a), en gång i minuten: (1) pushutskick (<see cref="ChatPushService"/>), (2) rapporter vars sju dagar gått ut
+    /// går vidare till sajtadmin (<see cref="ChatStore.EscalateDue"/> + mejl). Bara på publiceraren (<c>MayRunScheduled</c>) och under ett databaslås
+    /// (<c>chat-sweep</c>) så att två instanser aldrig aviserar samma sak. Av när sajtens brytare är av — datan bevaras. Ärver
+    /// <see cref="IsolatedBackgroundService"/> (aldrig <c>BackgroundService</c>).
+    /// </summary>
+    public class ChatSweepHostedService : IsolatedBackgroundService
+    {
+        private static readonly TimeSpan StartupDelay = TimeSpan.FromMinutes(2);
+        private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+
+        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly ILogger<ChatSweepHostedService> _logger;
+        private DateTime _lastEscalationCheck = DateTime.MinValue;
+
+        public ChatSweepHostedService(IServiceScopeFactory scopeFactory, ILogger<ChatSweepHostedService> logger)
+        {
+            _scopeFactory = scopeFactory;
+            _logger = logger;
+        }
+
+        protected override async Task ExecuteIsolatedAsync(CancellationToken stoppingToken)
+        {
+            try { await Task.Delay(StartupDelay, stoppingToken); }
+            catch (OperationCanceledException) { return; }
+
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try { await RunAsync(stoppingToken); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) { _logger.LogError(ex, "Klubbchattens bakgrundsvarv misslyckades."); }
+                try { await Task.Delay(Interval, stoppingToken); }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+
+        private async Task RunAsync(CancellationToken ct)
+        {
+            if (!_scopeFactory.MayRunScheduled("chat-sweep")) return;
+            using var scope = _scopeFactory.CreateScope();
+            var sp = scope.ServiceProvider;
+            var availability = sp.GetRequiredService<ChatAvailabilityService>();
+            if (availability.Mode() == ChatSiteMode.Off) return;
+
+            var dbLock = sp.GetRequiredService<DatabaseLock>();
+            using var lease = await dbLock.TryAcquireAsync("chat-sweep", TimeSpan.Zero, ct);
+            if (lease == null) return;   // en annan instans kör varvet
+
+            var now = DateTime.Now;
+            var sent = await sp.GetRequiredService<ChatPushService>().RunOnceAsync(now, ct);
+            if (sent > 0) _logger.LogInformation("Klubbchatten: {Sent} push skickade.", sent);
+
+            // Eskaleringen räcker en gång i kvarten (fristen räknas i dagar).
+            if (now - _lastEscalationCheck >= TimeSpan.FromMinutes(15))
+            {
+                _lastEscalationCheck = now;
+                var store = sp.GetRequiredService<ChatStore>();
+                var alerts = sp.GetRequiredService<ChatAlerts>();
+                var work = sp.GetRequiredService<BoardWorkService>();
+                var baseUrl = sp.GetRequiredService<PublicUrls>().Base(null);   // aldrig ur ett Host-huvud (säkerhetsplanen H7)
+                foreach (var r in store.EscalateDue(now))
+                {
+                    var ch = store.GetChannel(r.ChannelId);
+                    if (ch == null) continue;
+                    var name = work.OwnerContact(HpskSite.Models.DocumentOwnerType.Club, ch.OwnerId).Name;
+                    try { await alerts.EscalatedAsync(ch.OwnerId, name, r.Id, baseUrl + "/klubbchatt?clubId=" + ch.OwnerId); }
+                    catch (Exception ex) { _logger.LogWarning(ex, "Mejl om eskalerad chattrapport {ReportId} misslyckades.", r.Id); }
+                }
+            }
+        }
+    }
+}
