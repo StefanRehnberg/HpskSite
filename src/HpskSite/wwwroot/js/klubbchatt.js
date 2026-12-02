@@ -175,6 +175,7 @@
         rail.appendChild(h('div', { class: 'kc-h', text: 'Mer' }));
         rail.appendChild(link('Notiser och tysta kanaler', 'notiser'));
         if (st.isModerator) rail.appendChild(link('Rapporter', 'rapporter', 0, st.reportsOpen > 0 ? String(st.reportsOpen) : null, true));
+        if (st.isModerator) rail.appendChild(link('Räckvidd', 'rackvidd'));
         if (S.admin) rail.appendChild(link('Sajtadmin', 'admin', 0, S.admin.escalated && S.admin.escalated.length ? String(S.admin.escalated.length) : null, true));
         if (!any && st.clubChannelOpened) rail.appendChild(h('div', { class: 'kc-help px-3', text: 'Inga kanaler du kan se än.' }));
     }
@@ -203,6 +204,7 @@
         if (v.name === 'oppna') return viewOpen();
         if (v.name === 'notiser') return viewNotifications();
         if (v.name === 'rapporter') return viewReports();
+        if (v.name === 'rackvidd') return viewReach();
         if (v.name === 'admin') return viewAdmin();
         viewListHint();
     }
@@ -588,6 +590,40 @@
             remove ? 'Ta bort' : 'Behåll', function () {
                 post('HandleReport', { reportId: x.id, remove: String(remove) }).then(function (r) { if (!r.success) showMsg(r.message); load(); });
             }, remove);
+    }
+
+    // ── Räckvidd (styrelsen / klubbadmin) ──────────────────────────────────────────────────
+    function viewReach() {
+        var body = $('kcBody'); clear(body);
+        $('kcTitle').textContent = 'Räckvidd'; $('kcSub').textContent = S.st.clubName;
+        body.appendChild(h('div', { class: 'text-center py-4' }, h('div', { class: 'spinner-border', role: 'status' })));
+        get('Reach', { clubId: S.st.clubId }).then(function (r) {
+            clear(body);
+            if (!r.success) { body.appendChild(card('Räckvidden kunde inte läsas', r.message)); return; }
+            function row(label, n, cls) { return h('div', { class: 'kc-row' }, h('span', { text: label }), h('span', { class: 'kc-badge ' + (cls || ''), text: String(n) })); }
+            var c = h('div', { class: 'kc-card' },
+                h('h2', { text: r.reachable + ' av ' + r.total + ' aktiva medlemmar når du med notis' }),
+                row('Har notiser på', r.reachable),
+                row('Kan använda chatten men har inte notiser (ingen prenumeration, till exempel iPhone utan hemskärm)', r.noSubscription, 'warn'),
+                row('Har stängt av notiser från klubbchatten', r.topicOff),
+                h('p', { class: 'kc-help mt-2 mb-0', text: 'Namnen visas inte här. De som kan använda chatten är ' + r.canUse + ' av ' + r.total + '.' }));
+            body.appendChild(c);
+
+            var blocked = r.missingPersonNumber + r.invalidPersonNumber + r.minors + r.noAccount;
+            var c2 = h('div', { class: 'kc-card' }, h('h2', { text: blocked + ' medlemmar kommer inte in än' }),
+                row('Personnummer saknas', r.missingPersonNumber, 'warn'),
+                row('Personnumret är inte giltigt', r.invalidPersonNumber, 'warn'),
+                row('Under 18 år', r.minors),
+                row('Kontot är inte godkänt eller är låst', r.noAccount));
+            if (r.needPersonNumber && r.needPersonNumber.length) {
+                c2.appendChild(h('div', { class: 'kc-h mt-2', text: 'Behöver lägga in personnummer' }));
+                r.needPersonNumber.forEach(function (x) {
+                    c2.appendChild(h('div', { class: 'kc-row' }, h('span', { text: x.name }), h('span', { class: 'kc-help', text: x.invalid ? 'personnumret är ogiltigt' : 'personnummer saknas' })));
+                });
+                c2.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: 'Du ser aldrig numret, bara att det saknas. Medlemmen får själv veta det när hen öppnar klubbchatten.' }));
+            }
+            body.appendChild(c2);
+        });
     }
 
     // ── Sajtadmin ──────────────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 using HpskSite.Services;
 using HpskSite.Services.Chat;
 using HpskSite.Services.Hosting;
+using HpskSite.Services.Notifications;
 using HpskSite.Services.SitePages;
 using HpskSite.Services.SiteSettings;
 using Microsoft.AspNetCore.Mvc;
@@ -39,16 +40,17 @@ namespace HpskSite.Controllers
         private readonly MemberPropertyReader _props;
         private readonly ClubRosterService _roster;
         private readonly MemberNotificationPreferenceService _prefs;
+        private readonly WebPushService _pushSubscriptions;
 
         public ClubChatController(IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory,
             ServiceContext services, AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
             IMemberManager members, IMemberService memberService, ChatStore store, ChatActors actors, ChatAlerts alerts, RateCounterService rate,
             SiteSettingService settings, ChatAvailabilityService availability, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
-            ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService)
+            ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService, WebPushService pushSubscriptions)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
             _members = members; _memberService = memberService; _store = store; _actors = actors; _alerts = alerts; _rate = rate;
-            _settings = settings; _availability = availability; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs; _pushService = pushService;
+            _settings = settings; _availability = availability; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs; _pushService = pushService; _pushSubscriptions = pushSubscriptions;
         }
 
         // ── Gemensamt ──
@@ -398,6 +400,32 @@ namespace HpskSite.Controllers
                     reportedDate = r.CreatedDate.ToString("yyyy-MM-dd"), daysLeft = ChatMessageRules.DaysLeft(r.DueDate, now),
                     comment = r.Comment,   // rapportörens namn lämnas aldrig ut
                 }),
+            });
+        }
+
+        /// <summary>Räckvidden (antal, inga namn) och de som saknar personnummer (namn, aldrig numret). Bara klubbens ansvariga.</summary>
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; styrelseledamot (reserv klubbadmin) i klubben; ChatAccess")]
+        public async Task<IActionResult> Reach(int clubId)
+        {
+            var (err, memberId, _) = await ClubModeratorAsync(clubId);
+            if (err != null) return err;
+            if (Throttled($"chat-reach:{memberId}", 20, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+
+            var ids = _roster.ActiveMemberIds(clubId).Distinct().ToList();
+            var facts = _actors.ReachFacts(ids);
+            var topicOn = _prefs.EnabledFor(ids, NotificationTopics.ClubChat);
+            var withSub = _pushSubscriptions.GetMemberIdsWithSubscriptions(ids);
+            var buckets = facts.Select(f => (Fact: f, Bucket: ChatReachRules.Classify(f.Approved, f.Locked, f.Age, topicOn.Contains(f.MemberId), withSub.Contains(f.MemberId)))).ToList();
+            var s = ChatReachRules.Summarize(buckets.Select(b => b.Bucket));
+            return Json(new
+            {
+                success = true,
+                total = s.Total, canUse = s.CanUse, reachable = s.Reachable, noSubscription = s.NoSubscription, topicOff = s.TopicOff,
+                missingPersonNumber = s.MissingPersonNumber, invalidPersonNumber = s.InvalidPersonNumber, minors = s.Minor, noAccount = s.NoAccount,
+                needPersonNumber = buckets.Where(b => b.Bucket == ChatReachBucket.MissingPersonNumber || b.Bucket == ChatReachBucket.InvalidPersonNumber)
+                    .OrderBy(b => b.Fact.Name, StringComparer.CurrentCultureIgnoreCase).Take(200)
+                    .Select(b => new { name = b.Fact.Name, invalid = b.Bucket == ChatReachBucket.InvalidPersonNumber }),
             });
         }
 

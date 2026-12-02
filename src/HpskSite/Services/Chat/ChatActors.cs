@@ -71,6 +71,26 @@ namespace HpskSite.Services.Chat
             return ok;
         }
 
+        public sealed record ReachFact(int MemberId, string Name, bool Approved, bool Locked, ChatAgeStatus Age);
+
+        /// <summary>
+        /// Bulk för räckviddskortet: godkänd/låst/ålder per medlem (medlemskapet har anroparen redan prövat). Samma åldersfunktion som
+        /// <see cref="ChatAccess"/>; personnumret lämnar aldrig den här klassen — bara statusen och namnet.
+        /// </summary>
+        public List<ReachFact> ReachFacts(IReadOnlyCollection<int> memberIds)
+        {
+            var result = new List<ReachFact>();
+            if (memberIds.Count == 0) return result;
+            var locked = new HashSet<int>();
+            using (var db = _factory.CreateDatabase())
+                foreach (var chunk in memberIds.Chunk(1000))
+                    foreach (var id in db.Fetch<int>("SELECT nodeId FROM cmsMember WHERE nodeId IN (@0) AND isLockedOut = 1", chunk)) locked.Add(id);
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            foreach (var row in _props.Read(new[] { "personNumber" }, memberIds))
+                result.Add(new ReachFact(row.Id, row.Name, row.IsApproved, locked.Contains(row.Id), ChatAge.Evaluate(row.Get("personNumber"), today).Status));
+            return result;
+        }
+
         public async Task<ChatViewer?> ResolveAsync(int memberId, int clubId)
         {
             if (memberId <= 0 || clubId <= 0) return null;
