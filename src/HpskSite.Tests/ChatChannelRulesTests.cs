@@ -50,16 +50,91 @@ namespace HpskSite.Tests
         }
 
         [Fact]
-        public void Egen_kanal_ar_for_dess_medlemmar_styrelsen_laser_som_reserv_men_skriver_inte()
+        public void Egen_kanal_ar_bara_for_dess_medlemmar_styrelsen_laser_den_inte()
         {
+            // Stefan 2026-12-02: styrelsen läser INTE egna kanaler. Den kan ta över ansvaret (blir då medlem) eller stänga.
             var c = Ch(ChatChannelKind.Custom);
             Assert.True(ChatChannelRules.CanRead(c, Vw(channelMember: true)));
             Assert.False(ChatChannelRules.CanRead(c, Vw()));
             Assert.False(ChatChannelRules.CanRead(c, Vw(admin: true)));
-            Assert.True(ChatChannelRules.CanRead(c, Vw(board: true)));
+            Assert.False(ChatChannelRules.CanRead(c, Vw(admin: true, clubHasBoard: false)));
+            Assert.False(ChatChannelRules.CanRead(c, Vw(board: true)));
             Assert.False(ChatChannelRules.CanWrite(c, Vw(board: true)));
-            Assert.Equal("not-a-member", ChatChannelRules.ReadOnlyReason(c, Vw(board: true)));
+            Assert.False(ChatChannelRules.CanModerate(c, Vw(board: true)));
+            Assert.False(ChatChannelRules.CanReport(c, Vw(board: true)));
+            Assert.Null(ChatChannelRules.ReadOnlyReason(c, Vw(board: true)));   // inget att förklara: kanalen är inte läsbar för den
             Assert.True(ChatChannelRules.CanWrite(c, Vw(board: true, channelMember: true)));
+        }
+
+        [Fact]
+        public void Styrelseledamot_som_ar_medlem_i_en_egen_kanal_modererar_den_bara_som_ansvarig()
+        {
+            var c = Ch(ChatChannelKind.Custom);
+            Assert.False(ChatChannelRules.CanModerate(c, Vw(board: true, channelMember: true)));
+            Assert.True(ChatChannelRules.CanModerate(c, Vw(board: true, channelMember: true, responsible: true)));
+        }
+
+        [Fact]
+        public void Klubbadmin_ar_aldrig_moderator_i_en_egen_kanal_ens_utan_styrelse()
+        {
+            var c = Ch(ChatChannelKind.Custom);
+            Assert.False(ChatChannelRules.CanModerate(c, Vw(admin: true, clubHasBoard: false, channelMember: true)));
+            Assert.False(ChatChannelRules.CanModerate(c, Vw(admin: true, clubHasBoard: false)));
+        }
+
+        // ── Ta över ansvaret och se att en egen kanal finns ──
+
+        [Fact]
+        public void Styrelsen_kan_ta_over_en_egen_kanal_men_inte_den_man_redan_ansvarar_for()
+        {
+            var c = Ch(ChatChannelKind.Custom);
+            Assert.True(ChatChannelRules.CanTakeOver(c, Vw(board: true)));
+            Assert.False(ChatChannelRules.CanTakeOver(c, Vw(board: true, channelMember: true, responsible: true)));
+            Assert.True(ChatChannelRules.CanTakeOver(c, Vw(board: true, channelMember: true)));   // medlem men inte ansvarig
+            Assert.False(ChatChannelRules.CanTakeOver(c, Vw()));
+        }
+
+        [Fact]
+        public void Klubbadmin_kan_ta_over_bara_nar_ingen_styrelse_finns()
+        {
+            var c = Ch(ChatChannelKind.Custom);
+            Assert.False(ChatChannelRules.CanTakeOver(c, Vw(admin: true, clubHasBoard: true)));
+            Assert.True(ChatChannelRules.CanTakeOver(c, Vw(admin: true, clubHasBoard: false)));
+        }
+
+        [Fact]
+        public void Ta_over_galler_bara_egna_oppna_kanaler_och_kraver_tillatet_konto()
+        {
+            Assert.False(ChatChannelRules.CanTakeOver(Ch(ChatChannelKind.Club), Vw(board: true)));
+            Assert.False(ChatChannelRules.CanTakeOver(Ch(ChatChannelKind.Board), Vw(board: true)));
+            Assert.False(ChatChannelRules.CanTakeOver(Ch(ChatChannelKind.Custom, closed: true), Vw(board: true)));
+            Assert.False(ChatChannelRules.CanTakeOver(Ch(ChatChannelKind.Custom), Vw(ChatAccessDecision.Minor, board: true)));
+            Assert.False(ChatChannelRules.CanTakeOver(Ch(ChatChannelKind.Custom), Vw(ChatAccessDecision.NotMember, board: true)));
+        }
+
+        [Fact]
+        public void Styrelsen_ser_att_en_egen_kanal_finns_men_en_vanlig_medlem_ser_inte_andras()
+        {
+            var c = Ch(ChatChannelKind.Custom);
+            Assert.True(ChatChannelRules.CanSeeExistence(c, Vw(board: true)));
+            Assert.True(ChatChannelRules.CanSeeExistence(c, Vw(admin: true, clubHasBoard: false)));
+            Assert.False(ChatChannelRules.CanSeeExistence(c, Vw(admin: true, clubHasBoard: true)));
+            Assert.False(ChatChannelRules.CanSeeExistence(c, Vw()));
+            Assert.False(ChatChannelRules.CanSeeExistence(c, Vw(ChatAccessDecision.Minor, board: true)));
+            Assert.False(ChatChannelRules.CanSeeExistence(Ch(ChatChannelKind.Club), Vw(board: true)));   // gäller bara egna kanaler
+        }
+
+        // ── Ansvaret härleds, det lagras inte ──
+
+        [Fact]
+        public void Ansvaret_ar_giltigt_bara_om_raden_finns_och_ansvarig_fortfarande_kan_ansvara()
+        {
+            Assert.False(ChatResponsibilityRules.IsValid(new(RowExists: false, IsBoardKind: true, ResponsibleIsActiveChannelMember: true, ResponsibleHasChatAccess: true)));
+            Assert.True(ChatResponsibilityRules.IsValid(new(true, true, false, false)));   // styrelsen som roll: följer rollerna, ingen enskild person
+            Assert.True(ChatResponsibilityRules.IsValid(new(true, false, true, true)));
+            Assert.False(ChatResponsibilityRules.IsValid(new(true, false, false, true)));   // ansvarig är inte längre med i kanalen
+            Assert.False(ChatResponsibilityRules.IsValid(new(true, false, true, false)));   // ansvarig har lämnat klubben, blivit låst eller minderårig
+            Assert.False(ChatResponsibilityRules.IsValid(new(true, false, false, false)));
         }
 
         // ── Skriva ──

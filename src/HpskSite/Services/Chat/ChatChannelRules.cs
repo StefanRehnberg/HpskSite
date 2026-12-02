@@ -25,13 +25,17 @@ namespace HpskSite.Services.Chat
     /// </summary>
     public static class ChatChannelRules
     {
-        /// <summary>Den som ansvarar och modererar: styrelsen, klubbadmin som reserv när ingen styrelse finns, och den egna kanalens ansvariga.</summary>
+        /// <summary>
+        /// Den som ansvarar och modererar: styrelsen i klubbkanalen och styrelsekanalen, klubbadmin som reserv när ingen styrelse finns, och en egen kanals ansvariga.
+        /// <b>Egna kanaler:</b> bara den som är ansvarig OCH medlem. Styrelsen och klubbadmin läser inte egna kanaler (Stefan 2026-12-02); de tar över ansvaret
+        /// (<see cref="CanTakeOver"/>) och blir då en synlig, ansvarig medlem.
+        /// </summary>
         public static bool IsModerator(ChatChannelFacts c, ChatViewerFacts v)
         {
             if (v.Access != ChatAccessDecision.Allowed) return false;
-            if (v.IsBoardMember) return true; // styrelsen ansvarar för klubbkanalen och är reserv i egna kanaler
+            if (c.Kind == ChatChannelKind.Custom) return v.IsResponsibleMember && v.IsActiveChannelMember;
+            if (v.IsBoardMember) return true; // styrelsen ansvarar för klubbkanalen
             if (v.IsClubAdmin && !v.ClubHasBoard) return c.Kind != ChatChannelKind.Board;
-            if (c.Kind == ChatChannelKind.Custom && v.IsResponsibleMember && v.IsActiveChannelMember) return true;
             return false;
         }
 
@@ -42,9 +46,30 @@ namespace HpskSite.Services.Chat
             {
                 ChatChannelKind.Club => true,
                 ChatChannelKind.Board => v.IsBoardMember,
-                ChatChannelKind.Custom => v.IsActiveChannelMember || v.IsBoardMember,
+                ChatChannelKind.Custom => v.IsActiveChannelMember,   // aldrig styrelsen, aldrig klubbadmin, aldrig sajtadmin utan stödläge
                 _ => false,
             };
+        }
+
+        /// <summary>
+        /// Styrelsen (eller klubbadmin när ingen styrelse finns) kan ta över ansvaret för en egen, öppen kanal. Det är en synlig handling: ledamoten blir medlem och
+        /// ansvarig, ser bara det som skrivs därefter, och alla i kanalen ser en systemrad. Kräver ett tillåtet konto.
+        /// </summary>
+        public static bool CanTakeOver(ChatChannelFacts c, ChatViewerFacts v)
+        {
+            if (c.Kind != ChatChannelKind.Custom || c.IsClosed || v.Access != ChatAccessDecision.Allowed) return false;
+            if (v.IsResponsibleMember && v.IsActiveChannelMember) return false;
+            return v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard);
+        }
+
+        /// <summary>
+        /// Får betraktaren se att en egen kanal finns (namn, antal medlemmar, ansvarig, om den har ansvarig) utan att kunna läsa den? Styrelsen, eller klubbadmin när ingen
+        /// styrelse finns. Det är underlaget för "Ta över ansvaret" och "Stäng kanalen"; innehållet ser den aldrig.
+        /// </summary>
+        public static bool CanSeeExistence(ChatChannelFacts c, ChatViewerFacts v)
+        {
+            if (c.Kind != ChatChannelKind.Custom || v.Access != ChatAccessDecision.Allowed) return false;
+            return v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard);
         }
 
         public static bool CanWrite(ChatChannelFacts c, ChatViewerFacts v)
