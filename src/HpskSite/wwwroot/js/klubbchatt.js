@@ -592,6 +592,31 @@
             }, remove);
     }
 
+    function copyText(text, okMsg) {
+        function fallback() {
+            var ta = h('textarea', { style: 'position:fixed;left:-9999px', 'aria-hidden': 'true' }); ta.value = text; document.body.appendChild(ta); ta.select();
+            var okCopy = false; try { okCopy = document.execCommand('copy'); } catch (e) { okCopy = false; }
+            document.body.removeChild(ta);
+            showMsg(okCopy ? okMsg : 'Kunde inte kopiera. Länken är: ' + text, okCopy ? 'success' : 'warning');
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { showMsg(okMsg, 'success'); }, fallback);
+        else fallback();
+    }
+
+    // "Mejla inbjudan" = klubbens vanliga mejlruta (ClubEmailModal) med mallen "Klubbchatten är öppen". Textredigeraren laddas först när den behövs.
+    function openInviteMail() {
+        function open() {
+            if (typeof window.showClubEmailModal !== 'function') { showMsg('Mejlrutan kunde inte öppnas.', 'danger'); return; }
+            window.showClubEmailModal(null, { clubId: S.st.clubId, template: 'chatInvite' });
+        }
+        if (window.ClassicEditor) { open(); return; }
+        var s = document.createElement('script');
+        s.src = 'https://cdn.ckeditor.com/ckeditor5/41.0.0/classic/ckeditor.js';
+        s.onload = open;
+        s.onerror = function () { showMsg('Textredigeraren kunde inte laddas. Försök igen.', 'danger'); };
+        document.head.appendChild(s);
+    }
+
     // ── Räckvidd (styrelsen / klubbadmin) ──────────────────────────────────────────────────
     function viewReach() {
         var body = $('kcBody'); clear(body);
@@ -601,12 +626,33 @@
             clear(body);
             if (!r.success) { body.appendChild(card('Räckvidden kunde inte läsas', r.message)); return; }
             function row(label, n, cls) { return h('div', { class: 'kc-row' }, h('span', { text: label }), h('span', { class: 'kc-badge ' + (cls || ''), text: String(n) })); }
+            if (!r.clubHasBoard) {
+                body.appendChild(h('div', { class: 'kc-band', id: 'kcNoBoardBand' },
+                    h('span', null, h('b', { text: 'Klubben har ingen styrelse inlagd i pistol.nu. ' }),
+                        'Klubbadmin är ansvarig tills styrelsen lagts in. Kanalen blir inte skrivskyddad, och ansvaret går över till styrelsen när den finns.'),
+                    h('a', { class: 'btn btn-sm btn-outline-secondary', href: '/styrelse?type=0&id=' + S.st.clubId, text: 'Lägg in styrelsen' })));
+            }
+            var remindBtn = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcRemindUnread', text: 'Påminn dem som inte läst (' + r.unreadMembers + ')' });
+            if (!r.channelOpened || r.unreadMembers === 0) { remindBtn.disabled = true; remindBtn.title = r.channelOpened ? 'Alla som kan använda chatten har läst.' : 'Kanalen Hela klubben är inte öppnad än.'; }
+            remindBtn.addEventListener('click', function () {
+                ask('Påminn dem som inte läst', 'Ett mejl går till de ' + r.unreadMembers + ' som har olästa meddelanden i Hela klubben. Mejlet säger bara att det finns nytt, inte vad. Det går högst en gång per dygn.', 'Skicka påminnelse', function () {
+                    remindBtn.disabled = true;
+                    post('RemindUnread', { clubId: S.st.clubId }).then(function (x) {
+                        if (x.success) showMsg('Påminnelsen är skickad till ' + x.sent + ' medlemmar.' + (x.capped ? ' Det fanns fler än ' + x.max + '; resten fick ingen. Försök igen i morgon.' : ''), 'success');
+                        else { showMsg(x.message, x.code === 'already' || x.code === 'none' ? 'info' : 'danger'); remindBtn.disabled = false; }
+                    });
+                });
+            });
+            var acts = h('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, remindBtn);
+            if (r.canMail) acts.appendChild(h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcInvite', text: 'Mejla inbjudan', onclick: function () { openInviteMail(); } }));
+            acts.appendChild(h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcCopyLink', text: 'Kopiera länk', onclick: function () { copyText(r.url, 'Länken till klubbchatten är kopierad.'); } }));
             var c = h('div', { class: 'kc-card' },
                 h('h2', { text: r.reachable + ' av ' + r.total + ' aktiva medlemmar når du med notis' }),
                 row('Har notiser på', r.reachable),
                 row('Kan använda chatten men har inte notiser (ingen prenumeration, till exempel iPhone utan hemskärm)', r.noSubscription, 'warn'),
                 row('Har stängt av notiser från klubbchatten', r.topicOff),
-                h('p', { class: 'kc-help mt-2 mb-0', text: 'Namnen visas inte här. De som kan använda chatten är ' + r.canUse + ' av ' + r.total + '.' }));
+                h('p', { class: 'kc-help mt-2 mb-0', text: 'Namnen visas inte här. De som kan använda chatten är ' + r.canUse + ' av ' + r.total + '. Ser du att få har läst kan du påminna dem som inte öppnat kanalen. Mejlet säger bara att det finns nytt, inte vad, och går högst en gång per dygn.' }),
+                acts);
             body.appendChild(c);
 
             var blocked = r.missingPersonNumber + r.invalidPersonNumber + r.minors + r.noAccount;
@@ -618,7 +664,15 @@
             if (r.needPersonNumber && r.needPersonNumber.length) {
                 c2.appendChild(h('div', { class: 'kc-h mt-2', text: 'Behöver lägga in personnummer' }));
                 r.needPersonNumber.forEach(function (x) {
-                    c2.appendChild(h('div', { class: 'kc-row' }, h('span', { text: x.name }), h('span', { class: 'kc-help', text: x.invalid ? 'personnumret är ogiltigt' : 'personnummer saknas' })));
+                    var btn = h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', 'data-kc-pn': x.id, text: 'Skicka påminnelse' });
+                    btn.addEventListener('click', function () {
+                        btn.disabled = true;
+                        post('RemindPersonNumber', { clubId: S.st.clubId, targetMemberId: x.id }).then(function (res) {
+                            if (res.success) { btn.textContent = 'Påmind'; showMsg('Påminnelsen är skickad till ' + x.name + '.', 'success'); }
+                            else { btn.textContent = res.code === 'already' ? 'Påmind nyligen' : 'Skicka påminnelse'; btn.disabled = res.code === 'already'; showMsg(res.message, res.code === 'already' ? 'info' : 'danger'); }
+                        });
+                    });
+                    c2.appendChild(h('div', { class: 'kc-row' }, h('span', null, x.name + ' ', h('span', { class: 'kc-help', text: '· ' + (x.invalid ? 'personnumret är ogiltigt' : 'personnummer saknas') })), btn));
                 });
                 c2.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: 'Du ser aldrig numret, bara att det saknas. Medlemmen får själv veta det när hen öppnar klubbchatten.' }));
             }

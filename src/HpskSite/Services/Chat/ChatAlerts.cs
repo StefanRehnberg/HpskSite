@@ -90,6 +90,58 @@ namespace HpskSite.Services.Chat
                     "Inlägget öppnas bara i stödläge: du anger orsak, åtkomsten loggas och klubben får ett mejl.",
                 }, chatUrl, "Öppna", clubReply: false);
 
+        public enum ReminderOutcome { Sent, AlreadySentRecently, NoRecipients }
+
+        /// <summary>
+        /// Ansvarigas knapp "Påminn dem som inte läst": ett mejl per mottagare, högst ett utskick per klubb och dygn, högst
+        /// <see cref="MailLimits.MaxRecipientsPerSend"/> mottagare. <b>Mejlet bär aldrig något meddelande</b> — bara att det finns nytt. Svar går till klubben.
+        /// </summary>
+        public async Task<(ReminderOutcome Outcome, int Sent, bool Capped)> UnreadReminderAsync(int clubId, string clubName,
+            IReadOnlyList<(string Name, string Email)> to, string chatUrl)
+        {
+            if (to.Count == 0) return (ReminderOutcome.NoRecipients, 0, false);
+            if (!_rate.TryClaimOnce($"chat-remind:{clubId}", TimeSpan.FromDays(1))) return (ReminderOutcome.AlreadySentRecently, 0, false);
+            var sent = await DeliverAsync(to, clubId, "Det finns nytt i klubbchatten",
+                new List<string>
+                {
+                    $"Det finns nya meddelanden i klubbchatten i <strong>{H(clubName)}</strong>. Öppna chatten för att läsa dem.",
+                    "Mejlet innehåller inte själva meddelandena. Vill du inte ha påminnelser kan du stänga av notiserna från klubbchatten i din profil.",
+                }, chatUrl, "Öppna klubbchatten", clubReply: true);
+            return (ReminderOutcome.Sent, sent, to.Count > MailLimits.MaxRecipientsPerSend);
+        }
+
+        /// <summary>Påminnelse till EN medlem som saknar (eller har ogiltigt) personnummer. Högst en per medlem och vecka.</summary>
+        public async Task<ReminderOutcome> PersonNumberReminderAsync(int clubId, string clubName, int memberId, string name, string email, string profileUrl)
+        {
+            if (string.IsNullOrWhiteSpace(email)) return ReminderOutcome.NoRecipients;
+            if (!_rate.TryClaimOnce($"chat-pn-remind:{clubId}:{memberId}", TimeSpan.FromDays(7))) return ReminderOutcome.AlreadySentRecently;
+            await DeliverAsync(new List<(string, string)> { (name, email) }, clubId, "Lägg in ditt personnummer för att komma in i klubbchatten",
+                new List<string>
+                {
+                    $"Klubben <strong>{H(clubName)}</strong> har klubbchatt på pistol.nu. Den är för medlemmar från 18 år, och åldern läses ur personnumret i din profil. Personnumret saknas eller är inte giltigt just nu.",
+                    "Lägg in det i din profil så öppnas klubbchatten direkt. Personnumret visas aldrig för andra medlemmar.",
+                }, profileUrl, "Öppna min profil", clubReply: true);
+            return ReminderOutcome.Sent;
+        }
+
+        private async Task<int> DeliverAsync(IReadOnlyList<(string Name, string Email)> to, int clubId, string subject,
+            List<string> paragraphs, string url, string linkLabel, bool clubReply)
+        {
+            var replyTo = MailReplyTo.SiteAdmin;
+            if (clubReply)
+            {
+                var (orgName, orgEmail) = _work.OwnerContact(HpskSite.Models.DocumentOwnerType.Club, clubId);
+                if (orgEmail != null) replyTo = MailReplyTo.FromClub(orgName, orgEmail);
+            }
+            int sent = 0;
+            foreach (var (name, email) in to.Take(MailLimits.MaxRecipientsPerSend))
+            {
+                try { if (await _email.SendBoardWorkNoticeAsync(email, name, subject, paragraphs, url, linkLabel, replyTo)) sent++; }
+                catch (Exception ex) { _logger.LogWarning(ex, "Chattmejl till {Email} gick inte iväg.", email); }
+            }
+            return sent;
+        }
+
         private async Task SendAsync(IReadOnlyList<(string Name, string Email)> to, int clubId, string clubName, string claimKey, string subject,
             List<string> paragraphs, string url, string linkLabel, bool clubReply)
         {

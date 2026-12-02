@@ -328,6 +328,29 @@ SELECT COUNT(*) FROM (SELECT TOP (100) Id FROM ClubChatMessage
    AND (AuthorMemberId IS NULL OR AuthorMemberId <> @3) ORDER BY Id) t", channelId, lastReadId, floor, memberId);
         }
 
+        /// <summary>
+        /// Av <paramref name="candidateIds"/> (aktiva medlemmar, redan prövade) de som har minst ett OLÄST synligt meddelande i klubbkanalen:
+        /// efter läsmarkören, inte eget, inte borttaget/dolt, och inte före historikgolvet (senaste av <c>MemberSince</c> och radens skapande,
+        /// samma regel som <see cref="ChatChannelRules.HistoryFloor"/>). Kanalen tystad av medlemmen räknas inte. För "Påminn dem som inte läst".
+        /// </summary>
+        public List<int> UnreadMemberIds(int channelId, int clubId, IReadOnlyCollection<int> candidateIds)
+        {
+            var result = new List<int>();
+            if (candidateIds.Count == 0) return result;
+            using var db = _factory.CreateDatabase();
+            foreach (var chunk in candidateIds.Chunk(1000))
+                result.AddRange(db.Fetch<int>(@"
+SELECT m.MemberId FROM ClubMembership m
+  LEFT JOIN ChannelReadMarker r ON r.ChannelId = @0 AND r.MemberId = m.MemberId
+ WHERE m.ClubId = @1 AND m.MemberId IN (@2) AND ISNULL(r.Muted, 0) = 0
+   AND EXISTS (SELECT 1 FROM ClubChatMessage c
+                WHERE c.ChannelId = @0 AND c.Id > ISNULL(r.LastReadMessageId, 0) AND c.DeletedDate IS NULL AND c.HiddenDate IS NULL
+                  AND (c.AuthorMemberId IS NULL OR c.AuthorMemberId <> m.MemberId)
+                  AND c.CreatedDate >= (CASE WHEN m.MemberSince IS NOT NULL AND m.MemberSince > m.CreatedDate THEN m.MemberSince ELSE m.CreatedDate END))",
+                    channelId, clubId, chunk));
+            return result;
+        }
+
         // ── Push (tillståndsbaserad: markörerna bär vad som är aviserat) ──
 
         public sealed class ChatRecentRow

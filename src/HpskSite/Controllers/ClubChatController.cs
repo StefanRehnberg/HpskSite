@@ -412,12 +412,10 @@ namespace HpskSite.Controllers
             if (err != null) return err;
             if (Throttled($"chat-reach:{memberId}", 20, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
 
-            var ids = _roster.ActiveMemberIds(clubId).Distinct().ToList();
-            var facts = _actors.ReachFacts(ids);
-            var topicOn = _prefs.EnabledFor(ids, NotificationTopics.ClubChat);
-            var withSub = _pushSubscriptions.GetMemberIdsWithSubscriptions(ids);
-            var buckets = facts.Select(f => (Fact: f, Bucket: ChatReachRules.Classify(f.Approved, f.Locked, f.Age, topicOn.Contains(f.MemberId), withSub.Contains(f.MemberId)))).ToList();
+            var buckets = ReachBuckets(clubId);
             var s = ChatReachRules.Summarize(buckets.Select(b => b.Bucket));
+            var clubChannel = _store.GetClubKindChannel(clubId, "Club");
+            int unreadMembers = clubChannel == null ? 0 : _store.UnreadMemberIds(clubChannel.Id, clubId, CanUseIds(buckets)).Count;
             return Json(new
             {
                 success = true,
@@ -425,8 +423,80 @@ namespace HpskSite.Controllers
                 missingPersonNumber = s.MissingPersonNumber, invalidPersonNumber = s.InvalidPersonNumber, minors = s.Minor, noAccount = s.NoAccount,
                 needPersonNumber = buckets.Where(b => b.Bucket == ChatReachBucket.MissingPersonNumber || b.Bucket == ChatReachBucket.InvalidPersonNumber)
                     .OrderBy(b => b.Fact.Name, StringComparer.CurrentCultureIgnoreCase).Take(200)
-                    .Select(b => new { name = b.Fact.Name, invalid = b.Bucket == ChatReachBucket.InvalidPersonNumber }),
+                    .Select(b => new { id = b.Fact.MemberId, name = b.Fact.Name, invalid = b.Bucket == ChatReachBucket.InvalidPersonNumber }),
+                channelOpened = clubChannel != null,
+                unreadMembers,
+                clubHasBoard = _store.BoardMemberIds(clubId).Count > 0,
+                canMail = await _admin.IsClubAdminForClub(clubId),   // klubbmejlet (ClubEmail) kräver klubbadmin
+                url = ChatUrl(clubId),
             });
+        }
+
+        private List<(ChatActors.ReachFact Fact, ChatReachBucket Bucket)> ReachBuckets(int clubId)
+        {
+            var ids = _roster.ActiveMemberIds(clubId).Distinct().ToList();
+            var facts = _actors.ReachFacts(ids);
+            var topicOn = _prefs.EnabledFor(ids, NotificationTopics.ClubChat);
+            var withSub = _pushSubscriptions.GetMemberIdsWithSubscriptions(ids);
+            return facts.Select(f => (Fact: f, Bucket: ChatReachRules.Classify(f.Approved, f.Locked, f.Age, topicOn.Contains(f.MemberId), withSub.Contains(f.MemberId)))).ToList();
+        }
+
+        private static List<int> CanUseIds(IEnumerable<(ChatActors.ReachFact Fact, ChatReachBucket Bucket)> buckets)
+            => buckets.Where(b => b.Bucket == ChatReachBucket.Reachable || b.Bucket == ChatReachBucket.NoSubscription || b.Bucket == ChatReachBucket.TopicOff)
+                .Select(b => b.Fact.MemberId).ToList();
+
+        /// <summary>
+        /// "Påminn dem som inte läst": ett mejl (aldrig meddelandets text) till de som kan använda chatten och har olästa i Hela klubben.
+        /// Högst ett utskick per klubb och dygn (<see cref="ChatAlerts.UnreadReminderAsync"/>), högst <c>MailLimits.MaxRecipientsPerSend</c> mottagare.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; styrelseledamot (reserv klubbadmin) i klubben; ChatAccess")]
+        public async Task<IActionResult> RemindUnread(int clubId)
+        {
+            var (err, memberId, _) = await ClubModeratorAsync(clubId);
+            if (err != null) return err;
+            if (Throttled($"chat-remind-try:{memberId}", 10, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+            var channel = _store.GetClubKindChannel(clubId, "Club");
+            if (channel == null) return Fail("Kanalen Hela klubben är inte öppnad än.", "notfound");
+
+            var ids = _store.UnreadMemberIds(channel.Id, clubId, CanUseIds(ReachBuckets(clubId)));
+            var to = new List<(string, string)>();
+            foreach (var id in ids)
+            {
+                var m = _memberService.GetById(id);
+                if (m != null && !string.IsNullOrWhiteSpace(m.Email)) to.Add((m.Name ?? "", m.Email.Trim()));
+            }
+            var (outcome, sent, capped) = await _alerts.UnreadReminderAsync(clubId, ClubName(clubId), to, ChatUrl(clubId));
+            return outcome switch
+            {
+                ChatAlerts.ReminderOutcome.AlreadySentRecently => Fail("Ni har redan påmint i dag. Det går en gång per dygn.", "already"),
+                ChatAlerts.ReminderOutcome.NoRecipients => Fail("Ingen att påminna just nu: alla som kan använda chatten har läst.", "none"),
+                _ => Json(new { success = true, sent, capped, max = HpskSite.Services.Mail.MailLimits.MaxRecipientsPerSend }),
+            };
+        }
+
+        /// <summary>Påminner EN medlem i klubben som saknar/har ogiltigt personnummer. Medlemmen prövas mot klubbens egen lista (ingen annan går att nå).</summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; styrelseledamot (reserv klubbadmin) i klubben; ChatAccess; målet måste vara aktiv medlem i klubben utan giltigt personnummer")]
+        public async Task<IActionResult> RemindPersonNumber(int clubId, int targetMemberId)
+        {
+            var (err, memberId, _) = await ClubModeratorAsync(clubId);
+            if (err != null) return err;
+            if (Throttled($"chat-remind-try:{memberId}", 10, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+            var target = ReachBuckets(clubId).FirstOrDefault(b => b.Fact.MemberId == targetMemberId);
+            if (target.Fact == null || (target.Bucket != ChatReachBucket.MissingPersonNumber && target.Bucket != ChatReachBucket.InvalidPersonNumber))
+                return Fail("Medlemmen behöver ingen påminnelse.", "notfound");
+            var m = _memberService.GetById(targetMemberId);
+            var outcome = m == null ? ChatAlerts.ReminderOutcome.NoRecipients
+                : await _alerts.PersonNumberReminderAsync(clubId, ClubName(clubId), targetMemberId, m.Name ?? "", m.Email ?? "", Request.PublicBase() + "/user-profile-page");
+            return outcome switch
+            {
+                ChatAlerts.ReminderOutcome.AlreadySentRecently => Fail("Medlemmen har redan fått en påminnelse den senaste veckan.", "already"),
+                ChatAlerts.ReminderOutcome.NoRecipients => Fail("Medlemmen har ingen e-postadress.", "none"),
+                _ => Json(new { success = true }),
+            };
         }
 
         [HttpPost]

@@ -145,6 +145,10 @@
         </div>
     </div>
 
+    @* Klubbens vanliga mejlruta, för "Mejla inbjudan" i Räckvidd (visas bara för klubbadmin; ändpunkterna prövar det själva). *@
+    @{ ViewBag.clubId = clubId; }
+    @await Html.PartialAsync("ClubEmailModal")
+
     <script>
         window.KC_CONFIG = { clubId: @clubId };
     </script>

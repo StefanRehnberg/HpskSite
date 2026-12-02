@@ -75,6 +75,7 @@
                         <option value="">Eget meddelande…</option>
                         <option value="yearEndResults">Påminnelse: registrera tävlingsresultat (årsslut)</option>
                         <option value="membershipFee">Påminnelse: medlemsavgift</option>
+                        <option value="chatInvite">Inbjudan: klubbchatten är öppen</option>
                     </select>
                     <small class="text-muted">Välj en mall för att fylla i ämne och meddelande — du kan redigera fritt innan du skickar.</small>
                 </div>
@@ -131,7 +132,7 @@
 
 <script>
 (function() {
-    const ceClubId = @emailClubId;
+    let ceClubId = @emailClubId;
     const ceMaxSmtp = @HpskSite.Services.Mail.MailLimits.MaxRecipientsPerSend;
     let ceRecipients = [];
     let ceHasBrevoKey = false;
@@ -201,8 +202,10 @@
     }
 
     // preselectIds (valfri): bara dessa medlemmar förbockade — "Skicka påminnelse" i Statistik. Utan argument: alla, som förut.
-    window.showClubEmailModal = function(preselectIds) {
+    // opts (valfri): { clubId } när sidan byter klubb efter att partialen ritats, { template } för att öppna med en färdig mall (t.ex. 'chatInvite').
+    window.showClubEmailModal = function(preselectIds, opts) {
         cePreselect = Array.isArray(preselectIds) ? preselectIds.map(Number) : null;
+        if (opts && opts.clubId) ceClubId = Number(opts.clubId);
         const modal = new bootstrap.Modal(document.getElementById('clubEmailModal'));
         modal.show();
         loadClubEmailRecipients();
@@ -213,6 +216,10 @@
 
         // Init CKEditor on first show (needs DOM to be visible)
         setTimeout(initCKEditor, 200);
+        if (opts && opts.template) setTimeout(function() {
+            document.getElementById('clubEmailTemplate').value = opts.template;
+            window.clubEmailApplyTemplate();
+        }, 350);
     };
 
     function loadClubEmailRecipients() {
@@ -393,6 +400,17 @@
                 + '<p>Utan bevis registreras medaljen som overifierad och kan inte rapporteras till SPSF — '
                 + 'den räknas då varken mot kvalificering till Riksmästarklass eller mot poäng till guldmedalj.</p>'
                 + '<p>Tack för hjälpen!</p>'
+        },
+        chatInvite: {
+            subject: 'Vi flyttar till klubbchatten',
+            get body() {
+                const url = window.location.origin + '/klubbchatt?clubId=' + ceClubId;
+                return '<p>Hej!</p>'
+                    + '<p>Klubben har nu en klubbchatt på pistol.nu, för alla medlemmar från 18 år. Där samlas det som är viktigt för klubben.</p>'
+                    + '<p><a href="' + url + '"><strong>Öppna klubbchatten</strong></a></p>'
+                    + '<p>Åldern läses ur personnumret i din profil, så lägg in det där om du inte redan gjort det. Slå gärna på notiser när du kommit in så märker du när något händer.</p>'
+                    + '<p>Vänliga hälsningar,<br>Styrelsen</p>';
+            }
         },
         membershipFee: {
             subject: 'Påminnelse: medlemsavgift ' + new Date().getFullYear(),
