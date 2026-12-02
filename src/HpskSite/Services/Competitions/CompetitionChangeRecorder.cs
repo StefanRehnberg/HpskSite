@@ -143,6 +143,8 @@ namespace HpskSite.Services.Competitions
             HpskSite.Services.Addresses.PageAddressService.InvalidateLocal(caches);
             caches.RuntimeCache.ClearByRegex("^admin_series_list_");
             caches.RuntimeCache.ClearByRegex("^admin_competitions_list_");
+            // Banans kalender: en ändrad bana/vall på en tävling ska synas direkt, inte efter indexets två minuter.
+            caches.RuntimeCache.Clear(HpskSite.Services.RangeCalendarService.CompetitionIndexKey);
         }
     }
 }

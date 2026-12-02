@@ -45,6 +45,36 @@ namespace HpskSite.Models
         public DateTime CreatedAt { get; set; } = DateTime.Now;
     }
 
+    /// <summary>
+    /// Tävlingens banor på skjutbanan (<c>Competition.RangeSectionIds</c>, "12,14"). Ren funktion: samma
+    /// läsning överallt, så en trasig eller gammal sträng aldrig blir fler banor än användaren valt.
+    /// Tom lista = hela skjutbanan.
+    /// </summary>
+    public static class RangeSectionIds
+    {
+        public static List<int> Parse(string? text)
+        {
+            var result = new List<int>();
+            if (string.IsNullOrWhiteSpace(text)) return result;
+            foreach (var part in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 && !result.Contains(id))
+                    result.Add(id);
+            result.Sort();
+            return result;
+        }
+
+        /// <summary>Det som lagras: sorterat och utan dubbletter, eller null (= hela banan).</summary>
+        public static string? Format(IEnumerable<int> ids)
+        {
+            var list = ids.Where(i => i > 0).Distinct().OrderBy(i => i).ToList();
+            return list.Count == 0 ? null : string.Join(",", list);
+        }
+
+        /// <summary>Bara banor som hör till skjutbanan. Resten (en bana från en tidigare vald skjutbana) räknas inte.</summary>
+        public static List<int> ForRange(string? text, IReadOnlySet<int> sectionsOfRange)
+            => Parse(text).Where(sectionsOfRange.Contains).ToList();
+    }
+
     /// <summary>Sorterna i banans kalender. Strängar som går ut till klienten oförändrade.</summary>
     public static class RangeCalendarKind
     {

@@ -52,6 +52,9 @@ namespace HpskSite.Services.Registrations
             foreach (var c in new[] { "MedalGroupingMode", "MedalPlaces", "MedalTieRule" })
                 if (db.ExecuteScalar<int>("SELECT CASE WHEN COL_LENGTH('dbo.Competition', @0) IS NULL THEN 0 ELSE 1 END", c) == 0)
                     missing.Add("Competition." + c + " (add-competition-medal-rules.sql)");
+            // Tävlingens banor på skjutbanan (add-competition-range-sections.sql): Create/kopiering skriver ALLA fält.
+            if (db.ExecuteScalar<int>("SELECT CASE WHEN COL_LENGTH('dbo.Competition', 'RangeSectionIds') IS NULL THEN 0 ELSE 1 END") == 0)
+                missing.Add("Competition.RangeSectionIds (add-competition-range-sections.sql)");
             if (db.ExecuteScalar<int>(@"SELECT COUNT(*) FROM sys.index_columns ic
                     JOIN sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
                     WHERE i.object_id = OBJECT_ID('dbo.CompetitionFeeChoice') AND i.is_primary_key = 1") != 2)

@@ -78,6 +78,12 @@ namespace HpskSite.Models.Competitions
         public string? Venue { get; set; }
         public int RangeId { get; set; }
 
+        /// <summary>
+        /// Banorna/vallarna (<c>RangeSection.Id</c>) på <see cref="RangeId"/> som tävlingen upptar, kommaseparerade ("12,14").
+        /// Null = hela skjutbanan. Läses genom <c>RangeSectionIds.Parse</c>, aldrig delas för hand.
+        /// </summary>
+        public string? RangeSectionIds { get; set; }
+
         /// <summary>Värden: klubben (0 = ingen) och kretsens kod. Ingen ärvning från serien (F5).</summary>
         public int ClubId { get; set; }
         public string? RegionalFederation { get; set; }

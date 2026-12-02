@@ -414,23 +414,30 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
             if (!index.TryGetValue(rangeId, out var comps)) return result;
             foreach (var c in comps)
                 foreach (var day in Days(c.Date, c.End, from, to))
-                    result.Add(new RangeCalendarItem
-                    {
-                        Kind = RangeCalendarKind.Competition,
-                        SourceId = c.Id,
-                        Title = c.Name,
-                        ClubId = c.ClubId,
-                        OwnerName = c.Owner,
-                        Date = Ymd(day),
-                        Url = c.Url
-                    });
+                {
+                    // Inga valda banor = hela skjutbanan (en post utan bana). Annars en post PER bana, så kalendern
+                    // visar tävlingen på varje bana den upptar och krockvarningen bara slår mot de banorna.
+                    var sections = c.SectionIds.Count == 0 ? new List<int?> { null } : c.SectionIds.Select(s => (int?)s).ToList();
+                    foreach (var sectionId in sections)
+                        result.Add(new RangeCalendarItem
+                        {
+                            Kind = RangeCalendarKind.Competition,
+                            SourceId = c.Id,
+                            Title = c.Name,
+                            ClubId = c.ClubId,
+                            OwnerName = c.Owner,
+                            Date = Ymd(day),
+                            SectionId = sectionId,
+                            Url = c.Url
+                        });
+                }
             return result;
         }
 
         /// <summary>Efter att en tävlings bana ändrats ska kalendern visa det direkt.</summary>
         public void InvalidateCompetitions() => _caches.RuntimeCache.Clear(CompetitionIndexKey);
 
-        private sealed record CompetitionRow(int Id, string Name, DateTime Date, DateTime? End, int ClubId, string Owner, string Url);
+        private sealed record CompetitionRow(int Id, string Name, DateTime Date, DateTime? End, int ClubId, string Owner, string Url, List<int> SectionIds);
 
         /// <summary>
         /// rangeId → tävlingarna på banan, ur den PUBLICERADE cachen. Byggs högst varannan minut —
@@ -452,11 +459,22 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                     .ToDictionary(g => g.Key, g => g.First().Value<string>("regionName") ?? g.First().Name ?? g.Key,
                         StringComparer.OrdinalIgnoreCase);
 
+                // Bananas id per skjutbana, EN fråga: en vald bana räknas bara om den hör till tävlingens skjutbana nu
+                // (byter man skjutbana ska en bana från den förra aldrig hamna i den nya banans kalender).
+                var sectionsByRange = new Dictionary<int, HashSet<int>>();
+                using (var db = _databaseFactory.CreateDatabase())
+                    foreach (var s in db.Fetch<RangeSection>("SELECT Id, RangeId FROM dbo.RangeSection"))
+                    {
+                        if (!sectionsByRange.TryGetValue(s.RangeId, out var set)) sectionsByRange[s.RangeId] = set = new();
+                        set.Add(s.Id);
+                    }
+
                 // Tävlingarna genom tävlingslagringen (C3-planen S3); noden bara för adressen.
                 foreach (var c in _competitions.List())
                 {
                     var rangeId = c.RangeId;
                     if (rangeId <= 0) continue;
+                    var valid = sectionsByRange.TryGetValue(rangeId, out var own) ? own : new HashSet<int>();
                     var date = ClubEvents.RealDate(c.CompetitionDate);
                     if (date == null) continue;
                     var end = ClubEvents.RealDate(c.CompetitionEndDate);
@@ -469,7 +487,8 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                         owner = regionNames.TryGetValue(code, out var rn) ? rn : code;
                     }
                     var row = new CompetitionRow(c.Id, c.CompetitionName ?? c.Name ?? "Tävling",
-                        date.Value.Date, end?.Date, clubId, owner, _competitionLinks.Url(c.Id));
+                        date.Value.Date, end?.Date, clubId, owner, _competitionLinks.Url(c.Id),
+                        RangeSectionIds.ForRange(c.RangeSectionIds, valid));
                     if (!index.TryGetValue(rangeId, out var list)) index[rangeId] = list = new();
                     list.Add(row);
                 }
@@ -543,7 +562,25 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                 if (i.Kind == RangeCalendarKind.Competition && relation == "sameDay") relation = "overlap";
                 result.Add(new DayItem { Item = i, Relation = relation, OwnClub = own });
             }
-            return result;
+            // En tävling på flera banor ger en post per bana: i krockvarningen räcker EN rad per tävling —
+            // den som krockar om någon gör det, annars den första.
+            var seen = new Dictionary<int, DayItem>();
+            var deduped = new List<DayItem>();
+            foreach (var d in result)
+            {
+                if (d.Item.Kind != RangeCalendarKind.Competition || d.Item.SourceId <= 0) { deduped.Add(d); continue; }
+                if (!seen.TryGetValue(d.Item.SourceId, out var first))
+                {
+                    seen[d.Item.SourceId] = d;
+                    deduped.Add(d);
+                }
+                else if (first.Relation == "otherSection" && d.Relation != "otherSection")
+                {
+                    deduped[deduped.IndexOf(first)] = d;
+                    seen[d.Item.SourceId] = d;
+                }
+            }
+            return deduped;
         }
 
         // ── Externa bokningar ─────────────────────────────────────────────────
@@ -622,7 +659,10 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                 if (i.Kind == RangeCalendarKind.Allocation) continue;
                 if (!DateTime.TryParseExact(i.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) continue;
                 sb.Append("BEGIN:VEVENT\r\n");
-                ScheduleIcsBuilder.AppendLine(sb, "UID", $"range-{rangeId}-{i.Kind}-{i.SourceId}-{day:yyyyMMdd}@pistol.nu");
+                // En tävling på flera banor är en post per bana: banan i UID:t, annars blir de samma kalenderhändelse.
+                // Bara för tävlingar — övriga posters UID ändras inte (prenumeranter får inga dubbletter).
+                var sectionPart = i.Kind == RangeCalendarKind.Competition && i.SectionId is > 0 ? $"-s{i.SectionId}" : "";
+                ScheduleIcsBuilder.AppendLine(sb, "UID", $"range-{rangeId}-{i.Kind}-{i.SourceId}{sectionPart}-{day:yyyyMMdd}@pistol.nu");
                 ScheduleIcsBuilder.AppendLine(sb, "DTSTAMP", ScheduleIcsBuilder.Utc(stamp));
                 var st = RangeCalendarRules.Minutes(i.Start);
                 if (st != null)

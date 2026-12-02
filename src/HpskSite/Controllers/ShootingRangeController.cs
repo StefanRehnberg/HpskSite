@@ -783,6 +783,8 @@ namespace HpskSite.Controllers
                 {
                     success = true,
                     hasRange = true,
+                    // Valda banor/vallar på skjutbanan (Competition.RangeSectionIds); tom = hela skjutbanan.
+                    sectionIds = HpskSite.Models.RangeSectionIds.Parse(comp.RangeSectionIds),
                     range = new
                     {
                         id = range.Id,

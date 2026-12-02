@@ -23,6 +23,14 @@
         <label class="form-label small fw-bold mb-1"><i class="bi bi-geo-alt me-1"></i>Tävlingsplats (skjutbana)</label>
         <div class="small mb-2" id="@(prefix)rngPickCurrent"><span class="text-muted">Ingen skjutbana vald (valfritt).</span></div>
 
+        @* Banor/vallar på den valda skjutbanan (Michael 2026-11-30): en tävling kan uppta flera banor, och de övriga är då
+           lediga i banans kalender. Visas bara när skjutbanan har banor inlagda. Ingen vald = hela skjutbanan. *@
+        <div id="@(prefix)rngPickSectionsWrap" class="mb-2 d-none">
+            <div class="small fw-semibold mb-1">Vilka banor upptar tävlingen?</div>
+            <div id="@(prefix)rngPickSections" class="d-flex flex-wrap gap-2"></div>
+            <div class="form-text small">Välj de banor ni behöver. Är ingen vald räknas hela skjutbanan som upptagen.</div>
+        </div>
+
         @* Club-linked ranges — quick pick (shown once a club with linked ranges is selected) *@
         <div id="@(prefix)rngPickClubWrap" class="mb-2 d-none">
             <div class="small text-muted mb-1">Klubbens banor:</div>
@@ -45,6 +53,7 @@
         </div>
 
         <input type="hidden" id="@(prefix)rangeId" name="rangeId" value="0">
+        <input type="hidden" id="@(prefix)rangeSectionIds" name="rangeSectionIds" value="">
         <div class="form-text small mt-1">Kopplar tävlingen till en skjutbana i Skjutbanedatabasen — visar karta och vägbeskrivning på tävlingssidan.</div>
     </div>
 </div>
@@ -72,9 +81,63 @@
         return document.getElementById(prefix + 'venue') ? (prefix + 'venue') : 'venue';
     }
 
-    window.compRangeSetRange = function (prefix, id, name, city) {
+    // ── Banor/vallar på skjutbanan ───────────────────────────────────────────
+    // Tävlingsansökan (prefix "ca") bär ingen bana, bara skjutbanan — där visas valet inte.
+    function sectionsWanted(prefix) { return prefix !== 'ca'; }
+
+    function syncSectionsHidden(prefix) {
+        var hid = document.getElementById(prefix + 'rangeSectionIds');
+        var box = document.getElementById(prefix + 'rngPickSections');
+        if (!hid || !box) return;
+        var ids = [].slice.call(box.querySelectorAll('input[type=checkbox]:checked')).map(function (c) { return c.value; });
+        hid.value = ids.join(',');
+    }
+
+    // Läser skjutbanans banor och ritar en kryssruta per bana. selected = redan valda id:n (vid redigering).
+    // Ett svar som kommer efter att skjutbanan bytts igen släpps (seq), annars hamnar den förra banans kryssrutor kvar.
+    var sectionSeq = {};
+    function loadSections(prefix, rangeId, selected) {
+        var wrap = document.getElementById(prefix + 'rngPickSectionsWrap');
+        var box = document.getElementById(prefix + 'rngPickSections');
+        var hid = document.getElementById(prefix + 'rangeSectionIds');
+        if (!wrap || !box || !sectionsWanted(prefix)) return;
+        var seq = sectionSeq[prefix] = (sectionSeq[prefix] || 0) + 1;
+        box.innerHTML = ''; wrap.classList.add('d-none');
+        if (hid) hid.value = '';
+        // ⚠️ Medan banorna läses in är fältet AVSTÄNGT, så en sparning i mellantiden inte skickar det alls
+        // (servern rör då inte de lagrade banorna) i stället för att skicka tomt och nollställa dem.
+        // Ingen skjutbana = skickas tomt (inga banor).
+        if (hid) hid.disabled = !!rangeId;
+        if (!rangeId) return;
+        fetch('/umbraco/surface/RangeCalendarApi/GetRangeInfo?rangeId=' + encodeURIComponent(rangeId), { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (seq !== sectionSeq[prefix]) return;
+                if (!(d && d.success)) return;   // kunde inte läsas: fältet förblir avstängt, lagrade banor rörs inte
+                if (hid) hid.disabled = false;
+                var sections = d.sections || [];
+                if (!sections.length) return;
+                var chosen = (selected || []).map(String);
+                box.innerHTML = sections.map(function (s) {
+                    var id = prefix + 'rngSec' + s.id;
+                    return '<div class="form-check"><input class="form-check-input" type="checkbox" id="' + id + '" value="' + s.id + '"' +
+                        (chosen.indexOf(String(s.id)) >= 0 ? ' checked' : '') + '>' +
+                        '<label class="form-check-label" for="' + id + '">' + esc(s.label) + '</label></div>';
+                }).join('');
+                box.querySelectorAll('input[type=checkbox]').forEach(function (c) {
+                    c.addEventListener('change', function () { syncSectionsHidden(prefix); });
+                });
+                wrap.classList.remove('d-none');
+                syncSectionsHidden(prefix);
+            }).catch(function () { });
+    }
+
+    window.compRangeSetRange = function (prefix, id, name, city, sectionIds) {
         var hid = document.getElementById(prefix + 'rangeId');
+        // Samma skjutbana igen (t.ex. ett omritat val) behåller de valda banorna; en ny nollställer dem.
+        var same = hid && String(hid.value || 0) === String(id || 0) && !sectionIds;
         if (hid) hid.value = id || 0;
+        if (!same) loadSections(prefix, id || 0, sectionIds);
         var cur = document.getElementById(prefix + 'rngPickCurrent');
         if (cur) {
             if (id) {
@@ -216,7 +279,7 @@
             fetch('/umbraco/surface/ShootingRange/GetRangeForCompetition?competitionId=' + opts.compId)
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
-                    if (d && d.success && d.hasRange && d.range) compRangeSetRange(prefix, d.range.id, d.range.name, d.range.city);
+                    if (d && d.success && d.hasRange && d.range) compRangeSetRange(prefix, d.range.id, d.range.name, d.range.city, d.sectionIds || []);
                 }).catch(function () { });
         }
         compRangeLoadClubRanges(prefix, opts.clubId || 0);
