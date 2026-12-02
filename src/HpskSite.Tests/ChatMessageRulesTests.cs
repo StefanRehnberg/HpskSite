@@ -88,6 +88,18 @@ namespace HpskSite.Tests
             Assert.Equal(0, ChatMessageRules.DaysLeft(due, due.AddDays(3)));
         }
 
+        [Fact]
+        public void Avrundning_av_fristen_till_hela_sekunder_ger_inte_en_dag_for_mycket()
+        {
+            var reported = new DateTime(2026, 12, 2, 12, 0, 0, 400);
+            var storedDue = new DateTime(2026, 12, 9, 12, 0, 0);          // DATETIME2(0) rundade .4 s till närmaste hela sekund
+            var storedDueRoundedUp = storedDue.AddSeconds(1);              // och uppåt när det var .6
+            Assert.Equal(7, ChatMessageRules.DaysLeft(storedDueRoundedUp, reported.AddMilliseconds(100)));
+            Assert.Equal(7, ChatMessageRules.DaysLeft(storedDue, reported));
+            Assert.Equal(7, ChatMessageRules.DaysLeft(storedDue, reported.AddHours(1)));    // 6,96 dygn kvar rundas uppåt
+            Assert.Equal(6, ChatMessageRules.DaysLeft(storedDue, reported.AddDays(1).AddHours(1)));
+        }
+
         [Theory]
         [InlineData(0, "")]
         [InlineData(1, "1")]

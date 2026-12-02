@@ -212,10 +212,9 @@ COMMIT TRANSACTION;", channelId, kind, responsibleMemberId, acceptedByMemberId, 
                 var id = db.ExecuteScalar<int>(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 INSERT INTO ClubChatMessage (ChannelId, AuthorMemberId, AuthorName, Body, ClientNonce) VALUES (@0, @1, @2, @3, @4);
-DECLARE @id INT = CAST(SCOPE_IDENTITY() AS INT);
-UPDATE ClubChannel SET LastMessageId = @id WHERE Id = @0;
+UPDATE ClubChannel SET LastMessageId = CAST(SCOPE_IDENTITY() AS INT) WHERE Id = @0;
 COMMIT TRANSACTION;
-SELECT @id;", channelId, authorMemberId, authorName, body, string.IsNullOrEmpty(nonce) ? null : nonce);
+SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, body, string.IsNullOrEmpty(nonce) ? null : nonce);
                 return new ChatPostResult(id, false);
             }
             catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627 && !string.IsNullOrEmpty(nonce))

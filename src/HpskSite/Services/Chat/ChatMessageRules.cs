@@ -52,8 +52,10 @@ namespace HpskSite.Services.Chat
         public static bool ShouldEscalate(string state, string category, DateTime dueDate, DateTime now)
             => state == "Open" && category != CategorySerious && now >= dueDate;
 
+        /// <summary>Hela dagar kvar, rundat uppåt. Toleransen (~86 s) tar bort avrundningen i DATETIME2(0): fristen lagras på hela sekunder och kan
+        /// annars ligga en halv sekund över sju dygn, så en rapport som just gjorts visade "8 dagar kvar".</summary>
         public static int DaysLeft(DateTime dueDate, DateTime now)
-            => Math.Max(0, (int)Math.Ceiling((dueDate - now).TotalDays));
+            => Math.Max(0, (int)Math.Ceiling((dueDate - now).TotalDays - 0.001));
 
         // ── Olästa ──
 

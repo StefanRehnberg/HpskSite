@@ -1,0 +1,152 @@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = "Master.cshtml";
+    ViewBag.Title = "Klubbchatt";
+    var clubId = ViewData["KlubbchattClubId"] is int c ? c : 0;
+}
+@*
+    /klubbchatt i EKONOMINS SKAL (som /styrelse): vänsterräls med kanaler, allt innehåll i EN kolumn, platsen i adressen (#vy=…&id=…).
+    På telefon är det två steg: kanallistan (rälsen) och kanalen. All logik ligger i /js/klubbchatt.js; här finns bara skalet, dialogerna
+    och konfigurationen. All åtkomst prövas av ClubChatController per anrop — sidan själv släpper bara in en inloggad medlem.
+    Ändras skalvärdena nedan: ändra dem också i Styrelse.cshtml (.sv-page) och Ekonomi.cshtml (.ek-page).
+*@
+<style>
+    .kc-page { padding-bottom: 4rem; }
+    .kc-page .kc-shell { display: flex; gap: 1.5rem; align-items: flex-start; }
+    .kc-page .kc-rail { width: 250px; flex-shrink: 0; position: sticky; top: 1rem; background-color: var(--bs-tertiary-bg);
+        border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: 8px; }
+    .kc-page .kc-rail .kc-org { font-size: 1.1rem; font-weight: 700; padding: 6px 12px 0; }
+    .kc-page .kc-rail .kc-role { font-size: .8rem; color: var(--bs-secondary-color); padding: 0 12px 10px; }
+    .kc-page .kc-rail .kc-h { font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); padding: 14px 12px 4px; }
+    .kc-page .kc-rail a.kc-nav { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: 8px 12px; border-radius: 8px;
+        color: var(--bs-body-color); text-decoration: none; border-left: 3px solid transparent; }
+    .kc-page .kc-rail a.kc-nav:hover { background-color: var(--bs-secondary-bg); }
+    .kc-page .kc-rail a.kc-nav.on { font-weight: 600; background-color: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); border-left-color: var(--bs-primary); }
+    .kc-page .kc-rail a.kc-back { display: block; color: var(--bs-secondary-color); font-size: .9rem; padding: 6px 12px 10px; margin-bottom: 6px;
+        border-bottom: 1px solid var(--bs-border-color); text-decoration: none; }
+    .kc-page .kc-rail a.kc-back:hover { color: var(--bs-link-color); }
+    .kc-page .kc-badge { background: var(--bs-primary); color: #fff; font-size: .72rem; font-weight: 700; border-radius: 1rem; padding: .05rem .5rem; }
+    .kc-page .kc-badge.warn { background: var(--bs-warning); color: #1b1206; }
+    .kc-page .kc-main { flex: 1 1 auto; min-width: 0; }
+    .kc-page .kc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: .8rem; }
+    .kc-page h1 { font-size: 1.6rem; font-weight: 700; margin: 0; }
+    .kc-page .kc-sub { color: var(--bs-secondary-color); margin-top: .15rem; }
+    .kc-card { background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: .75rem; padding: 1.1rem 1.25rem; margin-bottom: 1rem; }
+    .kc-card > h2 { font-size: 1.15rem; font-weight: 700; margin: 0 0 .5rem; }
+    .kc-help { color: var(--bs-secondary-color); font-size: .95rem; }
+    .kc-state { display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; font-weight: 600; padding: .12rem .55rem; border-radius: 1rem; white-space: nowrap; }
+    .kc-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .kc-state.blue { background: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); }
+    .kc-state.wait { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); }
+    .kc-state.off { background: var(--bs-secondary-bg); color: var(--bs-body-color); }
+
+    /* Flödet */
+    .kc-feed { border: 1px solid var(--bs-border-color); border-radius: .5rem; background: var(--bs-body-bg); }
+    /* Dator: kanalen ryms på en skärm så att skrivrutan syns utan att sidan scrollas (sidhuvud + rubrik + två band + skrivrutan ≈ 590 px). */
+    .kc-scroll { max-height: calc(100vh - 590px); min-height: 240px; overflow-y: auto; }
+    .kc-day { display: flex; align-items: center; gap: .75rem; color: var(--bs-secondary-color); font-size: .8rem; font-weight: 600; padding: .7rem 1rem 0; }
+    .kc-day::before, .kc-day::after { content: ""; height: 1px; background: var(--bs-border-color); flex: 1; }
+    .kc-msg { display: flex; gap: .7rem; padding: .65rem 1rem; position: relative; }
+    .kc-msg.own { background: var(--bs-primary-bg-subtle); }
+    .kc-msg.sys { color: var(--bs-secondary-color); font-style: italic; }
+    .kc-av { width: 36px; height: 36px; border-radius: 50%; background: var(--bs-secondary-bg); color: var(--bs-body-color); display: grid; place-items: center;
+        font-weight: 700; font-size: .82rem; flex: 0 0 36px; }
+    .kc-msg .kc-body { min-width: 0; flex: 1; }
+    .kc-msg .kc-meta { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
+    .kc-msg .kc-meta span { color: var(--bs-secondary-color); font-size: .8rem; }
+    .kc-msg .kc-text { margin: .1rem 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .kc-msg .kc-more { align-self: flex-start; }
+    .kc-msg .kc-more .btn { --bs-btn-padding-y: .05rem; --bs-btn-padding-x: .45rem; border: 0; color: var(--bs-secondary-color); font-size: 1.2rem; line-height: 1; }
+    .kc-compose { border-top: 1px solid var(--bs-border-color); padding: .75rem 1rem; background: var(--bs-tertiary-bg); border-radius: 0 0 .5rem .5rem; }
+    .kc-compose textarea { resize: vertical; min-height: 2.6rem; }
+    .kc-empty { text-align: center; padding: 2rem 1rem; color: var(--bs-secondary-color); }
+    .kc-empty b { display: block; color: var(--bs-body-color); font-size: 1.05rem; margin-bottom: .3rem; }
+    .kc-band { display: flex; gap: .75rem; align-items: center; justify-content: space-between; flex-wrap: wrap; border-radius: .5rem; padding: .6rem .9rem; margin-bottom: .8rem;
+        background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); border: 1px solid var(--bs-warning-border-subtle); }
+    .kc-band.info { background: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); border-color: var(--bs-primary-border-subtle); }
+    .kc-lock { display: flex; gap: 1rem; align-items: flex-start; }
+    .kc-lock .kc-ic { width: 44px; height: 44px; border-radius: 50%; background: var(--bs-secondary-bg); display: grid; place-items: center; font-size: 1.1rem; font-weight: 700; flex: 0 0 44px; }
+    .kc-quote { border-left: 3px solid var(--bs-border-color); padding: .3rem .7rem; color: var(--bs-secondary-color); margin: .4rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .kc-row { display: flex; justify-content: space-between; gap: .75rem; align-items: center; padding: .55rem 0; border-top: 1px solid var(--bs-border-color); flex-wrap: wrap; }
+    .kc-row:first-child { border-top: 0; }
+    .kc-mobile-back { display: none; }
+    /* Sajtens chattbubbla (AI-hjälpen) ligger fast nere till höger och täckte Skicka-knappen. */
+    .kc-compose .kc-sendrow { padding-right: 4.5rem; }
+    @@media (max-width: 991px) {
+        .kc-page .kc-shell { flex-direction: column; }
+        .kc-page .kc-rail { width: 100%; position: static; }
+        .kc-page .kc-main { width: 100%; }
+        .kc-page.kc-incanal .kc-rail { display: none; }
+        .kc-page:not(.kc-incanal) .kc-main { display: none; }
+        .kc-page .kc-mobile-back { display: inline-block; }
+        /* På telefon scrollar SIDAN (inte en inre ruta): banden och rubriken tog annars det mesta av skärmen. Skrivrutan ligger fast nederst. */
+        .kc-page .kc-scroll { max-height: none; overflow: visible; min-height: 0; }
+        .kc-page .kc-compose { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -4px 12px rgba(0,0,0,.08); }
+        .kc-page { padding-bottom: 1rem; }
+    }
+    @@media (prefers-reduced-motion: reduce) { .kc-page * { scroll-behavior: auto !important; transition: none !important; } }
+</style>
+
+<div class="kc-page container-fluid py-4" id="kcApp">
+    @Html.AntiForgeryToken()
+    <div class="kc-shell">
+        <nav class="kc-rail" aria-label="Klubbchattens kanaler" id="kcRail">
+            <a href="/" class="kc-back">← Tillbaka</a>
+            <div class="kc-org" id="kcOrg"></div>
+            <div class="kc-role" id="kcRole"></div>
+            <div id="kcClubWrap" class="mb-2 px-2 d-none">
+                <label class="form-label small text-muted mb-1" for="kcClub">Byt klubb</label>
+                <select id="kcClub" class="form-select form-select-sm"></select>
+            </div>
+            <div id="kcRailLinks"></div>
+        </nav>
+        <div class="kc-main">
+            <div class="kc-head">
+                <div>
+                    <a href="#" class="kc-mobile-back small mb-1" id="kcMobileBack">← Kanaler</a>
+                    <h1 id="kcTitle">Klubbchatt</h1>
+                    <div class="kc-sub" id="kcSub"></div>
+                </div>
+                <div class="d-flex gap-2 flex-wrap" id="kcActions"></div>
+            </div>
+            <div id="kcMsg" aria-live="polite"></div>
+            <div id="kcBody"><div class="text-center py-5"><div class="spinner-border" role="status"><span class="visually-hidden">Laddar…</span></div></div></div>
+        </div>
+    </div>
+
+    @* EN dialog för frågor (i stället för confirm()) och EN för formulär (i stället för prompt()). *@
+    <div class="modal fade" id="kcConfirmModal" tabindex="-1" aria-hidden="true" aria-labelledby="kcConfirmTitle">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header"><h2 class="modal-title h5" id="kcConfirmTitle"></h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+                <div class="modal-body" id="kcConfirmText" style="white-space:pre-line;"></div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button>
+                    <button type="button" class="btn btn-primary" id="kcConfirmOk">OK</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal fade" id="kcFormModal" tabindex="-1" aria-hidden="true" aria-labelledby="kcFormTitle">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+            <div class="modal-content">
+                <div class="modal-header"><h2 class="modal-title h5" id="kcFormTitle"></h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+                <div class="modal-body">
+                    <div class="alert alert-danger d-none" id="kcFormErr" role="alert"></div>
+                    <div id="kcFormBody"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button>
+                    <button type="button" class="btn btn-primary" id="kcFormOk">OK</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.KC_CONFIG = { clubId: @clubId };
+    </script>
+    <script src="~/js/klubbchatt.js" asp-append-version="true"></script>
+</div>
