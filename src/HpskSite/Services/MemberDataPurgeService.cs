@@ -61,6 +61,8 @@ namespace HpskSite.Services
             ("MemberAccessKey",              "MemberId"),
             ("MemberToken",                  "MemberId"),
             ("MemberTutorialWatch",          "MemberId"),
+            // Klubbchatten steg 0: medlemmens ämnesinställningar för push. Surrogat-Id + unikt (MemberId, Topic) → sammanslagningen tar krockar rad för rad.
+            ("MemberNotificationPreference", "MemberId"),
             ("MemberCertificateIssue",       "MemberId"),
             ("MembershipFeeCharge",          "MemberId"),
             ("ClubMembershipOption",         "MemberId"),   // kassörens ikryssade tillval (unikt per medlem/klubb/tillval — sammanslagningen tar krockar rad för rad)

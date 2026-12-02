@@ -337,6 +337,7 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.MemberPropertyReader>();
             builder.Services.AddScoped<HpskSite.Services.MemberTokenService>();
             builder.Services.AddScoped<HpskSite.Services.TutorialWatchService>();
+            builder.Services.AddScoped<HpskSite.Services.MemberNotificationPreferenceService>();
             builder.Services.AddScoped<HpskSite.Services.Training.TrainingProgressStore>();
             builder.Services.AddHostedService<HpskSite.Services.MemberTablesSchemaGuardHostedService>();
             // Klubbsidorna steg 1: brytaren per klubb/krets för den nya sidstrukturen. Singleton (mängden av påslagna

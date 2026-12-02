@@ -24,6 +24,8 @@ namespace HpskSite.Services
                 "Skyttetrappan kan varken visas eller sparas"),
             ("MemberTutorialWatch", "create-member-tutorial-watch-table.sql",
                 "sedda filmer sparas inte"),
+            ("MemberNotificationPreference", "create-member-notification-preference-table.sql",
+                "ämnesinställningarna för push kan inte läsas eller sparas"),
         };
 
         private readonly IServiceScopeFactory _scopeFactory;
