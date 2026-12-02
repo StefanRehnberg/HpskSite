@@ -81,12 +81,15 @@ namespace HpskSite.Controllers
             if (channelId <= 0) return new ChannelCtx(NotFoundJson());
             var ch = _store.GetChannel(channelId);
             if (ch == null || ch.OwnerType != "Club") return new ChannelCtx(NotFoundJson());
-            if (await AvailabilityAsync(ch.OwnerId) != ChatAvailability.Available) return new ChannelCtx(Fail("Klubbchatten är inte öppen.", "unavailable"));
+            // ⚠️ Ordningen är medveten (Expertgruppen 1b K6): medlemskap och läsrätt FÖRE tillgängligheten. Annars skiljer "Klubbchatten är inte öppen" en kanal som
+            // finns (i en klubb där chatten är av) från en som saknas, och en inloggad användare kan lista kanal-id och klubbarnas pilotläge. Allt som inte är läsbart
+            // för anroparen svarar exakt som en kanal som inte finns.
             var viewer = await _actors.ResolveAsync(memberId, ch.OwnerId);
             if (viewer == null) return new ChannelCtx(NotFoundJson());
             var cf = FactsOf(ch);
             var vf = viewer.ForChannel(false, false);
             if (!ChatChannelRules.CanRead(cf, vf)) return new ChannelCtx(NotFoundJson());
+            if (await AvailabilityAsync(ch.OwnerId) != ChatAvailability.Available) return new ChannelCtx(Fail("Klubbchatten är inte öppen.", "unavailable"));
             return new ChannelCtx(null, memberId, viewer, ch, cf, vf, ChatChannelRules.CanModerate(cf, vf));
         }
 

@@ -66,6 +66,8 @@ namespace HpskSite.Services
             // Klubbchatten: läsmarkör/tystning och medlemskap i egna kanaler är uppgifter om personen och har inget värde utan den → hård radering (surrogat-Id + unikt index: sammanslagningen tar krockar rad för rad).
             ("ChannelReadMarker",            "MemberId"),
             ("ClubChannelMember",            "MemberId"),
+            // Klubbchatten 1b: ett förslag om att lämna över ansvaret TILL en person har inget värde utan personen → hård radering (surrogat-Id, inget unikt index på medlem).
+            ("ClubChannelDelegation",        "ToMemberId"),
             ("MemberCertificateIssue",       "MemberId"),
             ("MembershipFeeCharge",          "MemberId"),
             ("ClubMembershipOption",         "MemberId"),   // kassörens ikryssade tillval (unikt per medlem/klubb/tillval — sammanslagningen tar krockar rad för rad)
@@ -247,7 +249,9 @@ namespace HpskSite.Services
             ("PqtCommentReport",                     "HandledByMemberId", "CreatedDate = CreatedDate"),
             // Klubbchatten (2026-12-02). En raderingsbegäran tömmer meddelandets text och namn (en text kan nämna personen); borttagen-av, rapportens parter och ansvarsraden släpps
             // (alla kolumner är NULL-bara). Rapportens ögonblicksbild (BodySnapshot) rensas för den raderades EGNA inlägg. Ansvarsraden behåller NAMNET (AcceptedByName) som bevis på godkännandet.
-            ("ClubChatMessage",                      "AuthorMemberId",    "AuthorName = N'Tidigare medlem', Body = N''"),
+            // 1b (Stefan 2026-12-02): en raderad medlems meddelanden FÖRSVINNER ur tråden (DeletedDate sätts, ListMessages visar inte raden). En bild överlever annars en raderingsbegäran:
+            // gallringens steg 2a tar bort filen för varje bild vars meddelande är raderat, och för en uppladdad men aldrig skickad bild efter 24 timmar.
+            ("ClubChatMessage",                      "AuthorMemberId",    "AuthorName = N'Tidigare medlem', Body = N'', DeletedDate = COALESCE(DeletedDate, SYSDATETIME()), DeletedReason = COALESCE(DeletedReason, N'Erasure')"),
             ("ClubChatMessage",                      "DeletedByMemberId", "CreatedDate = CreatedDate"),
             ("ClubChatReport",                       "AuthorMemberId",    "AuthorName = N'Tidigare medlem', BodySnapshot = N''"),
             ("ClubChatReport",                       "ReporterMemberId",  "Comment = NULL"),
@@ -255,7 +259,11 @@ namespace HpskSite.Services
             ("ClubChannelResponsibility",            "ResponsibleMemberId", "AcceptedDate = AcceptedDate"),
             ("ClubChannelResponsibility",            "AcceptedByMemberId", "AcceptedDate = AcceptedDate"),
             ("ClubChannelMember",                    "InvitedByMemberId", "InvitedDate = InvitedDate"),
+            ("ClubChannelMember",                    "EndedByMemberId",   "InvitedDate = InvitedDate"),
             ("ClubChannel",                          "CreatedByMemberId", "CreatedDate = CreatedDate"),
+            // Klubbchatten 1b: bildens uppladdare släpps; raden och filen städas av gallringen via meddelandet. Den som föreslog en överlämning släpps (förslaget står kvar tills det avgjorts).
+            ("ClubChatImage",                        "UploadedByMemberId", "UploadedDate = UploadedDate"),
+            ("ClubChannelDelegation",                "FromMemberId",      "ProposedDate = ProposedDate"),
             // Kretsutlysningen F2 (2026-11-20). Tävlingsansökans kontaktperson är en uppgift om personen (namn, e-post, telefon): släpps vid gallring, ansökan står kvar
             // (den hör till klubben och kretsens beslut). Rättning av en lucka som fanns sedan fas 4 — ansökans händelserader (ByName) har ByMemberId NOT NULL och kan inte släppas utan en
             // schemaändring i prod; den är en egen fråga.

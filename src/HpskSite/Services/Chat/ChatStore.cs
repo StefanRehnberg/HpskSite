@@ -115,6 +115,14 @@ namespace HpskSite.Services.Chat
         public const int TextVersion = 1;
         public const int PageSize = 50;
 
+        /// <summary>
+        /// Flyttar kanalens <c>LastMessageId</c> till det just infogade meddelandet, men bara FRAMÅT. Utan villkoret kan två samtidiga inlägg skriva sina id i omvänd ordning
+        /// (T1 infogar 10, T2 infogar 11 och uppdaterar, T1 skriver sedan 10) och olästa, läsmarkörens tak och pushvillkoret blir fel. Måste köras i samma transaktion som
+        /// INSERT:en (SCOPE_IDENTITY). Parameter <c>@0</c> = kanalens id. Provas av <c>ChatLastMessageIdRaceTests</c>.
+        /// </summary>
+        public const string AdvanceLastMessageSql =
+            "UPDATE ClubChannel SET LastMessageId = CASE WHEN LastMessageId < CAST(SCOPE_IDENTITY() AS INT) THEN CAST(SCOPE_IDENTITY() AS INT) ELSE LastMessageId END WHERE Id = @0;";
+
         private readonly IUmbracoDatabaseFactory _factory;
         public ChatStore(IUmbracoDatabaseFactory factory) => _factory = factory;
 
@@ -210,10 +218,10 @@ COMMIT TRANSACTION;", channelId, kind, responsibleMemberId, acceptedByMemberId, 
             }
             try
             {
-                var id = db.ExecuteScalar<int>(@"
+                var id = db.ExecuteScalar<int>($@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 INSERT INTO ClubChatMessage (ChannelId, AuthorMemberId, AuthorName, Body, ClientNonce) VALUES (@0, @1, @2, @3, @4);
-UPDATE ClubChannel SET LastMessageId = CAST(SCOPE_IDENTITY() AS INT) WHERE Id = @0;
+{AdvanceLastMessageSql}
 COMMIT TRANSACTION;
 SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, body, string.IsNullOrEmpty(nonce) ? null : nonce);
                 return new ChatPostResult(id, false);

@@ -11,19 +11,31 @@ namespace HpskSite.Tests
     [Collection(SiteSqlCollection.Name)]
     public class ChatGdprMapSchemaTests
     {
-        private static readonly string[] ChatTables =
+        /// <summary>
+        /// Chatttabellerna HÄRLEDS ur databasen (alla som heter ClubChat…, ClubChannel… eller ChannelReadMarker, plus MemberNotificationPreference). En hårdkodad lista lät en ny
+        /// tabell passera grönt när någon glömde lägga till den: ett påstående som inte kan falla. Nu fäller en ny tabell med en …MemberId-kolumn bygget av sig själv.
+        /// </summary>
+        private static List<string> ChatTables(SiteSqlFixture f) => f.Db.Fetch<string>(
+            "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'dbo' AND TABLE_TYPE = 'BASE TABLE' "
+            + "AND (TABLE_NAME LIKE 'ClubChat%' OR TABLE_NAME LIKE 'ClubChannel%' OR TABLE_NAME = 'ChannelReadMarker' OR TABLE_NAME = 'MemberNotificationPreference')");
+
+        [SqlFact]
+        public void Chatttabellerna_harleds_ur_schemat_och_ar_inte_en_tom_lista()
         {
-            "ClubChatSetting", "ClubChannel", "ClubChannelResponsibility", "ClubChannelMember",
-            "ClubChatMessage", "ChannelReadMarker", "ClubChatReport", "MemberNotificationPreference",
-        };
+            using var f = new SiteSqlFixture();
+            var t = ChatTables(f);
+            foreach (var must in new[] { "ClubChannel", "ClubChannelMember", "ClubChatMessage", "ClubChatImage", "ClubChannelDelegation", "ClubChatRetentionRun" })
+                Assert.Contains(must, t);
+        }
 
         [SqlFact]
         public void Varje_medlemskolumn_i_chatttabellerna_finns_i_kartan()
         {
             using var f = new SiteSqlFixture();
+            var tables = ChatTables(f);
             var cols = f.Db.Fetch<(string T, string C)>(
                 "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME IN ("
-                + string.Join(",", ChatTables.Select(t => "'" + t + "'")) + ") AND COLUMN_NAME LIKE '%MemberId'");
+                + string.Join(",", tables.Select(t => "'" + t + "'")) + ") AND COLUMN_NAME LIKE '%MemberId'");
 
             var mapped = MemberDataPurgeService.SubjectTables
                 .Concat(MemberDataPurgeService.AssignmentColumns.Select(a => (a.Table, Column: a.MemberColumn)))
@@ -39,13 +51,14 @@ namespace HpskSite.Tests
         public void Varje_kartrad_for_chatttabellerna_pekar_pa_en_riktig_kolumn()
         {
             using var f = new SiteSqlFixture();
+            var tables = ChatTables(f);
             var real = f.Db.Fetch<(string T, string C)>(
                 "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'dbo'")
                 .Select(x => (x.T.ToLowerInvariant(), x.C.ToLowerInvariant())).ToHashSet();
 
             var rows = MemberDataPurgeService.SubjectTables
                 .Concat(MemberDataPurgeService.AssignmentColumns.Select(a => (a.Table, Column: a.MemberColumn)))
-                .Where(x => ChatTables.Contains(x.Table, StringComparer.OrdinalIgnoreCase));
+                .Where(x => tables.Contains(x.Table, StringComparer.OrdinalIgnoreCase));
             var bad = rows.Where(x => !real.Contains((x.Table.ToLowerInvariant(), x.Column.ToLowerInvariant()))).Select(x => x.Table + "." + x.Column).ToList();
             Assert.True(bad.Count == 0, "Kartrader utan motsvarande kolumn i databasen: " + string.Join(", ", bad));
         }
