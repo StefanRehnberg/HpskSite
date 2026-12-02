@@ -100,6 +100,10 @@ namespace HpskSite.Services.Competitions
             if (key.Equals("championshipParticipants", StringComparison.OrdinalIgnoreCase))
                 return HpskSite.CompetitionTypes.Common.ChampionshipParticipantsSetting.Normalize(text);
 
+            // Tävlingens banor på skjutbanan: lagras sorterat och utan skräp/dubbletter, tomt = hela skjutbanan (null).
+            if (key.Equals("rangeSectionIds", StringComparison.OrdinalIgnoreCase))
+                return HpskSite.Models.RangeSectionIds.Format(HpskSite.Models.RangeSectionIds.Parse(text));
+
             if (AmountFields.Contains(key))
                 return decimal.TryParse(text, out var dec) && dec >= 0 ? dec : null;
 

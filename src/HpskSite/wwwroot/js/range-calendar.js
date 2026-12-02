@@ -145,7 +145,9 @@
         var k = KINDS[i.kind] || {};
         var who = i.ownerName ? i.ownerName : '';
         var what = i.kind === 'allocation' ? 'fast tid' : i.title;
-        return (i.start ? i.start + ' ' : '') + who + (who && what ? ' · ' : '') + what;
+        // En tävling på flera banor är en post per bana och annars identiska: banan står först (avkortningen tar slutet).
+        var bana = i.kind === 'competition' && i.sectionLabel ? i.sectionLabel + ' · ' : '';
+        return (i.start ? i.start + ' ' : '') + bana + who + (who && what ? ' · ' : '') + what;
     }
     function chip(i) {
         var k = KINDS[i.kind] || {};
