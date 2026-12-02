@@ -14,8 +14,14 @@ namespace HpskSite.Tests
     /// </summary>
     public class ChatEndpointAuthTests
     {
-        private static readonly string[] AdminActions =
-            { "AdminState", "RunSweepNow", "SetMode", "SetPilot", "AdminReview", "AdminHandle" };
+        /// <summary>
+        /// Sajtadmin-actions HÄRLEDS ur markeringen (<c>InCodeAuth</c>-texten säger "sajtadmin"), inte ur en hårdkodad lista: en ny sajtadmin-action
+        /// som glöms i en lista skulle annars slippa provet. Texten är kontraktet — den som skriver "sajtadmin" lovar <c>SiteAdminAsync()</c>.
+        /// </summary>
+        private static List<string> AdminActions() =>
+            Actions(typeof(ClubChatController))
+                .Where(m => m.GetCustomAttribute<InCodeAuthAttribute>()?.Where.Contains("sajtadmin", StringComparison.OrdinalIgnoreCase) == true)
+                .Select(m => m.Name).ToList();
 
         private static IEnumerable<MethodInfo> Actions(Type t) =>
             t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
@@ -57,7 +63,9 @@ namespace HpskSite.Tests
         public void Sajtadmin_actions_gar_genom_SiteAdminAsync()
         {
             var src = File.ReadAllText(ControllerPath());
-            foreach (var name in AdminActions)
+            var admin = AdminActions();
+            Assert.True(admin.Count >= 6, "Förväntade minst sex sajtadmin-actions ur InCodeAuth-texterna, hittade " + admin.Count + " — härledningen är trasig.");
+            foreach (var name in admin)
             {
                 var start = src.IndexOf($"Task<IActionResult> {name}(", StringComparison.Ordinal);
                 Assert.True(start > 0, $"{name} hittades inte i ClubChatController.cs");
