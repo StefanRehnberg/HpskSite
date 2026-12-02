@@ -36,9 +36,9 @@
         var wrap = document.createElement('div');
         wrap.className = 'mb-2';
         wrap.innerHTML =
-            '<label for="' + prefix + 'directorPick" class="form-label">Välj ur registret</label>' +
+            '<label for="' + prefix + 'directorPick" class="form-label">Välj tävlingsledare ur registret</label>' +
             '<select class="form-select" id="' + prefix + 'directorPick"></select>' +
-            '<div class="form-text">Fyller i namn, e-post och telefon. Du kan ändra uppgifterna eller skriva in någon annan nedan.</div>';
+            '<div class="form-text">Fyller i tävlingsledarens namn, e-post och telefon. Du kan ändra uppgifterna eller skriva in någon annan nedan.</div>';
         var anchor = dir.closest('.mb-3') || dir.parentElement;
         anchor.parentElement.insertBefore(wrap, anchor);
         var sel = wrap.querySelector('select');
@@ -50,10 +50,10 @@
             if (!clubId) { loadedFor = null; setPlaceholder('Välj arrangörsklubb först'); return; }
             if (loadedFor === clubId) return;
             loadedFor = clubId;
-            setPlaceholder('Laddar medlemmar…');
+            setPlaceholder('Laddar klubbens medlemmar…');
             load(clubId).then(function (items) {
                 if (loadedFor !== clubId) return; // klubben byttes under tiden
-                sel.innerHTML = '<option value="">Välj medlem…</option>' + items.map(function (m) {
+                sel.innerHTML = '<option value="">Välj tävlingsledare…</option>' + items.map(function (m) {
                     return '<option value="' + m.id + '">' + esc(m.name) + '</option>';
                 }).join('');
             }).catch(function () { loadedFor = null; setPlaceholder('Kunde inte hämta medlemmar'); });
