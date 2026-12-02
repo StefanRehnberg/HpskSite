@@ -47,6 +47,22 @@ namespace HpskSite.Tests
             Assert.True(missing.Count == 0, "Medlemskolumner som saknas i GDPR-kartan: " + string.Join(", ", missing));
         }
 
+        /// <summary>
+        /// Startvakten (<c>ChatSchemaGuardHostedService</c>) kontrollerar <c>ChatStore.RequiredTables</c>. Listan jämförs här mot tabellerna i schemat i BÅDA riktningarna:
+        /// en ny chatttabell som glöms i vakten, eller en vakttabell som inte finns, fäller bygget. Och dev (kört migreringen) ska inte ha något som saknas.
+        /// </summary>
+        [SqlFact]
+        public void Startvaktens_lista_ar_lika_med_chatttabellerna_och_dev_saknar_inget()
+        {
+            using var f = new SiteSqlFixture();
+            var derived = ChatTables(f).Where(t => t != "MemberNotificationPreference").OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList();
+            var guarded = HpskSite.Services.Chat.ChatStore.RequiredTables.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList();
+            Assert.Equal(derived, guarded);
+
+            var missing = HpskSite.Services.Chat.ChatStore.SchemaProblemsIn(f.Db);
+            Assert.True(missing.Count == 0, "Saknas i dev: " + string.Join(", ", missing));
+        }
+
         [SqlFact]
         public void Varje_kartrad_for_chatttabellerna_pekar_pa_en_riktig_kolumn()
         {

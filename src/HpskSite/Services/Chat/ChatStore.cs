@@ -126,6 +126,61 @@ namespace HpskSite.Services.Chat
         private readonly IUmbracoDatabaseFactory _factory;
         public ChatStore(IUmbracoDatabaseFactory factory) => _factory = factory;
 
+        // ── Schemakontroll (startvakten) ──
+
+        /// <summary>Tabellerna koden skriver mot. Hålls i takt med <c>create-club-chat-tables.sql</c> (<c>ChatGdprMapSchemaTests</c> vaktar tabellerna mot dev).</summary>
+        public static readonly string[] RequiredTables =
+        {
+            "ClubChatSetting", "ClubChannel", "ClubChannelResponsibility", "ClubChannelMember", "ClubChannelDelegation",
+            "ClubChatMessage", "ClubChatImage", "ChannelReadMarker", "ClubChatReport", "ClubChatRetentionRun",
+        };
+
+        /// <summary>Kolumner som lades till efter första versionen: en tabell som finns men saknar dem är en halv migrering.</summary>
+        public static readonly (string Table, string Column)[] RequiredColumns =
+        {
+            ("ClubChannel", "Description"), ("ClubChannel", "Rev"),
+            ("ClubChannelMember", "EndedDate"), ("ClubChannelMember", "EndedByMemberId"), ("ClubChannelMember", "EndedReason"),
+            ("ClubChatReport", "ImageId"),
+        };
+
+        /// <summary>Index som koden eller en spärr lutar sig mot (unika index är själva kapplöpningsskyddet).</summary>
+        public static readonly string[] RequiredIndexes =
+        {
+            "UX_ClubChannel_OwnerKind", "UX_ClubChannel_CustomName", "UX_ClubChannelResponsibility_Current", "UX_ClubChannelMember_ChannelMember",
+            "UX_ClubChannelDelegation_Pending", "UX_ClubChatMessage_Nonce", "UX_ClubChatImage_Message", "UX_ClubChatReport_MessageReporter",
+        };
+
+        /// <summary>Det som saknas i databasen (tom lista = allt finns). Kastar om frågan inte går att ställa — anroparen får inte tolka det som "saknas".</summary>
+        public List<string> SchemaProblems()
+        {
+            using var db = _factory.CreateDatabase();
+            return SchemaProblemsIn(db);
+        }
+
+        /// <summary>Samma kontroll mot en given anslutning (testerna har ingen databasfabrik).</summary>
+        public static List<string> SchemaProblemsIn(NPoco.IDatabase db)
+        {
+            var tables = db.Fetch<string>("SELECT name FROM sys.tables").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var columns = db.Fetch<string>(
+                "SELECT t.name + N'.' + c.name FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id WHERE t.name LIKE N'Club%' OR t.name = N'ChannelReadMarker'")
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var indexes = db.Fetch<string>("SELECT name FROM sys.indexes WHERE name IS NOT NULL").ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var missing = new List<string>();
+            foreach (var t in RequiredTables) if (!tables.Contains(t)) missing.Add("tabell " + t);
+            foreach (var (t, c) in RequiredColumns) if (tables.Contains(t) && !columns.Contains(t + "." + c)) missing.Add($"kolumn {t}.{c}");
+            foreach (var i in RequiredIndexes) if (!indexes.Contains(i)) missing.Add("index " + i);
+            return missing;
+        }
+
+        /// <summary>Har någon klubb valts för piloten? False när tabellen saknas.</summary>
+        public bool HasPilotClubs()
+        {
+            using var db = _factory.CreateDatabase();
+            if (db.ExecuteScalar<int>("SELECT COUNT(*) FROM sys.tables WHERE name = N'ClubChatSetting'") == 0) return false;
+            return db.ExecuteScalar<int>("SELECT COUNT(*) FROM ClubChatSetting") > 0;
+        }
+
         // ── Klubbens inställningar ──
 
         public bool IsPilotEnabled(int clubId)

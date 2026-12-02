@@ -104,6 +104,7 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.CompetitionCalls.CompetitionManagerNotifier>();
             builder.Services.AddSingleton<HpskSite.Services.CompetitionCalls.CompetitionManagerLinkService>();
             builder.Services.AddHostedService<HpskSite.Services.CompetitionCalls.CompetitionCallSchemaGuardHostedService>();
+            builder.Services.AddHostedService<HpskSite.Services.Chat.ChatSchemaGuardHostedService>();
             builder.Services.AddScoped<HpskSite.Services.Kretsgranskning.KretsCalendarService>();
             builder.Services.AddHostedService<HpskSite.Services.Kretsgranskning.CompetitionApplicationReminderHostedService>();
             // Resultatgranskning (fas 2): stampel, och grind bara i kretsar som valt den.
