@@ -1,0 +1,505 @@
+using HpskSite.Services;
+using HpskSite.Services.Chat;
+using HpskSite.Services.Hosting;
+using HpskSite.Services.SitePages;
+using HpskSite.Services.SiteSettings;
+using Microsoft.AspNetCore.Mvc;
+using Umbraco.Cms.Core.Cache;
+using Umbraco.Cms.Core.Logging;
+using Umbraco.Cms.Core.Routing;
+using Umbraco.Cms.Core.Security;
+using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Core.Web;
+using Umbraco.Cms.Infrastructure.Persistence;
+using Umbraco.Cms.Web.Website.Controllers;
+
+namespace HpskSite.Controllers
+{
+    /// <summary>
+    /// JSON-ytan för klubbchatten (1a). Ordningen är alltid: inloggad FÖRE allt (ingen räknare, ingen databas för en anonym) → brytare/DPA →
+    /// <see cref="ChatActors"/> färskt per anrop → <see cref="ChatAccess"/> → kanalreglerna. Kanalens klubb tas ur KANALEN, aldrig ur anropet
+    /// (id-lagen, ingen IDOR): en kanal man inte får läsa svarar "finns inte", exakt som en som saknas. Text renderas med textContent i klienten.
+    /// Poll är korrekthetsvägen (<c>Messages?after=</c>); ingen hubb i 1a.
+    /// </summary>
+    public class ClubChatController : SurfaceController
+    {
+        private const int PollLimitPerMinute = 90;
+
+        private readonly IMemberManager _members;
+        private readonly IMemberService _memberService;
+        private readonly ChatStore _store;
+        private readonly ChatActors _actors;
+        private readonly ChatAlerts _alerts;
+        private readonly RateCounterService _rate;
+        private readonly SiteSettingService _settings;
+        private readonly DpaAcceptanceService _dpa;
+        private readonly AdminAuthorizationService _admin;
+        private readonly BoardWorkService _work;
+        private readonly MemberPropertyReader _props;
+        private readonly ClubRosterService _roster;
+        private readonly MemberNotificationPreferenceService _prefs;
+
+        public ClubChatController(IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory,
+            ServiceContext services, AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
+            IMemberManager members, IMemberService memberService, ChatStore store, ChatActors actors, ChatAlerts alerts, RateCounterService rate,
+            SiteSettingService settings, DpaAcceptanceService dpa, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
+            ClubRosterService roster, MemberNotificationPreferenceService prefs)
+            : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
+        {
+            _members = members; _memberService = memberService; _store = store; _actors = actors; _alerts = alerts; _rate = rate;
+            _settings = settings; _dpa = dpa; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs;
+        }
+
+        // ── Gemensamt ──
+
+        private IActionResult Fail(string message, string? code = null) => Json(new { success = false, message, code });
+        private IActionResult NotFoundJson() => Fail("Kanalen finns inte.", "notfound");
+        private bool Throttled(string key, int limit, TimeSpan window) => _rate.Increment(key, window) > limit;
+
+        private async Task<int> CurrentMemberIdAsync()
+        {
+            var cur = await _members.GetCurrentMemberAsync();
+            if (cur?.Email == null) return 0;
+            return _memberService.GetByEmail(cur.Email)?.Id ?? 0;
+        }
+
+        private async Task<ChatAvailability> AvailabilityAsync(int clubId)
+        {
+            var mode = ChatMode.Parse(_settings.Get(ChatMode.SettingKey, "off"));
+            if (mode == ChatSiteMode.Off) return ChatAvailability.SiteOff;
+            var pilot = mode == ChatSiteMode.Pilot && _store.IsPilotEnabled(clubId);
+            var dpa = (await _dpa.GetStatusForClubAsync(clubId)).Accepted;
+            return ChatMode.Availability(mode, pilot, dpa);
+        }
+
+        private sealed record ChannelCtx(IActionResult? Error, int MemberId = 0, ChatViewer? Viewer = null, ChatChannelRow? Channel = null,
+            ChatChannelFacts CF = default, ChatViewerFacts VF = default, bool Moderator = false);
+
+        private ChatChannelFacts FactsOf(ChatChannelRow ch) => new(ch.KindEnum(), ch.WriteModeEnum(), _store.CurrentResponsibility(ch.Id) != null, ch.ClosedDate != null);
+
+        /// <summary>Kanalens gate för läs/skriv/moderera. Alla fel utom "logga in" och "stängt" svarar som "finns inte".</summary>
+        private async Task<ChannelCtx> ChannelGateAsync(int channelId)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return new ChannelCtx(Fail("Logga in för att använda klubbchatten.", "login"));
+            if (channelId <= 0) return new ChannelCtx(NotFoundJson());
+            var ch = _store.GetChannel(channelId);
+            if (ch == null || ch.OwnerType != "Club") return new ChannelCtx(NotFoundJson());
+            if (await AvailabilityAsync(ch.OwnerId) != ChatAvailability.Available) return new ChannelCtx(Fail("Klubbchatten är inte öppen.", "unavailable"));
+            var viewer = await _actors.ResolveAsync(memberId, ch.OwnerId);
+            if (viewer == null) return new ChannelCtx(NotFoundJson());
+            var cf = FactsOf(ch);
+            var vf = viewer.ForChannel(false, false);
+            if (!ChatChannelRules.CanRead(cf, vf)) return new ChannelCtx(NotFoundJson());
+            return new ChannelCtx(null, memberId, viewer, ch, cf, vf, ChatChannelRules.CanModerate(cf, vf));
+        }
+
+        private DateTime FloorFor(ChatViewer v, ChatChannelRow ch)
+            => ChatChannelRules.HistoryFloor(ch.KindEnum(), v.MemberSince, v.MembershipRowCreated, null, v.BoardRoleAssigned);
+
+        private string ClubName(int clubId) => _work.OwnerContact(HpskSite.Models.DocumentOwnerType.Club, clubId).Name;
+
+        private string ChatUrl(int clubId) => Request.PublicBase() + "/klubbchatt?clubId=" + clubId;
+
+        // ── Översikt ──
+
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad medlem; ChatAccess (godkänd, ej låst, aktivt medlemskap, vuxen) prövas per anrop")]
+        public async Task<IActionResult> State(int clubId = 0)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
+            if (Throttled($"chat-state:{memberId}", PollLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+
+            var row = _props.Read(new[] { "primaryClubId" }, new[] { memberId }).FirstOrDefault();
+            var clubs = row?.AllClubIds ?? new List<int>();
+            if (clubId <= 0) clubId = clubs.FirstOrDefault();
+            if (clubId <= 0 || !clubs.Contains(clubId)) return Fail("Du är inte medlem i någon klubb.", "noclub");
+
+            var avail = await AvailabilityAsync(clubId);
+            var clubName = ClubName(clubId);
+            var clubList = clubs.Select(c => new { id = c, name = ClubName(c) }).ToList();
+            if (avail != ChatAvailability.Available)
+                return Json(new { success = true, available = false, reason = avail.ToString(), clubId, clubName, clubs = clubList });
+
+            var v = await _actors.ResolveAsync(memberId, clubId);
+            if (v == null || v.Access == ChatAccessDecision.NotMember || v.Access == ChatAccessDecision.NotApproved || v.Access == ChatAccessDecision.Locked)
+                return Fail("Du har inte tillgång till klubbchatten.", "denied");
+            if (v.Access != ChatAccessDecision.Allowed)
+                return Json(new { success = true, available = true, access = v.Access.ToString(), clubId, clubName, clubs = clubList });
+
+            var channels = new List<object>();
+            ChatChannelRow? clubChannel = null;
+            foreach (var ch in _store.ChannelsForClub(clubId))
+            {
+                var cf = FactsOf(ch);
+                var vf = v.ForChannel(false, false);
+                if (!ChatChannelRules.CanRead(cf, vf)) continue;
+                if (ch.Kind == "Club") clubChannel = ch;
+                var floor = FloorFor(v, ch);
+                var marker = _store.GetMarker(ch.Id, memberId);
+                var unread = ch.LastMessageId > (marker?.LastReadMessageId ?? 0) ? _store.Unread(ch.Id, memberId, floor, marker?.LastReadMessageId ?? 0) : 0;
+                channels.Add(new
+                {
+                    id = ch.Id, kind = ch.Kind, name = ch.Name, writeMode = ch.WriteMode,
+                    unread, unreadLabel = ChatMessageRules.UnreadLabel(unread), lastMessageId = ch.LastMessageId,
+                    canWrite = ChatChannelRules.CanWrite(cf, vf), readOnlyReason = ChatChannelRules.ReadOnlyReason(cf, vf),
+                    canModerate = ChatChannelRules.CanModerate(cf, vf), muted = marker?.Muted ?? false, bandDismissed = marker?.BandDismissed ?? false,
+                    historyFrom = floor == DateTime.MaxValue ? null : floor.ToString("yyyy-MM-dd"),
+                });
+            }
+
+            bool canOpenClub = v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard);
+            var moderator = canOpenClub;
+            int reportsOpen = moderator ? _store.OpenReportsForClub(clubId).Count : 0;
+            var pushOn = _prefs.IsEnabled(memberId, NotificationTopics.ClubChat);
+
+            return Json(new
+            {
+                success = true, available = true, access = "Allowed", clubId, clubName, clubs = clubList,
+                me = new { id = memberId, name = v.DisplayName },
+                channels,
+                clubChannelOpened = clubChannel != null,
+                canOpenClub, canOpenBoard = v.IsBoardMember && _store.GetClubKindChannel(clubId, "Board") == null,
+                clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn,
+                responsibleText = v.ClubHasBoard ? "Styrelsen" : "Klubbadmin (ingen styrelse är inlagd)",
+                textVersion = ChatStore.TextVersion,
+            });
+        }
+
+        // ── Öppna kanalen (ansvarsförbindelsen) ──
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; styrelseledamot (eller klubbadmin när ingen styrelse finns) i klubben; ChatAccess")]
+        public async Task<IActionResult> OpenChannel(int clubId, string kind, bool accepted)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
+            if (!accepted) return Fail("Du måste godkänna ansvaret för att öppna kanalen.", "notaccepted");
+            if (kind != "Club" && kind != "Board") return Fail("Okänd kanal.");
+            if (await AvailabilityAsync(clubId) != ChatAvailability.Available) return Fail("Klubbchatten är inte öppen.", "unavailable");
+            var v = await _actors.ResolveAsync(memberId, clubId);
+            if (v == null || v.Access != ChatAccessDecision.Allowed) return Fail("Du har inte tillgång till klubbchatten.", "denied");
+            bool may = kind == "Board" ? v.IsBoardMember : (v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard));
+            if (!may) return Fail("Bara klubbens styrelse (eller klubbadmin när ingen styrelse är inlagd) kan öppna kanalen.", "denied");
+            if (Throttled($"chat-open:{memberId}", 20, TimeSpan.FromDays(1))) return Fail("För många försök.", "rate");
+
+            var ch = _store.EnsureClubKindChannel(clubId, kind, kind == "Board" ? "Styrelsen" : "Hela klubben", memberId);
+            // En befintlig gällande ansvarsrad ersätts inte av ett nytt klick: öppna är idempotent.
+            if (_store.CurrentResponsibility(ch.Id) == null)
+                _store.AcceptResponsibility(ch.Id, "Board", null, memberId);
+            return Json(new { success = true, channelId = ch.Id });
+        }
+
+        // ── Meddelanden ──
+
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanRead per anrop, kanalens klubb ur kanalen")]
+        public async Task<IActionResult> Messages(int channelId, int after = 0, int before = 0)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            if (Throttled($"chat-poll:{g.MemberId}", PollLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+
+            var floor = FloorFor(g.Viewer!, g.Channel!);
+            var rows = _store.ListMessages(channelId, floor, after > 0 ? after : null, before > 0 ? before : null);
+            var left = _roster.LeftMemberIds(g.Channel!.OwnerId, rows.Where(r => r.AuthorMemberId.HasValue).Select(r => r.AuthorMemberId!.Value).Distinct().ToList());
+            var hasOlder = rows.Count > 0 && _store.HasOlder(channelId, floor, rows[0].Id);
+            var marker = _store.GetMarker(channelId, g.MemberId);
+            var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
+
+            return Json(new
+            {
+                success = true,
+                messages = rows.Select(r => Dto(r, g, left)),
+                hasOlder,
+                lastMessageId = g.Channel.LastMessageId,
+                lastReadId = marker?.LastReadMessageId ?? 0,
+                canWrite, readOnlyReason = ChatChannelRules.ReadOnlyReason(g.CF, g.VF), writeMode = g.Channel.WriteMode,
+                muted = marker?.Muted ?? false, bandDismissed = marker?.BandDismissed ?? false,
+                historyFrom = floor == DateTime.MaxValue ? null : floor.ToString("yyyy-MM-dd"),
+                canModerate = g.Moderator,
+            });
+        }
+
+        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left) => new
+        {
+            id = r.Id,
+            authorName = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName,
+            isOwn = r.AuthorMemberId == g.MemberId,
+            isSystem = r.Kind == "System",
+            body = r.Body,
+            date = r.CreatedDate.ToString("yyyy-MM-dd"),
+            time = r.CreatedDate.ToString("HH:mm"),
+            canDelete = r.Kind != "System" && ChatMessageRules.CanDelete(g.MemberId, r.AuthorMemberId, g.Moderator),
+            canReport = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
+        };
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanWrite per anrop")]
+        public async Task<IActionResult> Send(int channelId, string? body, string? nonce)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            if (!ChatChannelRules.CanWrite(g.CF, g.VF))
+                return Fail(ChatChannelRules.ReadOnlyReason(g.CF, g.VF) switch
+                {
+                    "no-responsible" => "Kanalen är skrivskyddad tills en ansvarig godkänt den.",
+                    "admin-only" => "Bara klubbens administratörer skriver i den här kanalen.",
+                    "closed" => "Kanalen är stängd.",
+                    _ => "Du kan inte skriva här.",
+                }, "readonly");
+            if (Throttled($"chat-send:{g.MemberId}", 20, TimeSpan.FromMinutes(1)) || Throttled($"chat-send-day:{g.MemberId}", 500, TimeSpan.FromDays(1)))
+                return Fail("Du skickar för snabbt. Vänta en stund.", "rate");
+
+            var (clean, err) = SiteCommentRules.Validate(body);
+            if (err != null || clean == null) return Fail(err ?? "Skriv något först.");
+            var check = ChatMessageRules.CheckBody(clean, out var text);
+            if (check != ChatBodyCheck.Ok) return Fail(check == ChatBodyCheck.Empty ? "Skriv något först." : "Meddelandet är för långt (högst 2000 tecken).");
+            if (nonce != null && nonce.Length > 40) nonce = nonce[..40];
+
+            var res = _store.Post(channelId, g.MemberId, g.Viewer!.DisplayName, text, nonce);
+            _store.AdvanceMarker(channelId, g.MemberId, res.MessageId);
+            var row = _store.GetMessage(res.MessageId);
+            if (row == null) return Fail("Meddelandet kunde inte sparas.");
+            return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>()) });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate; författaren eller moderator (ChatMessageRules.CanDelete)")]
+        public async Task<IActionResult> Delete(int channelId, int messageId)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            var msg = _store.GetMessage(messageId);
+            if (msg == null || msg.ChannelId != channelId || msg.DeletedDate != null) return Fail("Meddelandet finns inte.", "notfound");
+            if (msg.Kind == "System" && !g.Moderator) return Fail("Meddelandet finns inte.", "notfound");
+            if (!ChatMessageRules.CanDelete(g.MemberId, msg.AuthorMemberId, g.Moderator)) return Fail("Du kan inte ta bort det här meddelandet.", "denied");
+            var reason = msg.AuthorMemberId == g.MemberId ? "Author" : "Board";
+            return _store.SoftDelete(channelId, messageId, g.MemberId, reason) ? Json(new { success = true }) : Fail("Meddelandet finns inte.", "notfound");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); läsmarkören gäller bara den egna raden")]
+        public async Task<IActionResult> MarkRead(int channelId, int lastId)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            if (Throttled($"chat-mark:{g.MemberId}", PollLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop.", "rate");
+            // Aldrig längre fram än kanalens senaste meddelande.
+            var id = Math.Min(Math.Max(lastId, 0), g.Channel!.LastMessageId);
+            var current = _store.GetMarker(channelId, g.MemberId)?.LastReadMessageId ?? 0;
+            if (ChatMessageRules.ShouldAdvanceMarker(current, id)) _store.AdvanceMarker(channelId, g.MemberId, id);
+            return Json(new { success = true });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); gäller bara den egna raden")]
+        public async Task<IActionResult> Mute(int channelId, bool muted)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            _store.SetMuted(channelId, g.MemberId, muted);
+            return Json(new { success = true });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); gäller bara den egna raden")]
+        public async Task<IActionResult> DismissBand(int channelId)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            _store.DismissBand(channelId, g.MemberId);
+            return Json(new { success = true });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate; bara medlemmen själv (ämnesinställning för push)")]
+        public async Task<IActionResult> SetPush(bool enabled)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in.", "login");
+            _prefs.Set(memberId, NotificationTopics.ClubChat, enabled);
+            return Json(new { success = true });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate; moderator (styrelse, reserv klubbadmin)")]
+        public async Task<IActionResult> SetWriteMode(int channelId, string mode)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            if (!g.Moderator) return Fail("Bara klubbens ansvariga kan ändra det.", "denied");
+            if (mode != "All" && mode != "AdminOnly") return Fail("Okänt läge.");
+            _store.SetWriteMode(channelId, mode == "AdminOnly" ? ChatWriteMode.AdminOnly : ChatWriteMode.All);
+            return Json(new { success = true });
+        }
+
+        // ── Rapporter ──
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanReport = CanRead); aldrig det egna meddelandet")]
+        public async Task<IActionResult> Report(int channelId, int messageId, string category, string? comment)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            if (!ChatChannelRules.CanReport(g.CF, g.VF)) return NotFoundJson();
+            if (!ChatMessageRules.IsKnownCategory(category)) return Fail("Välj en orsak.");
+            if (comment != null && comment.Length > ChatMessageRules.MaxCommentLength) return Fail("Kommentaren är för lång.");
+            if (Throttled($"chat-report:{g.MemberId}", 10, TimeSpan.FromDays(1))) return Fail("Du har rapporterat många inlägg i dag.", "rate");
+            var msg = _store.GetMessage(messageId);
+            if (msg == null || msg.ChannelId != channelId || msg.DeletedDate != null || msg.HiddenDate != null || msg.Kind == "System") return Fail("Meddelandet finns inte.", "notfound");
+            if (msg.AuthorMemberId == g.MemberId) return Fail("Du kan inte rapportera ditt eget meddelande.");
+
+            var outcome = _store.Report(channelId, messageId, g.MemberId, category, comment, DateTime.Now);
+            if (outcome == ChatStore.ReportOutcome.NotFound) return Fail("Meddelandet finns inte.", "notfound");
+            if (outcome == ChatStore.ReportOutcome.AlreadyReported) return Json(new { success = true, already = true });
+
+            var clubId = g.Channel!.OwnerId;
+            // Mejlet efter att skrivningen gjorts; ett misslyckat mejl är aldrig ett fel för den som rapporterar (rapporten ligger kvar i kön).
+            try
+            {
+                var rep = _store.OpenReportsForClub(clubId).OrderByDescending(r => r.Id).FirstOrDefault(r => r.MessageId == messageId && r.ReporterMemberId == g.MemberId)
+                          ?? _store.EscalatedReports().OrderByDescending(r => r.Id).FirstOrDefault(r => r.MessageId == messageId && r.ReporterMemberId == g.MemberId);
+                if (rep != null) await _alerts.ReportedAsync(clubId, ClubName(clubId), rep.Id, category, ChatUrl(clubId));
+            }
+            catch { /* loggas i tjänsten */ }
+            return Json(new { success = true, serious = ChatMessageRules.GoesStraightToSiteAdmin(category), dueDays = ChatMessageRules.ReportDueDays });
+        }
+
+        private async Task<(IActionResult? Error, int MemberId, ChatViewer? Viewer)> ClubModeratorAsync(int clubId)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return (Fail("Logga in.", "login"), 0, null);
+            if (await AvailabilityAsync(clubId) != ChatAvailability.Available) return (Fail("Klubbchatten är inte öppen.", "unavailable"), 0, null);
+            var v = await _actors.ResolveAsync(memberId, clubId);
+            if (v == null || v.Access != ChatAccessDecision.Allowed || !(v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard)))
+                return (Fail("Bara klubbens ansvariga ser rapporterna.", "denied"), 0, null);
+            return (null, memberId, v);
+        }
+
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; styrelseledamot (reserv klubbadmin) i klubben; ChatAccess")]
+        public async Task<IActionResult> Reports(int clubId)
+        {
+            var (err, _, _) = await ClubModeratorAsync(clubId);
+            if (err != null) return err;
+            var now = DateTime.Now;
+            var rows = _store.OpenReportsForClub(clubId);
+            return Json(new
+            {
+                success = true,
+                reports = rows.Select(r => new
+                {
+                    id = r.Id, category = r.Category, body = r.BodySnapshot, authorName = r.AuthorName, channelId = r.ChannelId,
+                    reportedDate = r.CreatedDate.ToString("yyyy-MM-dd"), daysLeft = ChatMessageRules.DaysLeft(r.DueDate, now),
+                    comment = r.Comment,   // rapportörens namn lämnas aldrig ut
+                }),
+            });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; styrelseledamot (reserv klubbadmin) i rapportens klubb; ChatAccess")]
+        public async Task<IActionResult> HandleReport(int reportId, bool remove)
+        {
+            var report = _store.GetReport(reportId);
+            if (report == null) return Fail("Rapporten finns inte.", "notfound");
+            var ch = _store.GetChannel(report.ChannelId);
+            if (ch == null) return Fail("Rapporten finns inte.", "notfound");
+            var (err, memberId, _) = await ClubModeratorAsync(ch.OwnerId);
+            if (err != null) return err;
+            if (report.State != "Open") return Fail("Rapporten är redan behandlad eller har gått vidare till pistol.nu.", "notfound");
+            return _store.HandleReport(reportId, memberId, remove) ? Json(new { success = true }) : Fail("Rapporten finns inte.", "notfound");
+        }
+
+        // ── Sajtadmin: brytare, pilot, rapporter som gått vidare ──
+
+        private async Task<(IActionResult? Error, int MemberId)> SiteAdminAsync()
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return (Fail("Logga in.", "login"), 0);
+            if (!await _admin.IsCurrentUserAdminAsync()) return (Fail("Bara sajtadministratörer.", "denied"), 0);
+            return (null, memberId);
+        }
+
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync)")]
+        public async Task<IActionResult> AdminState()
+        {
+            var (err, _) = await SiteAdminAsync();
+            if (err != null) return err;
+            var escalated = _store.EscalatedReports().Select(r => new
+            {
+                id = r.Id, category = r.Category, clubId = _store.GetChannel(r.ChannelId)?.OwnerId ?? 0,
+                reportedDate = r.CreatedDate.ToString("yyyy-MM-dd HH:mm"),
+            }).ToList();
+            return Json(new
+            {
+                success = true, mode = ChatMode.ToText(ChatMode.Parse(_settings.Get(ChatMode.SettingKey, "off"))),
+                escalated = escalated.Select(e => new { e.id, e.category, e.clubId, clubName = e.clubId > 0 ? ClubName(e.clubId) : "", e.reportedDate }),
+            });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync)")]
+        public async Task<IActionResult> SetMode(string mode)
+        {
+            var (err, memberId) = await SiteAdminAsync();
+            if (err != null) return err;
+            var parsed = ChatMode.Parse(mode);
+            _settings.Set(ChatMode.SettingKey, ChatMode.ToText(parsed), memberId);
+            return Json(new { success = true, mode = ChatMode.ToText(parsed) });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync)")]
+        public async Task<IActionResult> SetPilot(int clubId, bool enabled)
+        {
+            var (err, _) = await SiteAdminAsync();
+            if (err != null) return err;
+            if (clubId <= 0) return Fail("Okänd klubb.");
+            _store.SetPilot(clubId, enabled);
+            return Json(new { success = true });
+        }
+
+        /// <summary>Stödläge: orsak krävs (minst 10 tecken), åtkomsten loggas i SiteAudit och klubbens ansvariga får mejl. Först då lämnas texten ut.</summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin; orsak krävs, loggas i SiteAudit, klubben mejlas")]
+        public async Task<IActionResult> AdminReview(int reportId, string? reason)
+        {
+            var (err, memberId) = await SiteAdminAsync();
+            if (err != null) return err;
+            var problem = SiteSupport.ReasonProblem(reason);
+            if (problem != null) return Fail(problem);
+            var r = _store.GetReport(reportId);
+            var ch = r == null ? null : _store.GetChannel(r.ChannelId);
+            if (r == null || ch == null) return Fail("Rapporten finns inte.", "notfound");
+            _store.AuditSupportRead(ch.OwnerId, memberId, reportId);
+            try { await _alerts.SupportReadAsync(ch.OwnerId, ClubName(ch.OwnerId), reportId, ChatUrl(ch.OwnerId)); } catch { /* loggas i tjänsten */ }
+            return Json(new { success = true, body = r.BodySnapshot, authorName = r.AuthorName, category = r.Category, comment = r.Comment, state = r.State });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync)")]
+        public async Task<IActionResult> AdminHandle(int reportId, bool remove)
+        {
+            var (err, memberId) = await SiteAdminAsync();
+            if (err != null) return err;
+            return _store.HandleReport(reportId, memberId, remove) ? Json(new { success = true }) : Fail("Rapporten finns inte eller är redan behandlad.", "notfound");
+        }
+    }
+}

@@ -1,0 +1,112 @@
+using System.Net;
+using HpskSite.Services.Hosting;
+using HpskSite.Services.Mail;
+using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Infrastructure.Persistence;
+
+namespace HpskSite.Services.Chat
+{
+    /// <summary>
+    /// Mejl om rapporterade chattinlägg (klubbchatten 1a). Mottagare: klubbens styrelse (ingen styrelse inlagd = klubbadmin, reserven);
+    /// allvarliga och eskalerade rapporter dessutom sajtadministratörerna. <b>Mejlet bär aldrig inläggets text eller rapportörens namn</b> —
+    /// bara vad som väntar och en länk till chatten. Svarsadress = klubbens kontaktadress (annars sajtägaren), aldrig rapportören.
+    /// Claim före utskick (<see cref="RateCounterService.TryClaimOnce"/>); ett misslyckat mejl är aldrig ett fel för den som rapporterar.
+    /// </summary>
+    public sealed class ChatAlerts
+    {
+        private readonly IMemberService _members;
+        private readonly IUmbracoDatabaseFactory _factory;
+        private readonly BoardWorkService _work;
+        private readonly EmailService _email;
+        private readonly RateCounterService _rate;
+        private readonly ILogger<ChatAlerts> _logger;
+
+        public ChatAlerts(IMemberService members, IUmbracoDatabaseFactory factory, BoardWorkService work, EmailService email, RateCounterService rate, ILogger<ChatAlerts> logger)
+        {
+            _members = members; _factory = factory; _work = work; _email = email; _rate = rate; _logger = logger;
+        }
+
+        /// <summary>Styrelsens ledamöter med e-post; saknas styrelsen: klubbens egna administratörer.</summary>
+        public IReadOnlyList<(string Name, string Email)> ResponsibleRecipients(int clubId)
+        {
+            List<int> ids;
+            using (var db = _factory.CreateDatabase())
+                ids = db.Fetch<int>("SELECT DISTINCT MemberId FROM BoardRoles WHERE OwnerType = 0 AND OwnerId = @0 AND IsActive = 1 AND IsBoardMember = 1", clubId);
+            var list = new List<(string, string)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in ids)
+            {
+                var m = _members.GetById(id);
+                if (m != null && !string.IsNullOrWhiteSpace(m.Email) && seen.Add(m.Email.Trim())) list.Add((m.Name ?? "", m.Email.Trim()));
+            }
+            if (list.Count == 0)
+                foreach (var m in _members.GetMembersInRole($"ClubAdmin_{clubId}"))
+                    if (!string.IsNullOrWhiteSpace(m.Email) && seen.Add(m.Email.Trim())) list.Add((m.Name ?? "", m.Email.Trim()));
+            return list;
+        }
+
+        public IReadOnlyList<(string Name, string Email)> SiteAdminRecipients()
+        {
+            var list = new List<(string, string)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in _members.GetMembersInRole("Administrators"))
+                if (!string.IsNullOrWhiteSpace(m.Email) && seen.Add(m.Email.Trim())) list.Add((m.Name ?? "", m.Email.Trim()));
+            return list;
+        }
+
+        /// <summary>En ny rapport: styrelsen alltid, sajtadmin dessutom när den är allvarlig.</summary>
+        public async Task ReportedAsync(int clubId, string clubName, int reportId, string category, string chatUrl)
+        {
+            var serious = ChatMessageRules.GoesStraightToSiteAdmin(category);
+            await SendAsync(ResponsibleRecipients(clubId), clubId, clubName, $"chat-report:{reportId}:board",
+                serious ? "Ett inlägg i klubbchatten har rapporterats som allvarligt" : "Ett inlägg i klubbchatten har rapporterats",
+                new List<string>
+                {
+                    serious
+                        ? "Ett inlägg har rapporterats som olagligt eller allvarligt. Det är dolt för alla i kanalen och har gått till pistol.nu för granskning."
+                        : $"Ett inlägg har rapporterats. Ni har {ChatMessageRules.ReportDueDays} dagar på er att behandla rapporten innan den går vidare till pistol.nu.",
+                    "Öppna klubbchatten och titta under Rapporter. Den som rapporterade syns inte för författaren.",
+                }, chatUrl, "Öppna klubbchatten", clubReply: true);
+            if (serious) await NotifySiteAdminsAsync(clubName, reportId, "allvarlig", chatUrl);
+        }
+
+        /// <summary>En vanlig rapport vars frist gått ut har gått vidare: sajtadmin får veta.</summary>
+        public Task EscalatedAsync(int clubId, string clubName, int reportId, string chatUrl) => NotifySiteAdminsAsync(clubName, reportId, "obehandlad efter fristen", chatUrl);
+
+        /// <summary>Sajtadmin har öppnat en rapport i stödläge: klubbens ansvariga får veta (åtkomsten är loggad i SiteAudit).</summary>
+        public Task SupportReadAsync(int clubId, string clubName, int reportId, string chatUrl)
+            => SendAsync(ResponsibleRecipients(clubId), clubId, clubName, $"chat-report:{reportId}:support", "pistol.nu har läst ett rapporterat inlägg i klubbchatten",
+                new List<string>
+                {
+                    "En administratör på pistol.nu har öppnat ett rapporterat inlägg i klubbchatten för granskning. Åtkomsten har loggats tillsammans med en angiven orsak.",
+                    "Det är bara rapporterade inlägg som kan öppnas på det här sättet.",
+                }, chatUrl, "Öppna klubbchatten", clubReply: true);
+
+        private Task NotifySiteAdminsAsync(string clubName, int reportId, string why, string chatUrl)
+            => SendAsync(SiteAdminRecipients(), 0, clubName, $"chat-report:{reportId}:admin", $"Chattrapport väntar på pistol.nu: {clubName}",
+                new List<string>
+                {
+                    $"En rapport från klubbchatten i <strong>{H(clubName)}</strong> väntar ({why}).",
+                    "Inlägget öppnas bara i stödläge: du anger orsak, åtkomsten loggas och klubben får ett mejl.",
+                }, chatUrl, "Öppna", clubReply: false);
+
+        private async Task SendAsync(IReadOnlyList<(string Name, string Email)> to, int clubId, string clubName, string claimKey, string subject,
+            List<string> paragraphs, string url, string linkLabel, bool clubReply)
+        {
+            if (to.Count == 0 || !_rate.TryClaimOnce(claimKey, TimeSpan.FromDays(1))) return;
+            var replyTo = MailReplyTo.SiteAdmin;
+            if (clubReply)
+            {
+                var (orgName, orgEmail) = _work.OwnerContact(HpskSite.Models.DocumentOwnerType.Club, clubId);
+                if (orgEmail != null) replyTo = MailReplyTo.FromClub(orgName, orgEmail);
+            }
+            foreach (var (name, email) in to.Take(MailLimits.MaxRecipientsPerSend))
+            {
+                try { await _email.SendBoardWorkNoticeAsync(email, name, subject, paragraphs, url, linkLabel, replyTo); }
+                catch (Exception ex) { _logger.LogWarning(ex, "Chattmejl till {Email} gick inte iväg.", email); }
+            }
+        }
+
+        private static string H(string? s) => WebUtility.HtmlEncode(s ?? "");
+    }
+}

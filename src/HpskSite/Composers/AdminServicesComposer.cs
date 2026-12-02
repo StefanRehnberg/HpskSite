@@ -338,6 +338,10 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.MemberTokenService>();
             builder.Services.AddScoped<HpskSite.Services.TutorialWatchService>();
             builder.Services.AddScoped<HpskSite.Services.MemberNotificationPreferenceService>();
+            // Klubbchatten (1a, 2026-12-02)
+            builder.Services.AddScoped<HpskSite.Services.Chat.ChatStore>();
+            builder.Services.AddScoped<HpskSite.Services.Chat.ChatActors>();
+            builder.Services.AddScoped<HpskSite.Services.Chat.ChatAlerts>();
             builder.Services.AddScoped<HpskSite.Services.Training.TrainingProgressStore>();
             builder.Services.AddHostedService<HpskSite.Services.MemberTablesSchemaGuardHostedService>();
             // Klubbsidorna steg 1: brytaren per klubb/krets för den nya sidstrukturen. Singleton (mängden av påslagna
