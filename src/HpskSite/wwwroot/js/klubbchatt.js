@@ -93,6 +93,7 @@
         var body = $('kcFormBody'); clear(body); body.appendChild(bodyEl);
         $('kcFormErr').classList.add('d-none');
         [].forEach.call(document.querySelectorAll('#kcFormModal .kc-extra'), function (n) { n.parentNode.removeChild(n); });
+        $('kcFormCancel').classList.toggle('d-none', okLabel === 'Stäng');   // en ruta som bara informerar har inget att avbryta
         var ok = $('kcFormOk'); ok.textContent = okLabel || 'OK'; ok.disabled = false;
         var fresh = ok.cloneNode(true); ok.parentNode.replaceChild(fresh, ok);
         fresh.addEventListener('click', function () {
@@ -205,7 +206,7 @@
         var creators = states.filter(function (s) { return usable(s) && s.createRefusal !== 'NotAllowed'; });
         var head = h('div', { class: 'kc-listhead' });
         if (creators.length) head.appendChild(h('a', { class: 'btn btn-sm btn-primary', href: '#vy=ny&club=' + creators[0].clubId, text: '＋ Ny kanal' }));
-        head.appendChild(h('a', { class: 'btn btn-sm btn-outline-secondary', href: '#vy=notiser', text: 'Notiser' }));
+        head.appendChild(h('a', { class: 'btn btn-sm btn-outline-secondary', href: '#vy=notiser', title: 'Dina egna inställningar för notiser från klubbchatten. Ingen annan ser dem.', text: 'Mina notiser' }));
         rail.appendChild(head);
 
         // Att svara på: inbjudningar, överlämningar och rapporter, överst och aldrig inblandade i sorteringen.
@@ -415,7 +416,8 @@
         document.title = ch.name + ' – Klubbchatt';
 
         var acts = $('kcActions');
-        acts.appendChild(h('span', { class: 'kc-state ' + (ch.writeMode === 'AdminOnly' ? 'wait' : 'blue'), text: ch.writeMode === 'AdminOnly' ? 'Bara admin skriver' : 'Alla skriver' }));
+        // Märket visas bara när skrivandet är begränsat. "Alla skriver" är det vanliga och behöver inget märke.
+        if (ch.writeMode === 'AdminOnly') acts.appendChild(h('span', { class: 'kc-state wait', title: 'Medlemmarna kan läsa kanalen, men bara klubbens ansvariga kan skriva i den.', text: 'Bara ansvariga skriver' }));
         acts.appendChild(h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', text: 'Om kanalen',
             onclick: function () { if (isCustom(ch)) go('om', ch.id); else aboutChannel(ch); } }));
 
@@ -1183,6 +1185,7 @@
         body.appendChild(h('div', { class: 'kc-card' }, h('h2', { text: 'Notiser från klubbchatten' }),
             h('div', { class: 'form-check form-switch mb-2' }, chk, h('label', { class: 'form-check-label', for: 'kcPush', text: 'Skicka mig notis när det finns nytt' })),
             h('p', { class: 'kc-help', text: 'Notisen säger bara att det finns nytt, till exempel "3 nya i Hela klubben", aldrig vad som står i meddelandet.' }),
+            h('p', { class: 'kc-help', text: 'Det här är dina egna inställningar. Alla som använder klubbchatten har dem, och ingen annan ser vad du valt.' }),
             permission !== 'granted'
                 ? h('div', { class: 'kc-band' }, h('span', { text: 'Den här webbläsaren får inte skicka notiser än. På iPhone måste du först lägga till pistol.nu på hemskärmen.' }),
                     h('a', { class: 'btn btn-sm btn-outline-secondary', href: '/user-profile-page#notiser', text: 'Slå på notiser' }))
