@@ -143,6 +143,36 @@ namespace HpskSite.Services.Chat
             return sent > 0;
         }
 
+        /// <summary>Mejl till mottagaren av en överlämning: någon vill lämna över ansvaret för en kanal. Aldrig något meddelande. Högst ett per överlämning (claim före utskick).</summary>
+        public async Task<bool> DelegationProposedAsync(int clubId, string clubName, int delegationId, string toName, string toEmail, string fromName, string channelName, string url)
+        {
+            if (string.IsNullOrWhiteSpace(toEmail)) return false;
+            if (!_rate.TryClaimOnce($"chat-deleg:{delegationId}", TimeSpan.FromDays(30))) return false;
+            var sent = await DeliverAsync(new List<(string, string)> { (toName, toEmail.Trim()) }, clubId, $"{fromName} vill lämna över ansvaret för kanalen {channelName} till dig",
+                new List<string>
+                {
+                    $"{H(fromName)} vill lämna över ansvaret för kanalen <strong>{H(channelName)}</strong> i {H(clubName)} till dig.",
+                    "Öppna pistol.nu för att läsa vad ansvaret innebär och godkänna eller avböja. Tills du godkänt är det fortfarande " + H(fromName) + " som ansvarar och kanalen fungerar som vanligt.",
+                    $"Förslaget förfaller om {ChatDelegationRules.ExpiryDays} dagar om du inte svarar.",
+                }, url, "Se överlämningen", clubReply: true);
+            return sent > 0;
+        }
+
+        /// <summary>Mejl till den som lämnade över: mottagaren avböjde, eller förslaget förföll utan svar. Ansvaret ligger kvar hos hen i båda fallen.</summary>
+        public async Task<bool> DelegationEndedAsync(int clubId, string clubName, int delegationId, string fromName, string fromEmail, string toName, string channelName, bool declined, string url)
+        {
+            if (string.IsNullOrWhiteSpace(fromEmail)) return false;
+            if (!_rate.TryClaimOnce($"chat-deleg-end:{delegationId}", TimeSpan.FromDays(30))) return false;
+            var sent = await DeliverAsync(new List<(string, string)> { (fromName, fromEmail.Trim()) }, clubId,
+                declined ? $"{toName} avböjde överlämningen av kanalen {channelName}" : $"Överlämningen av kanalen {channelName} förföll utan svar",
+                new List<string>
+                {
+                    declined ? $"{H(toName)} avböjde att ta över ansvaret för kanalen <strong>{H(channelName)}</strong> i {H(clubName)}." : $"{H(toName)} svarade inte på överlämningen av kanalen <strong>{H(channelName)}</strong> i {H(clubName)}, så förslaget har förfallit.",
+                    "Du är fortfarande ansvarig för kanalen. Du kan föreslå en annan medlem eller stänga kanalen under Om kanalen.",
+                }, url, "Öppna klubbchatten", clubReply: true);
+            return sent > 0;
+        }
+
         private async Task<int> DeliverAsync(IReadOnlyList<(string Name, string Email)> to, int clubId, string subject,
             List<string> paragraphs, string url, string linkLabel, bool clubReply)
         {

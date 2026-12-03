@@ -167,9 +167,12 @@
         }
         // Samma fyra grupper på dator och telefon, i samma ordning (tavla 7): Inbjudningar (bara när du har någon) · Klubben · Mina kanaler · Mer.
         var invites = st.invites || [], channels = st.channels || [];
-        if (invites.length) {
+        var handovers = st.delegations || [];
+        if (invites.length || handovers.length) {
             rail.appendChild(h('div', { class: 'kc-h', text: 'Inbjudningar' }));
             invites.forEach(function (i) { rail.appendChild(link(i.name, 'inbjudan', i.id, 'Ny', true)); });
+            // En överlämning av ansvar är ett eget objekt på samma sätt som en inbjudan: den ligger överst tills den besvarats (tavla 8).
+            handovers.forEach(function (d) { rail.appendChild(link('Överlämning: ' + d.channelName, 'overlamning', d.id, 'Ny', true)); });
         }
         rail.appendChild(h('div', { class: 'kc-h', text: 'Klubben' }));
         channels.filter(function (c) { return !isCustom(c); }).forEach(function (c) {
@@ -221,6 +224,7 @@
         renderRail();
         if (v.name === 'kanal') return viewChannel(v.id);
         if (v.name === 'inbjudan') return viewInvite(v.id);
+        if (v.name === 'overlamning') return viewDelegation(v.id);
         if (v.name === 'ny') return viewNewChannel();
         if (v.name === 'om') return viewAbout(v.id);
         if (v.name === 'egna') return viewClubChannels();
@@ -748,6 +752,57 @@
             h('div', { class: 'd-flex gap-2 flex-wrap' }, join, decline)));
     }
 
+    // Överlämning av ansvar: mottagaren godkänner själv med samma tre punkter som skaparen. Tills dess ligger ansvaret kvar hos den som lämnar över (tavla 8).
+    function viewDelegation(id) {
+        var body = $('kcBody'); clear(body);
+        var d = (S.st.delegations || []).filter(function (x) { return x.id === id; })[0];
+        $('kcSub').textContent = S.st.clubName || '';
+        if (!d) {
+            $('kcTitle').textContent = 'Överlämning';
+            body.appendChild(card('Överlämningen finns inte längre', 'Den kan ha dragits tillbaka, redan besvarats eller förfallit. Dina kanaler finns i listan.'));
+            return;
+        }
+        $('kcTitle').textContent = 'Överlämning av ansvaret för ' + d.channelName;
+        var chk = h('input', { type: 'checkbox', id: 'kcDelegOk', class: 'form-check-input mt-1' });
+        var take = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcDelegAccept', disabled: true, text: 'Ta över ansvaret' });
+        var decline = h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcDelegDecline', text: 'Avböj' });
+        chk.addEventListener('change', function () { take.disabled = !chk.checked; });
+        function respond(accept) {
+            take.disabled = true; decline.disabled = true;
+            post('RespondDelegation', { delegationId: d.id, accept: String(accept), accepted: String(chk.checked) }).then(function (r) {
+                if (!r.success) { flash(r.message || 'Det gick inte.', 'danger'); history.replaceState(null, '', location.pathname + location.search); load(); return; }
+                if (accept) { flash('Du är nu ansvarig för ' + d.channelName + '.'); load(false).then(function () { go('kanal', d.channelId); }); }
+                else { history.replaceState(null, '', location.pathname + location.search); load(); }
+            });
+        }
+        take.addEventListener('click', function () { respond(true); });
+        decline.addEventListener('click', function () { respond(false); });
+        body.appendChild(h('div', { class: 'kc-card', id: 'kcDeleg', style: 'border-color:var(--bs-primary)' },
+            h('h2', { text: d.fromName + ' vill lämna över ansvaret för ' + d.channelName + ' till dig' }),
+            responsibilityList(),
+            h('label', { class: 'd-flex gap-2 align-items-start mb-3', for: 'kcDelegOk' }, chk, h('span', { text: 'Jag har läst och tar över ansvaret för kanalen.' })),
+            h('div', { class: 'd-flex gap-2 flex-wrap' }, take, decline),
+            h('p', { class: 'kc-help mt-3 mb-0', text: 'Tills du godkänt är ' + d.fromName + ' ansvarig och kanalen fungerar som vanligt. Förslaget förfaller ' + shortDate(d.expires) + ' om du inte svarar.' })));
+    }
+
+    // Dialogen "Lämna över ansvaret": välj en annan aktiv medlem i kanalen. Ansvaret byter inte hand förrän hen själv godkänt.
+    function delegateDialog(ch, members) {
+        var candidates = members.filter(function (m) { return m.state === 'Active' && !m.isMe && !m.isResponsible; });
+        if (!candidates.length) { showMsg('Det finns ingen annan medlem i kanalen att lämna över till än. Bjud in någon först, så kan hen ta över när hen gått med.', 'warning'); return; }
+        var sel = h('select', { class: 'form-select', id: 'kcDelegTo' }, candidates.map(function (m) { return h('option', { value: String(m.id), text: m.name }); }));
+        var wrap = h('div', null,
+            h('label', { class: 'form-label', for: 'kcDelegTo', text: 'Vem ska ta över?' }), sel,
+            h('p', { class: 'kc-help mt-3 mb-0', text: 'Hen får en fråga och måste själv godkänna. Tills dess är du ansvarig och kanalen fungerar som vanligt. Svarar hen inte inom 14 dagar förfaller förslaget och du får veta det.' }));
+        form('Lämna över ansvaret för ' + ch.name, wrap, 'Skicka förslaget', function () {
+            return post('ProposeDelegation', { channelId: ch.id, toMemberId: sel.value }).then(function (r) {
+                if (!r.success) return r.message || 'Det gick inte att skicka förslaget.';
+                flash('Förslaget är skickat. Du är ansvarig tills hen godkänt.', 'success');
+                load(false).then(function () { route(); });
+                return null;
+            });
+        });
+    }
+
     // Sökning bland dem som går att bjuda in, med valda som "chips". Servern lämnar bara namn på dem som går att bjuda in; de som inte går räknas utan namn.
     function inviteChooser(channelId) {
         var picked = {}, seq = 0, timer = null;
@@ -927,18 +982,28 @@
                     slot.classList.toggle('d-none');
                 });
                 row.appendChild(more);
-                acts.appendChild(row);
                 acts.appendChild(slot);
             }
-            if (ch.canLeave) {
-                row.appendChild(h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcLeave', text: 'Lämna kanalen', onclick: function () { leaveDialog(ch); } }));
-                if (!ch.canInvite) acts.appendChild(row);
+            // Överlämning av ansvar: ett väntande förslag visas med datum och Dra tillbaka, annars kan den ansvariga föreslå en annan aktiv medlem.
+            if (ch.delegation) {
+                var undo = h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', id: 'kcDelegCancel', text: 'Dra tillbaka' });
+                undo.addEventListener('click', function () {
+                    undo.disabled = true;
+                    post('CancelDelegation', { channelId: ch.id }).then(function (x) {
+                        if (!x.success) { showMsg(x.message); undo.disabled = false; return; }
+                        flash('Överlämningen är tillbakadragen.'); load(false).then(function () { route(); });
+                    });
+                });
+                acts.insertBefore(h('div', { class: 'kc-band mb-3', id: 'kcDelegPending' },
+                    h('span', null, h('b', { text: 'Överlämning till ' + ch.delegation.toName + ' väntar på svar. ' }),
+                        'Du är ansvarig tills hen godkänt. Förslaget förfaller ' + shortDate(ch.delegation.expires) + '.'), undo), acts.firstChild.nextSibling);
+            } else if (ch.canDelegate) {
+                row.appendChild(h('button', { class: 'btn btn-outline-primary', type: 'button', id: 'kcDelegate', text: 'Lämna över ansvaret', onclick: function () { delegateDialog(ch, r.members); } }));
             }
-            if (ch.canClose) {
-                row.appendChild(h('button', { class: 'btn btn-outline-danger', type: 'button', id: 'kcClose', text: 'Stäng kanalen', onclick: function () { closeDialog(ch.id, ch.name, false); } }));
-                if (!ch.canInvite && !ch.canLeave) acts.appendChild(row);
-            }
-            if (ch.isResponsible) acts.appendChild(h('p', { class: 'kc-help mt-3 mb-0', text: 'Du är ansvarig för kanalen. Stäng kanalen, eller be styrelsen ta över ansvaret, innan du lämnar.' }));
+            if (ch.canLeave) row.appendChild(h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcLeave', text: 'Lämna kanalen', onclick: function () { leaveDialog(ch); } }));
+            if (ch.canClose) row.appendChild(h('button', { class: 'btn btn-outline-danger', type: 'button', id: 'kcClose', text: 'Stäng kanalen', onclick: function () { closeDialog(ch.id, ch.name, false); } }));
+            if (row.firstChild) acts.insertBefore(row, acts.firstChild.nextSibling);
+            if (ch.isResponsible) acts.appendChild(h('p', { class: 'kc-help mt-3 mb-0', text: 'Du är ansvarig för kanalen. Lämna över ansvaret eller stäng kanalen innan du lämnar.' }));
             if (!row.firstChild && !ch.isResponsible) acts.appendChild(h('p', { class: 'kc-help mb-0', text: 'Du kan bara läsa och skriva här.' }));
             body.appendChild(acts);
         });

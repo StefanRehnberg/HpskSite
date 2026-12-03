@@ -617,10 +617,17 @@ COMMIT TRANSACTION;", reportId, remove ? "Removed" : "Kept", byMemberId, r.Messa
         public List<ChatReportRow> EscalateDue(DateTime now)
         {
             using var db = _open();
-            return db.Fetch<ChatReportRow>(@"
-UPDATE ClubChatReport SET State = N'Escalated', EscalatedDate = SYSDATETIME()
-OUTPUT inserted.*
-WHERE State = N'Open' AND Category <> N'Serious' AND DueDate <= @0", now);
+            // ⚠️ Inte "UPDATE … OUTPUT inserted.*" via Fetch: NPoco lägger ett eget SELECT framför en sats som inte börjar med SELECT, och då kördes aldrig UPDATE:n
+            // (eskaleringen till sajtadmin efter sju dagar fungerade aldrig i 1a). Först SELECT, sedan ett villkorat UPDATE per rad.
+            var due = db.Fetch<ChatReportRow>("SELECT * FROM ClubChatReport WHERE State = N'Open' AND Category <> N'Serious' AND DueDate <= @0 ORDER BY Id", now);
+            var escalated = new List<ChatReportRow>();
+            foreach (var r in due)
+                if (db.Execute("UPDATE ClubChatReport SET State = N'Escalated', EscalatedDate = SYSDATETIME() WHERE Id = @0 AND State = N'Open'", r.Id) > 0)
+                {
+                    r.State = "Escalated";
+                    escalated.Add(r);
+                }
+            return escalated;
         }
 
         /// <summary>Sajtadmins läsning av en rapport loggas i SiteAudit (append-only, bär aldrig text) som stödläge: ActedAsSupport = 1.</summary>

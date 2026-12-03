@@ -187,7 +187,16 @@ namespace HpskSite.Controllers
             var accessCache = new Dictionary<int, bool>();
             var settings = _store.GetClubSettings(clubId);
             var rows = _store.ChannelViewsForClub(clubId, memberId);
-            var inviterNames = NamesOf(rows.Where(r => r.Kind == "Custom" && r.MyState == "Invited" && r.MyInvitedBy.HasValue).Select(r => r.MyInvitedBy!.Value));
+            // Överlämningar (1b-4): den jag själv lämnat över (väntar på svar) och de som väntar på MITT svar. Bara obesvarade med frist kvar.
+            var pendingByChannel = new Dictionary<int, ChatDelegationRow>();
+            foreach (var r in rows.Where(r => r.Kind == "Custom" && r.ClosedDate == null && r.RespKind == "Member" && r.RespMemberId == memberId))
+            {
+                var pd = _store.PendingDelegation(r.Id);
+                if (pd != null && ChatDelegationRules.EffectiveState(pd.State, pd.ExpiresDate <= DateTime.Now) == ChatDelegationState.Pending) pendingByChannel[r.Id] = pd;
+            }
+            var incoming = _store.PendingDelegationsTo(memberId, clubId);
+            var inviterNames = NamesOf(rows.Where(r => r.Kind == "Custom" && r.MyState == "Invited" && r.MyInvitedBy.HasValue).Select(r => r.MyInvitedBy!.Value)
+                .Concat(pendingByChannel.Values.Select(p => p.ToMemberId)).Concat(incoming.Where(d => d.FromMemberId.HasValue).Select(d => d.FromMemberId!.Value)));
             foreach (var ch in rows)
             {
                 var (cf, vf) = await FactsOfAsync(ch, v, accessCache);
@@ -225,6 +234,10 @@ namespace HpskSite.Controllers
                     description = ch.Description, memberCount = isCustom ? ch.MemberCount : (int?)null, responsibleName = isCustom ? ch.RespName : null,
                     hasResponsible = cf.HasResponsibility, isResponsible = vf.IsResponsibleMember,
                     canInvite = ChatCustomChannelRules.CanInvite(cf, vf), canLeave = ChatCustomChannelRules.CanLeave(cf, vf), canClose = ChatCustomChannelRules.CanClose(cf, vf),
+                    canDelegate = ChatDelegationRules.CanPropose(cf, vf),
+                    delegation = pendingByChannel.TryGetValue(ch.Id, out var pdel)
+                        ? new { id = pdel.Id, toMemberId = pdel.ToMemberId, toName = inviterNames.TryGetValue(pdel.ToMemberId, out var tn) ? tn : "en medlem", expires = pdel.ExpiresDate.ToString("yyyy-MM-dd") }
+                        : null,
                     retentionMonths = settings.RetentionMonths,
                 });
             }
@@ -250,6 +263,12 @@ namespace HpskSite.Controllers
                 success = true, available = true, access = "Allowed", clubId, clubName, clubs = clubList,
                 me = new { id = memberId, name = v.DisplayName },
                 channels, invites, existence,
+                delegations = incoming.Select(d => new
+                {
+                    id = d.Id, channelId = d.ChannelId, channelName = rows.FirstOrDefault(r => r.Id == d.ChannelId)?.Name ?? "",
+                    fromName = d.FromMemberId.HasValue && inviterNames.TryGetValue(d.FromMemberId.Value, out var fn) ? fn : "Ansvarig",
+                    expires = d.ExpiresDate.ToString("yyyy-MM-dd"),
+                }),
                 canCreate = createRefusal == ChatCreateRefusal.None, createRefusal = createRefusal.ToString(),
                 whoCanCreate = who.ToString(), canSetWho, retentionMonths = settings.RetentionMonths, retentionPending,
                 // Bildutrymmet: klubbadmin ser hur mycket som används av kvoten (klubben kan inte köpa mer själv; sajtadmin kan höja gränsen).
@@ -329,6 +348,7 @@ namespace HpskSite.Controllers
             "takeover-board" => $"{name} ur styrelsen har gått med för att ta över ansvaret.",
             "takeover-admin" => $"{name}, klubbens administratör, har gått med för att ta över ansvaret.",
             "takeover-member" => $"{name} har tagit över ansvaret för kanalen.",
+            "delegated" => $"{name} har tagit över ansvaret för kanalen efter en överlämning.",
             _ => stored,
         };
 

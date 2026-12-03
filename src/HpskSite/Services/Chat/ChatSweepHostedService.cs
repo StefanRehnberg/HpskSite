@@ -55,6 +55,30 @@ namespace HpskSite.Services.Chat
             // av ChatAccess (aktivt klubbmedlemskap) och av att antal och listor bara räknar aktiva klubbmedlemmar.
             var left = sp.GetRequiredService<ChatStore>().RemoveFormerMembers();
             if (left > 0) _logger.LogInformation("Klubbchatten: {Left} medlemsrader avslutade (lämnat klubben).", left);
+            // Obesvarade överlämningar vars frist (14 dagar) gått ut förfaller; den som lämnade över får veta (hen är fortfarande ansvarig).
+            var chatStore = sp.GetRequiredService<ChatStore>();
+            var expiredDelegations = chatStore.ExpireDueDelegations();
+            if (expiredDelegations.Count > 0)
+            {
+                var members = sp.GetRequiredService<Umbraco.Cms.Core.Services.IMemberService>();
+                var chatAlerts = sp.GetRequiredService<ChatAlerts>();
+                var work = sp.GetRequiredService<BoardWorkService>();
+                var publicBase = sp.GetRequiredService<PublicUrls>().Base(null);
+                foreach (var d in expiredDelegations)
+                {
+                    try
+                    {
+                        var ch = chatStore.GetChannel(d.ChannelId);
+                        var from = d.FromMemberId.HasValue ? members.GetById(d.FromMemberId.Value) : null;
+                        var to = members.GetById(d.ToMemberId);
+                        if (ch == null || from == null) continue;
+                        var clubName = work.OwnerContact(HpskSite.Models.DocumentOwnerType.Club, ch.OwnerId).Name;
+                        await chatAlerts.DelegationEndedAsync(ch.OwnerId, clubName, d.Id, from.Name ?? "", from.Email ?? "", to?.Name ?? "Mottagaren", ch.Name, declined: false,
+                            publicBase + "/klubbchatt?clubId=" + ch.OwnerId + "#vy=om&id=" + ch.Id);
+                    }
+                    catch (Exception ex) { _logger.LogWarning(ex, "Mejl om förfallen chattöverlämning {DelegationId} misslyckades.", d.Id); }
+                }
+            }
             var sent = await sp.GetRequiredService<ChatPushService>().RunOnceAsync(now, ct);
             if (sent > 0) _logger.LogInformation("Klubbchatten: {Sent} push skickade.", sent);
 

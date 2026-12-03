@@ -151,6 +151,9 @@ SELECT COUNT(*) FROM ClubChatImage i JOIN ClubChatMessage m ON m.ChannelId = i.C
  WHERE State = N'Handled' AND HandledDate < DATEADD(DAY, -@0, SYSDATETIME()) AND (BodySnapshot <> N'' OR Comment IS NOT NULL OR ImageId IS NOT NULL)", ChatRetentionRules.ReportContentDays);
                     if (stopped == "Done")
                         reports += Loop($"DELETE TOP ({RetentionBatch}) FROM ClubChatReport WHERE State = N'Handled' AND HandledDate < DATEADD(MONTH, -@0, SYSDATETIME())", ChatRetentionRules.ReportRowMonths);
+                    // Avgjorda överlämningar (godkända, avböjda, indragna, förfallna) sparas i 12 månader som historik, sedan tas raden bort. En väntande rörs aldrig.
+                    if (stopped == "Done")
+                        Loop($"DELETE TOP ({RetentionBatch}) FROM ClubChannelDelegation WHERE State <> N'Pending' AND DecidedDate < DATEADD(MONTH, -@0, SYSDATETIME())", ChatRetentionRules.ReportRowMonths);
 
                     if (stopped == "Done")
                     {
