@@ -1865,7 +1865,7 @@
         const term = r.termEndsDate ? (r.isTermExpired ? `<span class="text-danger">Mandat gick ut ${esc(svDate(r.termEndsDate))}</span>` : `Vald t.o.m. ${esc(svDate(r.termEndsDate))}`)
             : '<span class="sv-help">Ingen mandattid angiven</span>';
         return `<div class="sv-person"><span><strong>${esc(r.memberName || '-')}</strong><span class="d-block">${esc(r.title)}</span><span class="sv-help d-block">${term}</span></span>
-            ${CAN_MANAGE ? rowMenu([{ label: 'Ta bort uppdraget…', danger: true, fn: () => removeRole(r.id) }]) : ''}</div>`;
+            ${CAN_MANAGE ? rowMenu([{ label: 'Ändra uppdraget…', fn: () => editRoleDialog(r.id) }, { divider: true }, { label: 'Ta bort uppdraget…', danger: true, fn: () => removeRole(r.id) }]) : ''}</div>`;
     }
     function renderStyrelsen(roles, expiring) {
         const board = roles.filter(r => r.isBoardMember);
@@ -1971,6 +1971,63 @@
             }
         });
     }
+    // Ändra ett uppdrag: roll, egen titel, om personen sitter i styrelsen (kallas till styrelsemöten), och mandattid. Personen ligger fast.
+    // ⚠️ "Sitter i styrelsen" avgör mer än mötena: klubbchatten räknar bara den som har den bockad som styrelseledamot (och får starta chatten).
+    function editRoleDialog(id) {
+        const r = SV_ROLE_BY_ID[id]; if (!r) return;
+        formModal({
+            title: 'Ändra uppdraget', okLabel: 'Spara', wide: true,
+            html: `<p class="sv-help">${esc(r.memberName || 'Personen')} behåller sitt uppdrag. Här ändrar du rollen och om hen sitter i styrelsen. Vill du byta person: ta bort uppdraget och lägg till ett nytt.</p>
+                <div class="row g-3"><div class="col-12 col-md-6"><label class="sv-label" for="erRole">Roll</label><select id="erRole" class="form-select"></select>
+                    <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="erIsBoard"${r.isBoardMember ? ' checked' : ''}><label class="form-check-label sv-help" for="erIsBoard">Sitter i styrelsen (kallas till styrelsemöten)</label></div></div>
+                <div class="col-12 col-md-6 d-none" id="erCustomWrap"><label class="sv-label" for="erCustom">Egen titel</label><input type="text" id="erCustom" class="form-control" placeholder="t.ex. Materialförvaltare" value="${esc(r.customTitle || '')}"></div>
+                <div class="col-6 col-md-4"><label class="sv-label" for="erElected">Vald datum</label><input type="text" id="erElected" class="form-control"></div>
+                <div class="col-6 col-md-3"><label class="sv-label" for="erYears">Mandat (år)</label><input type="number" id="erYears" class="form-control" min="1" max="10" value="${r.termYears || ''}"></div>
+                <div class="col-12 col-md-5"><label class="sv-label" for="erEnds">Mandat t.o.m.</label><input type="text" id="erEnds" class="form-control"></div></div>`,
+            onOpen: () => {
+                get('BoardRole', 'GetAvailableRoles', { ownerType: OWNER_TYPE }).then(res => {
+                    const sel = $('erRole');
+                    const opt = x => `<option value="${esc(x.key)}" data-board="${x.isBoardMember}">${esc(x.label)}</option>`;
+                    const list = res.success ? res.data : [];
+                    sel.innerHTML = list.filter(x => !VALB_KEYS.includes(x.key) && !x.isKretsUppdrag).map(opt).join('')
+                        + (list.some(x => x.isKretsUppdrag) ? `<optgroup label="Kretsens uppdrag">${list.filter(x => x.isKretsUppdrag).map(opt).join('')}</optgroup>` : '')
+                        + '<option value="Custom" data-board="false">Annat…</option>';
+                    // En äldre roll som inte längre finns bland valen måste ändå kunna ändras (datum, titel): lägg in den.
+                    if (!Array.from(sel.options).some(o => o.value === r.roleKey)) sel.innerHTML += `<option value="${esc(r.roleKey)}" data-board="${r.isBoardMember}">${esc(r.title || r.roleKey)}</option>`;
+                    sel.value = r.roleKey;
+                    $('erCustomWrap').classList.toggle('d-none', sel.value !== 'Custom');
+                });
+                $('erRole').addEventListener('change', () => {
+                    const sel = $('erRole'), o = sel.options[sel.selectedIndex];
+                    $('erCustomWrap').classList.toggle('d-none', sel.value !== 'Custom');
+                    if (o) $('erIsBoard').checked = o.dataset.board === 'true';   // byter man roll gäller rollens förval, annars behålls valet
+                });
+                let dirty = false;
+                const ends = datePick($('erEnds'), false, { onChange: () => dirty = true });
+                const fill = () => {
+                    if (dirty || !ends) return;
+                    const el = $('erElected').value, y = parseInt($('erYears').value, 10);
+                    if (!el || !y) return;
+                    const dd = new Date(el + 'T00:00:00'); if (isNaN(dd)) return;
+                    dd.setFullYear(dd.getFullYear() + y); ends.setDate(hpskLocalDate(dd), false);
+                };
+                const elected = datePick($('erElected'), false, { onChange: fill });
+                if (r.electedDate && elected) elected.setDate(r.electedDate, false);
+                if (r.termEndsDate && ends) ends.setDate(r.termEndsDate, false);
+                $('erYears').addEventListener('input', fill);
+            },
+            onOk: () => {
+                const roleKey = $('erRole').value, custom = $('erCustom').value.trim();
+                if (!roleKey) return Promise.resolve('Välj en roll.');
+                if (roleKey === 'Custom' && !custom) return Promise.resolve('Skriv en titel.');
+                return post('BoardRole', 'UpdateBoardRole', {
+                    boardRoleId: id, roleKey, customTitle: roleKey === 'Custom' ? custom : '', isBoardMember: $('erIsBoard').checked, sortOrder: r.sortOrder ?? 99,
+                    electedDate: $('erElected').value || '', termEndsDate: $('erEnds').value || '', termYears: $('erYears').value || ''
+                }).then(res => { if (!res.success) return res.message || 'Uppdraget kunde inte ändras.'; showMsg('Uppdraget är ändrat.', 'success', true); route(); return true; });
+            }
+        });
+    }
+
     async function removeRole(id) {
         const r = SV_ROLE_BY_ID[id];
         const name = (r && r.memberName) || 'personen', title = (r && r.title) || '';
