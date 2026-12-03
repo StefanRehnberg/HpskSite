@@ -22,9 +22,16 @@ namespace HpskSite.Services.Chat
             return ChatPushDecision.Send;
         }
 
-        /// <summary>"1 nytt i Hela klubben" / "3 nya i Hela klubben" (99+ över taket). Aldrig meddelandets text.</summary>
-        public static string Text(string channelName, int count)
-            => count <= 1 ? $"1 nytt i {channelName}" : count > ChatMessageRules.UnreadCap ? $"99+ nya i {channelName}" : $"{count} nya i {channelName}";
+        /// <summary>
+        /// "1 nytt i Hela klubben" / "3 nya i Hela klubben" (99+ över taket). Aldrig meddelandets text. <paramref name="channelName"/> = null för en egen kanal:
+        /// då står inget kanalnamn ("Nytt i en av dina kanaler"), eftersom namnet på en privat kanal inte hör hemma på en låsskärm.
+        /// </summary>
+        public static string Text(string? channelName, int count)
+        {
+            if (channelName == null)
+                return count <= 1 ? "Nytt i en av dina kanaler" : count > ChatMessageRules.UnreadCap ? "99+ nya i dina kanaler" : $"{count} nya i dina kanaler";
+            return count <= 1 ? $"1 nytt i {channelName}" : count > ChatMessageRules.UnreadCap ? $"99+ nya i {channelName}" : $"{count} nya i {channelName}";
+        }
 
         /// <summary>En notis per kanal: nästa ersätter den förra (sw-push.js: tag + renotify).</summary>
         public static string Tag(int channelId) => $"chat:{channelId}";

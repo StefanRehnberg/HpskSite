@@ -42,7 +42,7 @@ namespace HpskSite.Services.Chat
                 {
                     "Club" => _roster.ActiveMemberIds(ch.OwnerId),
                     "Board" => _store.BoardMemberIds(ch.OwnerId),
-                    _ => new List<int>(),   // egna kanaler: 1b
+                    _ => _store.CustomPushCandidates(ch.Id, ch.OwnerId),   // egna kanaler: aktiva kanalmedlemmar som fortfarande är aktiva i klubben
                 };
                 candidates = candidates.Distinct().ToList();
                 var adults = _actors.EligibleAdults(candidates);
@@ -54,7 +54,8 @@ namespace HpskSite.Services.Chat
                 var oldest = ids.Count == 0 ? ch.LastMessageId : ids.Min(i => markers.TryGetValue(i, out var m) ? Math.Max(m.LastReadMessageId, m.LastNotifiedMessageId) : 0);
                 var recent = _store.RecentAuthors(ch.Id, Math.Max(oldest, ch.LastMessageId - 150)).Select(r => (r.Id, r.AuthorMemberId)).ToList();
                 var decisions = new List<ChatPushDecision>();
-                var clubName = ch.Name;
+                // En egen kanals namn är inte ens för låsskärmen att läsa: "Nytt i en av dina kanaler" (tavla 7).
+                var channelLabel = ch.Kind == "Custom" ? null : ch.Name;
 
                 foreach (var id in ids)
                 {
@@ -68,7 +69,7 @@ namespace HpskSite.Services.Chat
                     if (!_rate.TryClaimOnce($"chat-push:{ch.Id}:{id}:{ch.LastMessageId}", TimeSpan.FromDays(1))) continue;
                     try
                     {
-                        var n = await _push.SendToMemberAsync(id, "Klubbchatt", ChatPushRules.Text(clubName, fresh),
+                        var n = await _push.SendToMemberAsync(id, "Klubbchatt", ChatPushRules.Text(channelLabel, fresh),
                             $"/klubbchatt?clubId={ch.OwnerId}#vy=kanal&id={ch.Id}", ChatPushRules.Tag(ch.Id));
                         _store.MarkNotified(ch.Id, id, ch.LastMessageId);
                         if (n > 0) sent++;

@@ -44,6 +44,18 @@ namespace HpskSite.Tests
             Assert.Equal(expected, ChatPushRules.Text("Hela klubben", n));
         }
 
+        [Theory]
+        [InlineData(1, "Nytt i en av dina kanaler")]
+        [InlineData(3, "3 nya i dina kanaler")]
+        [InlineData(100, "99+ nya i dina kanaler")]
+        public void En_egen_kanals_namn_star_aldrig_i_notisen(int n, string expected)
+        {
+            // Tavla 7: "I notiser och push står inget kanalnamn för en egen kanal."
+            var text = ChatPushRules.Text(null, n);
+            Assert.Equal(expected, text);
+            Assert.DoesNotContain("Nybörjargrupp", text);
+        }
+
         [Fact]
         public void Taggen_ar_en_per_kanal()
         {

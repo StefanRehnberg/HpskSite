@@ -124,6 +124,25 @@ namespace HpskSite.Services.Chat
             return ReminderOutcome.Sent;
         }
 
+        /// <summary>
+        /// Mejlet till den som bjudits in till en egen kanal (tavla 8). Det säger att en inbjudan finns, vem som bjöd och kanalens namn; <b>aldrig ett meddelande</b>.
+        /// Svar går till klubbens kontaktadress. Högst ett mejl per kanal och mottagare och dygn (claim före utskick). Den som inte öppnar chatten når annars aldrig inbjudan.
+        /// </summary>
+        public async Task<bool> ChannelInviteAsync(int clubId, string clubName, int channelId, int memberId, string toName, string toEmail,
+            string inviterName, string channelName, string chatUrl)
+        {
+            if (string.IsNullOrWhiteSpace(toEmail)) return false;
+            if (!_rate.TryClaimOnce($"chat-invite:{channelId}:{memberId}", TimeSpan.FromDays(1))) return false;
+            var sent = await DeliverAsync(new List<(string, string)> { (toName, toEmail.Trim()) }, clubId, $"Du har blivit inbjuden till kanalen {channelName}",
+                new List<string>
+                {
+                    $"{H(inviterName)} har bjudit in dig till kanalen <strong>{H(channelName)}</strong> i {H(clubName)}.",
+                    "Öppna inbjudan på pistol.nu för att se vad kanalen är och gå med. Mejlet innehåller inga meddelanden.",
+                    "Du får inget mer mejl om kanalen. Vill du inte vara med behöver du inte göra något.",
+                }, chatUrl, "Se inbjudan", clubReply: true);
+            return sent > 0;
+        }
+
         private async Task<int> DeliverAsync(IReadOnlyList<(string Name, string Email)> to, int clubId, string subject,
             List<string> paragraphs, string url, string linkLabel, bool clubReply)
         {

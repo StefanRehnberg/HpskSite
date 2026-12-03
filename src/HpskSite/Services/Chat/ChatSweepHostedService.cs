@@ -3,7 +3,7 @@ using HpskSite.Services.Hosting;
 namespace HpskSite.Services.Chat
 {
     /// <summary>
-    /// Klubbchattens bakgrundsvarv (1a), en gång i minuten: (1) pushutskick (<see cref="ChatPushService"/>), (2) rapporter vars sju dagar gått ut
+    /// Klubbchattens bakgrundsvarv (1a), en gång i minuten: (0) medlemmar som lämnat klubben lämnar sina egna kanaler (1b-1), (1) pushutskick (<see cref="ChatPushService"/>), (2) rapporter vars sju dagar gått ut
     /// går vidare till sajtadmin (<see cref="ChatStore.EscalateDue"/> + mejl). Bara på publiceraren (<c>MayRunScheduled</c>) och under ett databaslås
     /// (<c>chat-sweep</c>) så att två instanser aldrig aviserar samma sak. Av när sajtens brytare är av — datan bevaras. Ärver
     /// <see cref="IsolatedBackgroundService"/> (aldrig <c>BackgroundService</c>).
@@ -51,6 +51,10 @@ namespace HpskSite.Services.Chat
             if (lease == null) return;   // en annan instans kör varvet
 
             var now = DateTime.Now;
+            // Den som lämnat klubben lämnar också alla egna kanaler (återinträde kräver en ny inbjudan). Varje minut räcker: åtkomsten stängs ändå direkt
+            // av ChatAccess (aktivt klubbmedlemskap) och av att antal och listor bara räknar aktiva klubbmedlemmar.
+            var left = sp.GetRequiredService<ChatStore>().RemoveFormerMembers();
+            if (left > 0) _logger.LogInformation("Klubbchatten: {Left} medlemsrader avslutade (lämnat klubben).", left);
             var sent = await sp.GetRequiredService<ChatPushService>().RunOnceAsync(now, ct);
             if (sent > 0) _logger.LogInformation("Klubbchatten: {Sent} push skickade.", sent);
 

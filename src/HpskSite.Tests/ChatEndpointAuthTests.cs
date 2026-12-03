@@ -51,8 +51,8 @@ namespace HpskSite.Tests
         [Fact]
         public void Ingen_chattaction_som_andrar_nagot_ar_en_GET()
         {
-            // Läsande: State, Messages, Reports, Reach, AdminState. Allt annat ska vara POST.
-            var reads = new HashSet<string> { "State", "Messages", "Reports", "Reach", "AdminState", "Index" };
+            // Läsande: State, Messages, Reports, Reach, AdminState, Invitable (sökning), ChannelMembers (medlemslistan). Allt annat ska vara POST.
+            var reads = new HashSet<string> { "State", "Messages", "Reports", "Reach", "AdminState", "Index", "Invitable", "ChannelMembers" };
             var bad = Actions(typeof(ClubChatController))
                 .Where(m => !reads.Contains(m.Name) && m.GetCustomAttribute<HttpPostAttribute>() == null)
                 .Select(m => m.Name).ToList();

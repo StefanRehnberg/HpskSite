@@ -109,7 +109,7 @@ namespace HpskSite.Services.Chat
     /// <see cref="ChatAccess"/>; anroparen prövar åtkomst per anrop FÖRE varje metod. Tid = svensk tid (SYSDATETIME). Sorterar och
     /// paginerar alltid på Id. ⚠️ Inget @@ROWCOUNT i NPoco-satser (läses som en parameter).
     /// </summary>
-    public class ChatStore
+    public partial class ChatStore
     {
         public const int TextVersion = 1;
         public const int PageSize = 50;
@@ -122,8 +122,11 @@ namespace HpskSite.Services.Chat
         public const string AdvanceLastMessageSql =
             "UPDATE ClubChannel SET LastMessageId = CASE WHEN LastMessageId < CAST(SCOPE_IDENTITY() AS INT) THEN CAST(SCOPE_IDENTITY() AS INT) ELSE LastMessageId END WHERE Id = @0;";
 
-        private readonly IUmbracoDatabaseFactory _factory;
-        public ChatStore(IUmbracoDatabaseFactory factory) => _factory = factory;
+        private readonly Func<NPoco.IDatabase> _open;
+        public ChatStore(IUmbracoDatabaseFactory factory) : this(() => factory.CreateDatabase()) { }
+
+        /// <summary>Provbar form: en egen anslutning per anrop (testerna anropar de riktiga metoderna mot dev-databasen, utan Umbraco).</summary>
+        public ChatStore(Func<NPoco.IDatabase> open) => _open = open;
 
         // ── Schemakontroll (startvakten) ──
 
@@ -152,7 +155,7 @@ namespace HpskSite.Services.Chat
         /// <summary>Det som saknas i databasen (tom lista = allt finns). Kastar om frågan inte går att ställa — anroparen får inte tolka det som "saknas".</summary>
         public List<string> SchemaProblems()
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return SchemaProblemsIn(db);
         }
 
@@ -175,7 +178,7 @@ namespace HpskSite.Services.Chat
         /// <summary>Har någon klubb valts för piloten? False när tabellen saknas.</summary>
         public bool HasPilotClubs()
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             if (db.ExecuteScalar<int>("SELECT COUNT(*) FROM sys.tables WHERE name = N'ClubChatSetting'") == 0) return false;
             return db.ExecuteScalar<int>("SELECT COUNT(*) FROM ClubChatSetting") > 0;
         }
@@ -184,13 +187,13 @@ namespace HpskSite.Services.Chat
 
         public bool IsPilotEnabled(int clubId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.FirstOrDefault<bool?>("SELECT PilotEnabled FROM ClubChatSetting WHERE ClubId = @0", clubId) ?? false;
         }
 
         public void SetPilot(int clubId, bool enabled)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 IF EXISTS (SELECT 1 FROM ClubChatSetting WITH (UPDLOCK, HOLDLOCK) WHERE ClubId = @0)
@@ -204,13 +207,13 @@ COMMIT TRANSACTION;", clubId, enabled);
 
         public ChatChannelRow? GetChannel(int channelId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.FirstOrDefault<ChatChannelRow>("SELECT * FROM ClubChannel WHERE Id = @0", channelId);
         }
 
         public List<ChatChannelRow> ChannelsForClub(int clubId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.Fetch<ChatChannelRow>("SELECT * FROM ClubChannel WHERE OwnerType = N'Club' AND OwnerId = @0 AND ClosedDate IS NULL ORDER BY CASE Kind WHEN N'Club' THEN 0 WHEN N'Board' THEN 1 ELSE 2 END, Name", clubId);
         }
 
@@ -235,15 +238,29 @@ COMMIT TRANSACTION;", clubId, enabled);
             public int? LastReadMessageId { get; set; }
             public bool? Muted { get; set; }
             public bool? BandDismissed { get; set; }
+            // Egna kanaler (1b-1): beskrivning, ansvarigs namn, antal aktiva medlemmar (bara de som fortfarande är aktiva i klubben) och MITT medlemsrads tillstånd.
+            public string? Description { get; set; }
+            public string? RespName { get; set; }
+            public int MemberCount { get; set; }
+            public string? MyState { get; set; }
+            public int? MyInvitedBy { get; set; }
+            public DateTime? MyInvitedDate { get; set; }
+            public DateTime CreatedDate { get; set; }
         }
 
         public const string ChannelViewSql = @"
-SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDate,
-       r.ResponsibleKind AS RespKind, r.ResponsibleMemberId AS RespMemberId,
+SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDate, c.Description, c.CreatedDate,
+       r.ResponsibleKind AS RespKind, r.ResponsibleMemberId AS RespMemberId, r.AcceptedByName AS RespName,
        CASE WHEN mm.State = N'Active' THEN 1 ELSE 0 END AS IsActiveMember,
        CASE WHEN mm.State = N'Active' THEN mm.JoinedDate END AS MyJoinedDate,
        CASE WHEN rm.State = N'Active' THEN 1 ELSE 0 END AS RespIsActiveMember,
-       k.LastReadMessageId, k.Muted, k.BandDismissed
+       k.LastReadMessageId, k.Muted, k.BandDismissed,
+       mm.State AS MyState, mm.InvitedByMemberId AS MyInvitedBy, mm.InvitedDate AS MyInvitedDate,
+       CASE WHEN c.Kind = N'Custom' THEN
+            (SELECT COUNT(*) FROM ClubChannelMember x
+               JOIN ClubMembership cm ON cm.ClubId = c.OwnerId AND cm.MemberId = x.MemberId AND ISNULL(cm.MembershipStatus, N'') NOT IN (N'Utträdd', N'Avliden')
+              WHERE x.ChannelId = c.Id AND x.State = N'Active')
+            ELSE 0 END AS MemberCount
   FROM ClubChannel c
   LEFT JOIN ClubChannelResponsibility r ON r.ChannelId = c.Id AND r.EndedDate IS NULL
   LEFT JOIN ClubChannelMember mm ON mm.ChannelId = c.Id AND mm.MemberId = @1
@@ -254,27 +271,27 @@ SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDa
         /// <summary>Klubbens öppna kanaler sedda av medlemmen, i EN fråga (ersätter ChannelsForClub + ansvar + medlemskap + markör per kanal).</summary>
         public List<ChatChannelViewRow> ChannelViewsForClub(int clubId, int memberId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.Fetch<ChatChannelViewRow>(ChannelViewSql + " ORDER BY CASE c.Kind WHEN N'Club' THEN 0 WHEN N'Board' THEN 1 ELSE 2 END, c.Name", clubId, memberId, (int?)null, 0);
         }
 
         /// <summary>Samma rad för en kanal (gaten); en stängd kanal tas med.</summary>
         public ChatChannelViewRow? ChannelView(int clubId, int memberId, int channelId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.FirstOrDefault<ChatChannelViewRow>(ChannelViewSql, clubId, memberId, channelId, 1);
         }
 
         public ChatChannelRow? GetClubKindChannel(int clubId, string kind)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.FirstOrDefault<ChatChannelRow>("SELECT * FROM ClubChannel WHERE OwnerType = N'Club' AND OwnerId = @0 AND Kind = @1", clubId, kind);
         }
 
         /// <summary>Skapar Hela klubben/Styrelsen om den saknas (unikt index gör det kapplöpningssäkert). Returnerar kanalen.</summary>
         public ChatChannelRow EnsureClubKindChannel(int clubId, string kind, string name, int createdByMemberId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute(@"
 IF NOT EXISTS (SELECT 1 FROM ClubChannel WITH (UPDLOCK, HOLDLOCK) WHERE OwnerType = N'Club' AND OwnerId = @0 AND Kind = @1)
     INSERT INTO ClubChannel (OwnerType, OwnerId, Kind, Name, CreatedByMemberId) VALUES (N'Club', @0, @1, @2, @3);",
@@ -284,7 +301,7 @@ IF NOT EXISTS (SELECT 1 FROM ClubChannel WITH (UPDLOCK, HOLDLOCK) WHERE OwnerTyp
 
         public void SetWriteMode(int channelId, ChatWriteMode mode)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute("UPDATE ClubChannel SET WriteMode = @1 WHERE Id = @0", channelId, mode == ChatWriteMode.AdminOnly ? "AdminOnly" : "All");
         }
 
@@ -292,14 +309,14 @@ IF NOT EXISTS (SELECT 1 FROM ClubChannel WITH (UPDLOCK, HOLDLOCK) WHERE OwnerTyp
 
         public ChatResponsibilityRow? CurrentResponsibility(int channelId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.FirstOrDefault<ChatResponsibilityRow>("SELECT * FROM ClubChannelResponsibility WHERE ChannelId = @0 AND EndedDate IS NULL", channelId);
         }
 
         /// <summary>Är medlemmen en AKTIV medlem i den egna kanalen? (Underlag för den härledda ansvarsgiltigheten.)</summary>
         public bool IsActiveChannelMember(int channelId, int memberId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.ExecuteScalar<int>("SELECT COUNT(*) FROM ClubChannelMember WHERE ChannelId = @0 AND MemberId = @1 AND State = N'Active'", channelId, memberId) > 0;
         }
 
@@ -309,7 +326,7 @@ IF NOT EXISTS (SELECT 1 FROM ClubChannel WITH (UPDLOCK, HOLDLOCK) WHERE OwnerTyp
         /// </summary>
         public void AcceptResponsibility(int channelId, string kind, int? responsibleMemberId, int acceptedByMemberId, string acceptedByName, string endedReason = "Replaced")
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 UPDATE ClubChannelResponsibility WITH (UPDLOCK, HOLDLOCK) SET EndedDate = SYSDATETIME(), EndedReason = @6 WHERE ChannelId = @0 AND EndedDate IS NULL;
@@ -325,7 +342,7 @@ COMMIT TRANSACTION;", channelId, kind, responsibleMemberId, acceptedByMemberId, 
         /// </summary>
         public ChatPostResult Post(int channelId, int authorMemberId, string authorName, string body, string? nonce)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             if (!string.IsNullOrEmpty(nonce))
             {
                 var existing = db.FirstOrDefault<int?>("SELECT Id FROM ClubChatMessage WHERE ChannelId = @0 AND AuthorMemberId = @1 AND ClientNonce = @2", channelId, authorMemberId, nonce);
@@ -351,7 +368,7 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, b
 
         public ChatMessageRow? GetMessage(int messageId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.FirstOrDefault<ChatMessageRow>("SELECT * FROM ClubChatMessage WHERE Id = @0", messageId);
         }
 
@@ -362,7 +379,7 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, b
         public List<ChatMessageRow> ListMessages(int channelId, DateTime floor, int? afterId, int? beforeId, int take = PageSize)
         {
             take = Math.Clamp(take, 1, 100);
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             List<ChatMessageRow> rows;
             if (afterId.HasValue)
                 rows = db.Fetch<ChatMessageRow>(
@@ -381,7 +398,7 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, b
         /// <summary>Finns det äldre synliga meddelanden än <paramref name="oldestShownId"/>?</summary>
         public bool HasOlder(int channelId, DateTime floor, int oldestShownId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.ExecuteScalar<int>(
                 "SELECT CASE WHEN EXISTS (SELECT 1 FROM ClubChatMessage WHERE ChannelId = @0 AND Id < @1 AND CreatedDate >= @2 AND DeletedDate IS NULL AND HiddenDate IS NULL) THEN 1 ELSE 0 END",
                 channelId, oldestShownId, floor) == 1;
@@ -390,7 +407,7 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, b
         /// <summary>Tar bort (mjukt). Returnerar false när meddelandet redan var borttaget eller inte hör till kanalen.</summary>
         public bool SoftDelete(int channelId, int messageId, int byMemberId, string reason)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.Execute(
                 "UPDATE ClubChatMessage SET DeletedDate = SYSDATETIME(), DeletedByMemberId = @2, DeletedReason = @3, Body = N'' WHERE Id = @1 AND ChannelId = @0 AND DeletedDate IS NULL",
                 channelId, messageId, byMemberId, reason) > 0;
@@ -400,14 +417,14 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, b
 
         public ChatMarkerRow? GetMarker(int channelId, int memberId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.FirstOrDefault<ChatMarkerRow>("SELECT * FROM ChannelReadMarker WHERE ChannelId = @0 AND MemberId = @1", channelId, memberId);
         }
 
         /// <summary>Flyttar läsmarkören bara framåt (en rad per kanal och medlem, skapas vid första läsningen).</summary>
         public void AdvanceMarker(int channelId, int memberId, int lastReadId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 IF EXISTS (SELECT 1 FROM ChannelReadMarker WITH (UPDLOCK, HOLDLOCK) WHERE ChannelId = @0 AND MemberId = @1)
@@ -419,7 +436,7 @@ COMMIT TRANSACTION;", channelId, memberId, lastReadId);
 
         public void SetMuted(int channelId, int memberId, bool muted)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 IF EXISTS (SELECT 1 FROM ChannelReadMarker WITH (UPDLOCK, HOLDLOCK) WHERE ChannelId = @0 AND MemberId = @1)
@@ -431,7 +448,7 @@ COMMIT TRANSACTION;", channelId, memberId, muted);
 
         public void DismissBand(int channelId, int memberId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 IF EXISTS (SELECT 1 FROM ChannelReadMarker WITH (UPDLOCK, HOLDLOCK) WHERE ChannelId = @0 AND MemberId = @1)
@@ -444,7 +461,7 @@ COMMIT TRANSACTION;", channelId, memberId);
         /// <summary>Olästa (egna meddelanden räknas inte) från golvet, räknat över högst 100 rader ("99+").</summary>
         public int Unread(int channelId, int memberId, DateTime floor, int lastReadId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.ExecuteScalar<int>(@"
 SELECT COUNT(*) FROM (SELECT TOP (100) Id FROM ClubChatMessage
  WHERE ChannelId = @0 AND Id > @1 AND CreatedDate >= @2 AND DeletedDate IS NULL AND HiddenDate IS NULL
@@ -460,7 +477,7 @@ SELECT COUNT(*) FROM (SELECT TOP (100) Id FROM ClubChatMessage
         {
             var result = new List<int>();
             if (candidateIds.Count == 0) return result;
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             foreach (var chunk in candidateIds.Chunk(1000))
                 result.AddRange(db.Fetch<int>(@"
 SELECT m.MemberId FROM ClubMembership m
@@ -484,14 +501,15 @@ SELECT m.MemberId FROM ClubMembership m
 
         public List<ChatChannelRow> ChannelsNeedingPush()
         {
-            using var db = _factory.CreateDatabase();
-            return db.Fetch<ChatChannelRow>("SELECT * FROM ClubChannel WHERE ClosedDate IS NULL AND LastMessageId > PushedUpToId");
+            using var db = _open();
+            // Äldst ej aviserade först: bryter MaxPerRound ett varv får kanalerna som väntat längst sin tur nästa gång (annars svälter de sista).
+            return db.Fetch<ChatChannelRow>("SELECT * FROM ClubChannel WHERE ClosedDate IS NULL AND LastMessageId > PushedUpToId ORDER BY PushedUpToId, Id");
         }
 
         public List<ChatMarkerRow> Markers(int channelId, IReadOnlyCollection<int> memberIds)
         {
             var rows = new List<ChatMarkerRow>();
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             foreach (var chunk in memberIds.Chunk(1000))
                 rows.AddRange(db.Fetch<ChatMarkerRow>("SELECT * FROM ChannelReadMarker WHERE ChannelId = @0 AND MemberId IN (@1)", channelId, chunk));
             return rows;
@@ -500,14 +518,14 @@ SELECT m.MemberId FROM ClubMembership m
         /// <summary>De senaste (högst 150) synliga meddelandena efter <paramref name="sinceId"/>: id + författare, för att räkna nya per mottagare.</summary>
         public List<ChatRecentRow> RecentAuthors(int channelId, int sinceId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.Fetch<ChatRecentRow>(
                 "SELECT TOP (150) Id, AuthorMemberId FROM ClubChatMessage WHERE ChannelId = @0 AND Id > @1 AND DeletedDate IS NULL AND HiddenDate IS NULL ORDER BY Id DESC", channelId, sinceId);
         }
 
         public void MarkNotified(int channelId, int memberId, int lastMessageId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 IF EXISTS (SELECT 1 FROM ChannelReadMarker WITH (UPDLOCK, HOLDLOCK) WHERE ChannelId = @0 AND MemberId = @1)
@@ -519,13 +537,13 @@ COMMIT TRANSACTION;", channelId, memberId, lastMessageId);
 
         public void SetPushedUpTo(int channelId, int messageId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute("UPDATE ClubChannel SET PushedUpToId = @1 WHERE Id = @0 AND PushedUpToId < @1", channelId, messageId);
         }
 
         public List<int> BoardMemberIds(int clubId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.Fetch<int>("SELECT DISTINCT MemberId FROM BoardRoles WHERE OwnerType = 0 AND OwnerId = @0 AND IsActive = 1 AND IsBoardMember = 1", clubId);
         }
 
@@ -539,7 +557,7 @@ COMMIT TRANSACTION;", channelId, memberId, lastMessageId);
         /// </summary>
         public ReportOutcome Report(int channelId, int messageId, int reporterMemberId, string category, string? comment, DateTime now)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             var msg = db.FirstOrDefault<ChatMessageRow>("SELECT * FROM ClubChatMessage WHERE Id = @0 AND ChannelId = @1 AND DeletedDate IS NULL", messageId, channelId);
             if (msg == null) return ReportOutcome.NotFound;
             var due = ChatMessageRules.DueDate(now);
@@ -564,7 +582,7 @@ COMMIT TRANSACTION;",
         /// <summary>Öppna rapporter för en klubbs kanaler (styrelsens kö).</summary>
         public List<ChatReportRow> OpenReportsForClub(int clubId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.Fetch<ChatReportRow>(@"
 SELECT r.* FROM ClubChatReport r JOIN ClubChannel c ON c.Id = r.ChannelId
  WHERE c.OwnerType = N'Club' AND c.OwnerId = @0 AND r.State = N'Open' ORDER BY r.Id", clubId);
@@ -572,14 +590,14 @@ SELECT r.* FROM ClubChatReport r JOIN ClubChannel c ON c.Id = r.ChannelId
 
         public ChatReportRow? GetReport(int reportId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.FirstOrDefault<ChatReportRow>("SELECT * FROM ClubChatReport WHERE Id = @0", reportId);
         }
 
         /// <summary>Styrelsens beslut. Removed tar bort meddelandet; Kept visar ett dolt meddelande igen. Bara en öppen rapport kan behandlas.</summary>
         public bool HandleReport(int reportId, int byMemberId, bool remove)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             var r = db.FirstOrDefault<ChatReportRow>("SELECT * FROM ClubChatReport WHERE Id = @0 AND State IN (N'Open', N'Escalated')", reportId);
             if (r == null) return false;
             db.Execute(@"
@@ -594,7 +612,7 @@ COMMIT TRANSACTION;", reportId, remove ? "Removed" : "Kept", byMemberId, r.Messa
         /// <summary>Öppna vanliga rapporter vars frist gått ut går vidare till sajtadmin. Returnerar de som eskalerades.</summary>
         public List<ChatReportRow> EscalateDue(DateTime now)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.Fetch<ChatReportRow>(@"
 UPDATE ClubChatReport SET State = N'Escalated', EscalatedDate = SYSDATETIME()
 OUTPUT inserted.*
@@ -604,7 +622,7 @@ WHERE State = N'Open' AND Category <> N'Serious' AND DueDate <= @0", now);
         /// <summary>Sajtadmins läsning av en rapport loggas i SiteAudit (append-only, bär aldrig text) som stödläge: ActedAsSupport = 1.</summary>
         public void AuditSupportRead(int clubId, int actorMemberId, int reportId)
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             db.Execute("INSERT INTO dbo.SiteAudit (OwnerType, OwnerId, ActorMemberId, ActedAsSupport, ObjectKind, ObjectId, Action, CreatedDate) VALUES (N'Club', @0, @1, 1, N'chat-report', @2, N'chat-report-read', SYSDATETIME())",
                 clubId, actorMemberId, reportId);
         }
@@ -612,7 +630,7 @@ WHERE State = N'Open' AND Category <> N'Serious' AND DueDate <= @0", now);
         /// <summary>Allvarliga/eskalerade rapporter som väntar på sajtadmin (inget är behandlat än).</summary>
         public List<ChatReportRow> EscalatedReports()
         {
-            using var db = _factory.CreateDatabase();
+            using var db = _open();
             return db.Fetch<ChatReportRow>("SELECT * FROM ClubChatReport WHERE State = N'Escalated' ORDER BY Id");
         }
     }

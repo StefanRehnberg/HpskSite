@@ -22,7 +22,7 @@ namespace HpskSite.Controllers
     /// (id-lagen, ingen IDOR): en kanal man inte får läsa svarar "finns inte", exakt som en som saknas. Text renderas med textContent i klienten.
     /// Poll är korrekthetsvägen (<c>Messages?after=</c>); ingen hubb i 1a.
     /// </summary>
-    public class ClubChatController : SurfaceController
+    public partial class ClubChatController : SurfaceController
     {
         private const int PollLimitPerMinute = 90;
 
@@ -102,8 +102,18 @@ namespace HpskSite.Controllers
             return (cf, viewer.ForChannel(v.IsActiveMember == 1, iAmResponsible && v.IsActiveMember == 1));
         }
 
+        /// <summary>Vilken relation till kanalen som släpper in anroparen i gaten. <c>Read</c> = får läsa den (de flesta anrop).</summary>
+        private enum ChannelNeed
+        {
+            Read,
+            /// <summary>Har en obesvarad inbjudan till kanalen (Gå med / Avböj): ser kanalens inbjudan men aldrig innehållet.</summary>
+            Invitee,
+            /// <summary>Läser kanalen, eller är styrelsen som ser att den finns (Ta över, Stäng): aldrig innehållet.</summary>
+            ReadOrExistence,
+        }
+
         /// <summary>Kanalens gate för läs/skriv/moderera. Alla fel utom "logga in" och "stängt" svarar som "finns inte".</summary>
-        private async Task<ChannelCtx> ChannelGateAsync(int channelId)
+        private async Task<ChannelCtx> ChannelGateAsync(int channelId, ChannelNeed need = ChannelNeed.Read)
         {
             var memberId = await CurrentMemberIdAsync();
             if (memberId == 0) return new ChannelCtx(Fail("Logga in för att använda klubbchatten.", "login"));
@@ -118,7 +128,13 @@ namespace HpskSite.Controllers
             var view = _store.ChannelView(ch.OwnerId, memberId, channelId);
             if (view == null) return new ChannelCtx(NotFoundJson());
             var (cf, vf) = await FactsOfAsync(view, viewer, new Dictionary<int, bool>());
-            if (!ChatChannelRules.CanRead(cf, vf)) return new ChannelCtx(NotFoundJson());
+            bool related = need switch
+            {
+                ChannelNeed.Invitee => ChatCustomChannelRules.CanRespondToInvite(cf, vf, ChatCustomChannelRules.ParseState(view.MyState)),
+                ChannelNeed.ReadOrExistence => ChatChannelRules.CanRead(cf, vf) || ChatChannelRules.CanSeeExistence(cf, vf),
+                _ => ChatChannelRules.CanRead(cf, vf),
+            };
+            if (!related) return new ChannelCtx(NotFoundJson());
             if (await AvailabilityAsync(ch.OwnerId) != ChatAvailability.Available) return new ChannelCtx(Fail("Klubbchatten är inte öppen.", "unavailable"));
             return new ChannelCtx(null, memberId, viewer, ch, cf, vf, ChatChannelRules.CanModerate(cf, vf), view);
         }
@@ -158,13 +174,37 @@ namespace HpskSite.Controllers
             if (v.Access != ChatAccessDecision.Allowed)
                 return Json(new { success = true, available = true, access = v.Access.ToString(), clubId, clubName, clubs = clubList });
 
+            // Tre listor ur EN fråga: kanalerna jag läser, inbjudningarna jag fått (aldrig innehåll) och — för styrelsen — egna kanaler som finns men som den inte läser.
             var channels = new List<object>();
+            var invites = new List<object>();
+            var existence = new List<object>();
             ChatStore.ChatChannelViewRow? clubChannel = null;
             var accessCache = new Dictionary<int, bool>();
-            foreach (var ch in _store.ChannelViewsForClub(clubId, memberId))
+            var settings = _store.GetClubSettings(clubId);
+            var rows = _store.ChannelViewsForClub(clubId, memberId);
+            var inviterNames = NamesOf(rows.Where(r => r.Kind == "Custom" && r.MyState == "Invited" && r.MyInvitedBy.HasValue).Select(r => r.MyInvitedBy!.Value));
+            foreach (var ch in rows)
             {
                 var (cf, vf) = await FactsOfAsync(ch, v, accessCache);
-                if (!ChatChannelRules.CanRead(cf, vf)) continue;
+                bool isCustom = ch.Kind == "Custom";
+                if (!ChatChannelRules.CanRead(cf, vf))
+                {
+                    if (!isCustom || ch.ClosedDate != null) continue;
+                    if (ChatCustomChannelRules.CanRespondToInvite(cf, vf, ChatCustomChannelRules.ParseState(ch.MyState)))
+                        invites.Add(new
+                        {
+                            id = ch.Id, name = ch.Name, memberCount = ch.MemberCount, responsibleName = ch.RespName, hasResponsible = cf.HasResponsibility,
+                            invitedByName = ch.MyInvitedBy.HasValue && inviterNames.TryGetValue(ch.MyInvitedBy.Value, out var inviter) ? inviter : "En medlem",
+                            invitedDate = ch.MyInvitedDate?.ToString("yyyy-MM-dd"), retentionMonths = settings.RetentionMonths,
+                        });
+                    if (ChatChannelRules.CanSeeExistence(cf, vf))
+                        existence.Add(new
+                        {
+                            id = ch.Id, name = ch.Name, memberCount = ch.MemberCount, responsibleName = ch.RespName, hasResponsible = cf.HasResponsibility,
+                            canTakeOver = ChatChannelRules.CanTakeOver(cf, vf), canClose = ChatCustomChannelRules.CanClose(cf, vf),
+                        });
+                    continue;
+                }
                 if (ch.Kind == "Club") clubChannel = ch;
                 var floor = FloorFor(v, ch);
                 var lastRead = ch.LastReadMessageId ?? 0;
@@ -176,8 +216,17 @@ namespace HpskSite.Controllers
                     canWrite = ChatChannelRules.CanWrite(cf, vf), readOnlyReason = ChatChannelRules.ReadOnlyReason(cf, vf),
                     canModerate = ChatChannelRules.CanModerate(cf, vf), muted = ch.Muted ?? false, bandDismissed = ch.BandDismissed ?? false,
                     historyFrom = floor == DateTime.MaxValue ? null : floor.ToString("yyyy-MM-dd"),
+                    // Egna kanaler: det bandet, "Om kanalen" och rälsen bygger sin text av (tavla 7).
+                    description = ch.Description, memberCount = isCustom ? ch.MemberCount : (int?)null, responsibleName = isCustom ? ch.RespName : null,
+                    hasResponsible = cf.HasResponsibility, isResponsible = vf.IsResponsibleMember,
+                    canInvite = ChatCustomChannelRules.CanInvite(cf, vf), canLeave = ChatCustomChannelRules.CanLeave(cf, vf), canClose = ChatCustomChannelRules.CanClose(cf, vf),
+                    retentionMonths = settings.RetentionMonths,
                 });
             }
+            var who = ChatCustomChannelRules.ParseWho(settings.WhoCanCreate);
+            var createRefusal = ChatCustomChannelRules.CanCreate(v.ForChannel(false, false), who,
+                _store.CustomCreatedByMemberLast24h(clubId, memberId), _store.OpenCustomCount(clubId));
+            bool canSetWho = v.IsClubAdmin || await _admin.IsCurrentUserAdminAsync();
 
             bool canOpenClub = v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard);
             var moderator = canOpenClub;
@@ -188,7 +237,10 @@ namespace HpskSite.Controllers
             {
                 success = true, available = true, access = "Allowed", clubId, clubName, clubs = clubList,
                 me = new { id = memberId, name = v.DisplayName },
-                channels,
+                channels, invites, existence,
+                canCreate = createRefusal == ChatCreateRefusal.None, createRefusal = createRefusal.ToString(),
+                whoCanCreate = who.ToString(), canSetWho, retentionMonths = settings.RetentionMonths,
+                limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel, maxPerDay = ChatCustomChannelRules.MaxNewChannelsPerMemberPerDay },
                 clubChannelOpened = clubChannel != null,
                 canOpenClub, canOpenBoard = v.IsBoardMember && _store.GetClubKindChannel(clubId, "Board") == null,
                 clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn,
@@ -253,13 +305,31 @@ namespace HpskSite.Controllers
             });
         }
 
-        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left) => new
+        /// <summary>
+        /// Systemraden skrivs vid läsning ur sin nyckel, inte som lagrad text med ett namn i: id:t (<c>AuthorMemberId</c>) är det som GDPR-kartan når, och namnet
+        /// kan då bli "Tidigare medlem" när personen lämnat klubben. Okänd nyckel faller tillbaka på den lagrade texten.
+        /// </summary>
+        public static string SystemText(string? key, string name, string stored) => key switch
+        {
+            "takeover-board" => $"{name} ur styrelsen har gått med för att ta över ansvaret.",
+            "takeover-admin" => $"{name}, klubbens administratör, har gått med för att ta över ansvaret.",
+            "takeover-member" => $"{name} har tagit över ansvaret för kanalen.",
+            _ => stored,
+        };
+
+        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left)
+        {
+            var name = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName;
+            return DtoOf(r, g, name);
+        }
+
+        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName) => new
         {
             id = r.Id,
-            authorName = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName,
-            isOwn = r.AuthorMemberId == g.MemberId,
+            authorName,
+            isOwn = r.AuthorMemberId == g.MemberId && r.Kind != "System",
             isSystem = r.Kind == "System",
-            body = r.Body,
+            body = r.Kind == "System" ? SystemText(r.SystemKey, authorName, r.Body) : r.Body,
             date = r.CreatedDate.ToString("yyyy-MM-dd"),
             time = r.CreatedDate.ToString("HH:mm"),
             canDelete = r.Kind != "System" && ChatMessageRules.CanDelete(g.MemberId, r.AuthorMemberId, g.Moderator),
@@ -276,7 +346,9 @@ namespace HpskSite.Controllers
             if (!ChatChannelRules.CanWrite(g.CF, g.VF))
                 return Fail(ChatChannelRules.ReadOnlyReason(g.CF, g.VF) switch
                 {
-                    "no-responsible" => "Kanalen är skrivskyddad tills en ansvarig godkänt den.",
+                    "no-responsible" => g.CF.Kind == ChatChannelKind.Custom
+                        ? "Kanalen är skrivskyddad. Be styrelsen ta över ansvaret så kan ni skriva igen."
+                        : "Kanalen är skrivskyddad tills en ansvarig godkänt den.",
                     "admin-only" => "Bara klubbens administratörer skriver i den här kanalen.",
                     "closed" => "Kanalen är stängd.",
                     _ => "Du kan inte skriva här.",
