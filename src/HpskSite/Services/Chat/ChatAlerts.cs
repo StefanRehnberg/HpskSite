@@ -143,6 +143,29 @@ namespace HpskSite.Services.Chat
             return sent > 0;
         }
 
+        /// <summary>
+        /// En medlem har bett klubben starta klubbchatten. Mottagare: klubbadmin när PUB-avtalet saknas (bara de kan godkänna det), annars styrelsen och klubbadmin.
+        /// Mejlet säger aldrig vem som bad. Högst ett mejl per klubb och dygn (claim före utskick). Svar går till klubbens kontaktadress.
+        /// </summary>
+        public async Task<int> StartRequestedAsync(int clubId, string clubName, bool dpaMissing, string chatUrl)
+        {
+            var to = new List<(string Name, string Email)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Add(string? name, string? email) { if (!string.IsNullOrWhiteSpace(email) && seen.Add(email.Trim())) to.Add((name ?? "", email.Trim())); }
+            foreach (var m in _members.GetMembersInRole($"ClubAdmin_{clubId}")) Add(m.Name, m.Email);
+            if (!dpaMissing) foreach (var r in ResponsibleRecipients(clubId)) Add(r.Name, r.Email);
+            if (to.Count == 0 || !_rate.TryClaimOnce($"chat-asktostart-club:{clubId}", TimeSpan.FromDays(1))) return 0;
+            var step = dpaMissing
+                ? "Först behöver klubben godkänna personuppgiftsavtalet (PUB) under klubbadmin på pistol.nu. Därefter kan klubbchatten startas."
+                : "Styrelsen eller klubbadmin startar klubbchatten på pistol.nu. Det tar ungefär en minut.";
+            return await DeliverAsync(to, clubId, $"En medlem i {clubName} vill ha klubbchatten",
+                new List<string>
+                {
+                    $"En medlem i <strong>{H(clubName)}</strong> har bett om att klubben startar klubbchatten på pistol.nu, ett alternativ till en Signal- eller WhatsApp-grupp.",
+                    step,
+                }, chatUrl, "Öppna klubbchatten", clubReply: true);
+        }
+
         /// <summary>Mejl till mottagaren av en överlämning: någon vill lämna över ansvaret för en kanal. Aldrig något meddelande. Högst ett per överlämning (claim före utskick).</summary>
         public async Task<bool> DelegationProposedAsync(int clubId, string clubName, int delegationId, string toName, string toEmail, string fromName, string channelName, string url)
         {

@@ -155,6 +155,14 @@ namespace HpskSite.Controllers
 
         private string ChatUrl(int clubId) => Request.PublicBase() + "/klubbchatt?clubId=" + clubId;
 
+        /// <summary>Klubbens adminpanel (där PUB-avtalet godkänns). Tom sträng när klubbsidan inte finns.</summary>
+        private string ClubAdminUrl(int clubId)
+        {
+            if (clubId <= 0 || !UmbracoContextAccessor.TryGetUmbracoContext(out var ctx)) return "";
+            var n = ctx.Content?.GetById(clubId);
+            return n == null || n.ContentType.Alias != "club" ? "" : n.Url() + "#clubAdmin";
+        }
+
         // ── Översikt ──
 
         [HttpGet]
@@ -174,7 +182,17 @@ namespace HpskSite.Controllers
             var clubName = ClubName(clubId);
             var clubList = clubs.Select(c => new { id = c, name = ClubName(c) }).ToList();
             if (avail != ChatAvailability.Available)
-                return Json(new { success = true, available = false, reason = avail.ToString(), clubId, clubName, clubs = clubList });
+            {
+                // Chatten är inte öppen för klubben: rollen skickas med, så att sidan kan visa rätt nästa steg (klubbadmin godkänner avtalet, de andra ber om det).
+                var closedViewer = await _actors.ResolveAsync(memberId, clubId);
+                bool member = closedViewer != null && closedViewer.Access != ChatAccessDecision.NotMember;
+                return Json(new
+                {
+                    success = true, available = false, reason = avail.ToString(), clubId, clubName, clubs = clubList,
+                    isMember = member, isClubAdmin = member && closedViewer!.IsClubAdmin, isBoardMember = member && closedViewer!.IsBoardMember,
+                    clubAdminUrl = ClubAdminUrl(clubId),
+                });
+            }
 
             var v = await _actors.ResolveAsync(memberId, clubId);
             if (v == null || v.Access == ChatAccessDecision.NotMember || v.Access == ChatAccessDecision.NotApproved || v.Access == ChatAccessDecision.Locked)

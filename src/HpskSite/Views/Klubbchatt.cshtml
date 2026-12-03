@@ -27,6 +27,16 @@
     .kc-page .kc-rail a.kc-back:hover { color: var(--bs-link-color); }
     .kc-page .kc-badge { background: var(--bs-primary); color: #fff; font-size: .72rem; font-weight: 700; border-radius: 1rem; padding: .05rem .5rem; }
     .kc-page .kc-badge.warn { background: var(--bs-warning); color: #1b1206; }
+    /* Inkorgen: en konversation per rad (avatar, namn, klubb som liten rad, oläst), som i SMS och Signal. */
+    .kc-page .kc-listhead { display: flex; gap: .5rem; padding: 4px 12px 8px; flex-wrap: wrap; }
+    .kc-page .kc-rail a.kc-conv { justify-content: flex-start; gap: .65rem; padding: 8px 10px; }
+    .kc-page .kc-conv .kc-av { width: 34px; height: 34px; font-size: .78rem; flex-shrink: 0; }
+    .kc-page .kc-conv-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; line-height: 1.2; }
+    .kc-page .kc-conv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .kc-page .kc-conv-name.kc-unread { font-weight: 700; }
+    .kc-page .kc-conv-sub { font-size: .76rem; color: var(--bs-secondary-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .kc-page .kc-conv-note { font-size: .78rem; font-weight: 600; color: var(--bs-primary); flex-shrink: 0; }
+    .kc-page .kc-conv.kc-dim .kc-conv-name, .kc-page .kc-conv.kc-dim .kc-av { opacity: .7; }
     .kc-page .kc-main { flex: 1 1 auto; min-width: 0; }
     .kc-page .kc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: .8rem; }
     .kc-page h1 { font-size: 1.6rem; font-weight: 700; margin: 0; }
@@ -109,10 +119,6 @@
             <a href="/" class="kc-back">← Tillbaka</a>
             <div class="kc-org" id="kcOrg"></div>
             <div class="kc-role" id="kcRole"></div>
-            <div id="kcClubWrap" class="mb-2 px-2 d-none">
-                <label class="form-label small text-muted mb-1" for="kcClub">Byt klubb</label>
-                <select id="kcClub" class="form-select form-select-sm"></select>
-            </div>
             <div id="kcRailLinks"></div>
         </nav>
         <div class="kc-main">

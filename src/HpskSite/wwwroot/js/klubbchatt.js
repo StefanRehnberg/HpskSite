@@ -8,7 +8,7 @@
     var IMG = BASE + 'Image?';
     var POLL_VISIBLE_MS = 20000;
     var POLL_HIDDEN_MS = 60000;
-    var S = { st: null, cur: null, timer: null, sending: false, view: { name: '', id: 0 } };
+    var S = { st: null, all: {}, order: [], cur: null, timer: null, sending: false, view: { name: '', id: 0 } };
 
     // ── Hjälpare ──────────────────────────────────────────────────────────────────────────
     function $(id) { return document.getElementById(id); }
@@ -107,55 +107,44 @@
 
     // ── Adress: #vy=kanal&id=5 ─────────────────────────────────────────────────────────────
     function readHash() {
-        var out = { name: '', id: 0 };
+        var out = { name: '', id: 0, club: 0 };
         (location.hash || '').replace(/^#/, '').split('&').forEach(function (kv) {
             var p = kv.split('=');
             if (p[0] === 'vy') out.name = decodeURIComponent(p[1] || '');
             if (p[0] === 'id') out.id = parseInt(p[1], 10) || 0;
+            if (p[0] === 'club') out.club = parseInt(p[1], 10) || 0;
         });
         return out;
     }
+    // En kanal, inbjudan eller överlämning hör till sin klubb via id:t; övriga vyer (egna kanaler, rapporter, ny kanal …) bär klubben i adressen.
     function go(name, id) {
-        var next = '#vy=' + name + (id ? '&id=' + id : '');
+        var byId = name === 'kanal' || name === 'om' || name === 'inbjudan' || name === 'overlamning';
+        var next = '#vy=' + name + (id ? '&id=' + id : '') + (!byId && name !== 'notiser' && S.st ? '&club=' + S.st.clubId : '');
         if (location.hash === next) route(); else location.hash = next;
     }
 
     // ── Start ──────────────────────────────────────────────────────────────────────────────
-    // Den som är med i flera klubbar väljer klubb första gången; valet kommer ihåg (och en länk med ?clubId= gäller alltid först).
-    var CLUB_KEY = 'kcClub';
-    function storedClub() { try { return parseInt(localStorage.getItem(CLUB_KEY), 10) || 0; } catch (e) { return 0; } }
-    function rememberClub(id) { try { if (id) localStorage.setItem(CLUB_KEY, String(id)); else localStorage.removeItem(CLUB_KEY); } catch (e) { /* privat läge */ } }
-    function chooseClub(id) { CFG.clubId = id; rememberClub(id); S.cur = null; S.choose = false; history.replaceState(null, '', location.pathname + location.search); load(); }
+    // En inkorg som i SMS och Signal: ALLA kanaler från ALLA klubbar du är med i ligger i EN lista (ett State-anrop per klubb, parallellt).
+    // S.all har klubbarnas State, S.st är klubben vars kanal eller sida som är öppen just nu. Alla vyer läser S.st, så de behöver inte veta att det finns fler klubbar.
+    function allStates() { return (S.order || []).map(function (id) { return S.all[id]; }).filter(Boolean); }
+    function useClub(id) { var st = S.all && S.all[id]; if (!st) return false; S.st = st; CFG.clubId = id; return true; }
+    function usable(st) { return !!st && st.available && st.access === 'Allowed'; }
 
     function load(thenRoute) {
-        var fromStore = false;
-        if (!CFG.clubId) { var s = storedClub(); if (s) { CFG.clubId = s; fromStore = true; } }
-        return get('State', CFG.clubId ? { clubId: CFG.clubId } : {}).then(function (st) {
-            // Ett sparat val som inte längre gäller (lämnat klubben): glöm det och börja om.
-            if (!st.success && fromStore && st.code === 'noclub') { CFG.clubId = 0; rememberClub(0); return load(thenRoute); }
-            if (!st.success) { S.st = null; renderError(st); return; }
-            S.st = st;
-            var needChoice = !CFG.clubId && !!st.clubs && st.clubs.length > 1;
-            if (!CFG.clubId) CFG.clubId = st.clubId;
-            S.choose = needChoice;
-            if (!needChoice) rememberClub(st.clubId);
-            renderRail();
-            if (needChoice) return viewChoose();
-            if (thenRoute !== false) route();
+        return get('State', CFG.clubId ? { clubId: CFG.clubId } : {}).then(function (first) {
+            if (!first.success) { S.st = null; renderError(first); return; }
+            var clubs = first.clubs && first.clubs.length ? first.clubs : [{ id: first.clubId, name: first.clubName }];
+            var all = {}; all[first.clubId] = first;
+            return Promise.all(clubs.filter(function (c) { return c.id !== first.clubId; }).map(function (c) {
+                return get('State', { clubId: c.id }).then(function (st) { if (st && st.success) all[c.id] = st; }, function () { /* en klubb som inte svarar stoppar inte listan */ });
+            })).then(function () {
+                S.all = all;
+                S.order = clubs.map(function (c) { return c.id; }).filter(function (id) { return all[id]; });
+                useClub(all[CFG.clubId] ? CFG.clubId : first.clubId);
+                renderRail();
+                if (thenRoute !== false) route();
+            });
         });
-    }
-
-    function viewChoose() {
-        var st = S.st, body = $('kcBody'); clear(body); clear($('kcActions'));
-        $('kcTitle').textContent = 'Välj klubb'; $('kcSub').textContent = '';
-        $('kcApp').classList.add('kc-incanal');
-        var c = h('div', { class: 'kc-card' }, h('h2', { text: 'Vilken klubbs chatt vill du öppna?' }),
-            h('p', { class: 'kc-help', text: 'Du är medlem i flera klubbar. Din klubb kommer ihåg, och du byter när som helst under "Byt klubb".' }));
-        st.clubs.forEach(function (cl) {
-            c.appendChild(h('div', { class: 'kc-row' }, h('span', { class: 'fw-semibold', text: cl.name }),
-                h('button', { class: 'btn btn-primary btn-sm', type: 'button', text: 'Öppna chatten', onclick: function () { chooseClub(cl.id); } })));
-        });
-        body.appendChild(c);
     }
 
     function renderError(st) {
@@ -172,82 +161,124 @@
         return h('div', { class: 'kc-card' }, h('h2', { text: title }), text ? h('p', { class: 'kc-help mb-0', text: text }) : null, extra);
     }
 
-    // ── Rälsen ─────────────────────────────────────────────────────────────────────────────
-    function renderRail() {
-        var st = S.st;
-        $('kcOrg').textContent = S.choose ? 'Klubbchatt' : (st.clubName || 'Klubbchatt');
-        $('kcRole').textContent = S.choose ? '' : (st.isModerator ? 'Ansvarig' : 'Medlem');
-        var wrap = $('kcClubWrap'), sel = $('kcClub');
-        if (st.clubs && st.clubs.length > 1) {
-            wrap.classList.remove('d-none'); clear(sel);
-            st.clubs.forEach(function (c) { sel.appendChild(h('option', { value: c.id, text: c.name, selected: c.id === st.clubId })); });
-            sel.onchange = function () { CFG.clubId = parseInt(sel.value, 10); rememberClub(CFG.clubId); S.cur = null; location.hash = ''; load(); };
-        } else wrap.classList.add('d-none');
+    // ── Inkorgen ───────────────────────────────────────────────────────────────────────────
+    // Konversationerna, senaste aktivitet överst (meddelande-id:n räknas upp över alla klubbar, så de går att jämföra).
+    function conversations() {
+        var list = [];
+        allStates().forEach(function (s) { if (usable(s)) (s.channels || []).forEach(function (c) { list.push({ c: c, s: s }); }); });
+        list.sort(function (a, b) { return (b.c.lastMessageId || 0) - (a.c.lastMessageId || 0) || (b.c.id - a.c.id); });
+        return list;
+    }
 
-        var rail = $('kcRailLinks'); clear(rail);
-        if (S.choose || !st.available || st.access !== 'Allowed') return;
-        var here = readHash();
-        function link(label, name, id, badge, warn) {
-            var on = here.name === name && (!id || here.id === id);
-            return h('a', { class: 'kc-nav' + (on ? ' on' : ''), href: '#vy=' + name + (id ? '&id=' + id : '') },
-                h('span', { text: label }), badge ? h('span', { class: 'kc-badge' + (warn ? ' warn' : ''), text: badge }) : null);
-        }
-        // Samma fyra grupper på dator och telefon, i samma ordning (tavla 7): Inbjudningar (bara när du har någon) · Klubben · Mina kanaler · Mer.
-        var invites = st.invites || [], channels = st.channels || [];
-        var handovers = st.delegations || [];
-        if (invites.length || handovers.length) {
-            rail.appendChild(h('div', { class: 'kc-h', text: 'Inbjudningar' }));
-            invites.forEach(function (i) { rail.appendChild(link(i.name, 'inbjudan', i.id, 'Ny', true)); });
-            // En överlämning av ansvar är ett eget objekt på samma sätt som en inbjudan: den ligger överst tills den besvarats (tavla 8).
-            handovers.forEach(function (d) { rail.appendChild(link('Överlämning: ' + d.channelName, 'overlamning', d.id, 'Ny', true)); });
-        }
-        rail.appendChild(h('div', { class: 'kc-h', text: 'Klubben' }));
-        channels.filter(function (c) { return !isCustom(c); }).forEach(function (c) {
-            rail.appendChild(link(c.name, 'kanal', c.id, c.unreadLabel || null));
+    // Klubbar där chatten inte är startad än (eller där något krävs av dig) visas som en dämpad rad längst ned, aldrig som ett val.
+    function notStarted() {
+        var out = [], multi = allStates().length > 1;
+        allStates().forEach(function (s) {
+            if (!s.available) out.push({ s: s, label: s.clubName, sub: 'Chatten är inte startad', note: s.isClubAdmin ? 'Starta' : null });
+            else if (s.access !== 'Allowed') out.push({ s: s, label: s.clubName, sub: 'Något krävs av dig', note: 'Öppna' });
+            else {
+                if (!s.clubChannelOpened) out.push({ s: s, label: 'Hela klubben', sub: multi ? s.clubName : 'Inte startad', note: s.canOpenClub ? 'Starta' : (multi ? 'Inte startad' : null) });
+                if (s.canOpenBoard) out.push({ s: s, label: 'Styrelsen', sub: multi ? s.clubName : 'Inte startad', note: 'Starta' });
+            }
         });
-        if (!st.clubChannelOpened) rail.appendChild(link('Hela klubben', 'oppna', 0, st.canOpenClub ? 'Ej öppnad' : null, true));
-        if (st.canOpenBoard) rail.appendChild(link('Öppna styrelsekanalen', 'oppna', 0, null));
-        var mine = channels.filter(isCustom), canNew = st.createRefusal !== 'NotAllowed';
-        rail.appendChild(h('div', { class: 'kc-h', text: 'Mina kanaler' }));
-        mine.forEach(function (c) { rail.appendChild(link(c.name, 'kanal', c.id, c.unreadLabel || null)); });
-        if (canNew) rail.appendChild(link('＋ Ny kanal', 'ny'));
-        if (!mine.length && !canNew) rail.appendChild(h('div', { class: 'kc-help px-3 pb-1', text: 'Egna kanaler, till exempel för nybörjargrupper och kommittéer, dyker upp här. Du ser bara de du är med i.' }));
-        rail.appendChild(h('div', { class: 'kc-h', text: 'Mer' }));
-        rail.appendChild(link('Notiser och tysta kanaler', 'notiser'));
-        var existence = st.existence || [];
-        if (existence.length || st.canOpenClub || st.canSetWho) {
-            var noResp = existence.filter(function (e) { return !e.hasResponsible; }).length;
-            rail.appendChild(link('Klubbens egna kanaler', 'egna', 0, noResp ? String(noResp) : (existence.length ? String(existence.length) : null), noResp > 0));
+        return out;
+    }
+
+    function renderRail() {
+        $('kcOrg').textContent = 'Klubbchatt'; $('kcRole').textContent = '';
+        var rail = $('kcRailLinks'); clear(rail);
+        var states = allStates(), multi = states.length > 1, here = readHash();
+
+        function row(o) {
+            var on = o.name && here.name === o.name && (o.id ? here.id === o.id : (here.club || 0) === (o.club || 0));
+            return h('a', { class: 'kc-nav kc-conv' + (on ? ' on' : '') + (o.dim ? ' kc-dim' : ''), href: o.href },
+                h('span', { class: 'kc-av', text: initials(o.label) }),
+                h('span', { class: 'kc-conv-main' },
+                    h('span', { class: 'kc-conv-name' + (o.unread ? ' kc-unread' : ''), text: o.label }),
+                    o.sub ? h('span', { class: 'kc-conv-sub', text: o.sub }) : null),
+                o.badge ? h('span', { class: 'kc-badge' + (o.warn ? ' warn' : ''), text: o.badge }) : null,
+                o.note ? h('span', { class: 'kc-conv-note', text: o.note }) : null);
         }
-        if (st.isModerator) rail.appendChild(link('Rapporter', 'rapporter', 0, st.reportsOpen > 0 ? String(st.reportsOpen) : null, true));
-        if (st.isModerator) rail.appendChild(link('Räckvidd', 'rackvidd'));
+
+        // Listhuvudet: Ny kanal (när någon klubb tillåter det) och Notiser. Allt annat är en konversation i listan.
+        var creators = states.filter(function (s) { return usable(s) && s.createRefusal !== 'NotAllowed'; });
+        var head = h('div', { class: 'kc-listhead' });
+        if (creators.length) head.appendChild(h('a', { class: 'btn btn-sm btn-primary', href: '#vy=ny&club=' + creators[0].clubId, text: '＋ Ny kanal' }));
+        head.appendChild(h('a', { class: 'btn btn-sm btn-outline-secondary', href: '#vy=notiser', text: 'Notiser' }));
+        rail.appendChild(head);
+
+        // Att svara på: inbjudningar, överlämningar och rapporter, överst och aldrig inblandade i sorteringen.
+        var todo = [];
+        states.forEach(function (s) {
+            (s.invites || []).forEach(function (i) { todo.push({ label: 'Inbjudan: ' + i.name, sub: multi ? s.clubName : '', name: 'inbjudan', id: i.id, href: '#vy=inbjudan&id=' + i.id, badge: 'Ny', warn: true }); });
+            (s.delegations || []).forEach(function (d) { todo.push({ label: 'Överlämning: ' + d.channelName, sub: multi ? s.clubName : '', name: 'overlamning', id: d.id, href: '#vy=overlamning&id=' + d.id, badge: 'Ny', warn: true }); });
+            if (usable(s) && s.isModerator && s.reportsOpen > 0)
+                todo.push({ label: plural(s.reportsOpen, 'rapport', 'rapporter') + ' att behandla', sub: multi ? s.clubName : '', name: 'rapporter', club: s.clubId, href: '#vy=rapporter&club=' + s.clubId, badge: String(s.reportsOpen), warn: true });
+        });
+        if (todo.length) { rail.appendChild(h('div', { class: 'kc-h', text: 'Att svara på' })); todo.forEach(function (o) { rail.appendChild(row(o)); }); }
+
+        var convs = conversations();
+        if (convs.length && (todo.length || notStarted().length)) rail.appendChild(h('div', { class: 'kc-h', text: 'Konversationer' }));
+        convs.forEach(function (x) {
+            rail.appendChild(row({ label: x.c.name, sub: multi ? x.s.clubName : (isCustom(x.c) ? plural(x.c.memberCount, 'medlem', 'medlemmar') : ''), name: 'kanal', id: x.c.id, href: '#vy=kanal&id=' + x.c.id,
+                badge: x.c.unreadLabel || null, unread: x.c.unread > 0 }));
+        });
+
+        var ns = notStarted();
+        if (ns.length) {
+            rail.appendChild(h('div', { class: 'kc-h', text: 'Inte startad än' }));
+            ns.forEach(function (o) { rail.appendChild(row({ label: o.label, sub: o.sub, note: o.note, dim: true, name: 'start', club: o.s.clubId, href: '#vy=start&club=' + o.s.clubId })); });
+        }
+        if (!convs.length && !todo.length && !ns.length) rail.appendChild(h('div', { class: 'kc-help px-3 py-2', text: 'Du är inte med i någon klubbchatt än.' }));
     }
 
     function isCustom(c) { return !!c && c.kind === 'Custom'; }
     function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
     // ── Routning ───────────────────────────────────────────────────────────────────────────
+    // Vilken klubb en vy hör till: ?club= i adressen, annars ur kanalen, inbjudan eller överlämningen som id:t pekar på.
+    function clubOfView(v) {
+        if (v.club && S.all[v.club]) return v.club;
+        var hit = 0;
+        allStates().forEach(function (s) {
+            if ((v.name === 'kanal' || v.name === 'om') && (s.channels || []).some(function (c) { return c.id === v.id; })) hit = s.clubId;
+            if (v.name === 'inbjudan' && (s.invites || []).some(function (i) { return i.id === v.id; })) hit = s.clubId;
+            if (v.name === 'overlamning' && (s.delegations || []).some(function (d) { return d.id === v.id; })) hit = s.clubId;
+        });
+        return hit;
+    }
+
     function route() {
         stopPoll();
-        var st = S.st; if (!st) return;
+        if (!S.st) return;
         var app = $('kcApp');
         showMsg('');
         if (S.flash) { showMsg(S.flash.text, S.flash.kind); S.flash = null; }   // ett besked som ska överleva ett vybyte (efter skapa, gå med, stäng)
         clear($('kcActions'));
-        if (!st.available) { app.classList.add('kc-incanal'); return viewUnavailable(); }
-        if (st.access !== 'Allowed') { app.classList.add('kc-incanal'); return viewLocked(); }
 
         var v = readHash();
         if (!v.name) {
-            if (isMobile()) { app.classList.remove('kc-incanal'); return viewListHint(); }
-            var first = (st.channels || [])[0], firstInvite = (st.invites || [])[0];
-            if (first) { history.replaceState(null, '', '#vy=kanal&id=' + first.id); v = { name: 'kanal', id: first.id }; }
-            else if (firstInvite) { history.replaceState(null, '', '#vy=inbjudan&id=' + firstInvite.id); v = { name: 'inbjudan', id: firstInvite.id }; }
-            else { history.replaceState(null, '', '#vy=oppna'); v = { name: 'oppna', id: 0 }; }
+            if (isMobile()) { app.classList.remove('kc-incanal'); renderRail(); return viewListHint(); }
+            // Dator: öppna det som hänt senast, annars det som väntar på svar, annars det som inte är startat.
+            var first = conversations()[0], todoClub = null, todo = null;
+            allStates().forEach(function (s) { if (!todo && (s.invites || [])[0]) { todo = { name: 'inbjudan', id: s.invites[0].id }; } });
+            var ns = notStarted()[0];
+            if (first) v = { name: 'kanal', id: first.c.id };
+            else if (todo) v = todo;
+            else if (ns) v = { name: 'start', id: 0, club: ns.s.clubId };
+            else { renderRail(); return viewListHint(); }
+            history.replaceState(null, '', '#vy=' + v.name + (v.id ? '&id=' + v.id : '') + (v.club ? '&club=' + v.club : ''));
         }
+        var club = clubOfView(v);
+        if (club) useClub(club);
+        else if (v.name === 'kanal' || v.name === 'om' || v.name === 'inbjudan' || v.name === 'overlamning') { renderRail(); app.classList.add('kc-incanal'); return viewListHint(); }
+
         S.view = v;
         app.classList.add('kc-incanal');
         renderRail();
+        if (v.name === 'notiser') return viewNotifications();
+        var st = S.st;
+        if (v.name === 'start' || !st.available || st.access !== 'Allowed') return viewStart();
         if (v.name === 'kanal') return viewChannel(v.id);
         if (v.name === 'inbjudan') return viewInvite(v.id);
         if (v.name === 'overlamning') return viewDelegation(v.id);
@@ -255,26 +286,56 @@
         if (v.name === 'om') return viewAbout(v.id);
         if (v.name === 'egna') return viewClubChannels();
         if (v.name === 'oppna') return viewOpen();
-        if (v.name === 'notiser') return viewNotifications();
         if (v.name === 'rapporter') return viewReports();
         if (v.name === 'rackvidd') return viewReach();
         viewListHint();
     }
 
     function viewListHint() {
-        $('kcTitle').textContent = 'Klubbchatt'; $('kcSub').textContent = S.st.clubName || '';
+        $('kcTitle').textContent = 'Klubbchatt'; $('kcSub').textContent = '';
         var body = $('kcBody'); clear(body);
-        body.appendChild(card('Välj en kanal', 'Kanalerna finns i listan.'));
+        body.appendChild(card('Välj en konversation', 'Dina kanaler finns i listan.'));
     }
 
-    // ── Ej öppen / låst läge ───────────────────────────────────────────────────────────────
-    function viewUnavailable() {
-        $('kcTitle').textContent = 'Klubbchatt'; $('kcSub').textContent = S.st.clubName || '';
-        var r = S.st.reason, body = $('kcBody'); clear(body);
-        body.appendChild(card(r === 'DpaMissing' ? 'Klubbens personuppgiftsavtal behöver godkännas först' : 'Klubbchatten är inte öppen för er klubb än',
-            r === 'DpaMissing'
-                ? 'Klubbens administratör godkänner avtalet (PUB) under klubbadmin. Därefter kan klubbchatten öppnas.'
-                : 'Vi öppnar klubbchatten för klubbarna i omgångar. Du får veta när den är öppen.'));
+    // ── Chatten är inte startad: nästa steg för just dig ────────────────────────────────────
+    // Klubbadmin godkänner personuppgiftsavtalet (PUB) i klubbadmin. När det finns startar styrelsen eller klubbadmin kanalen här. Alla andra kan be om det.
+    function askButton(st, label) {
+        var slot = h('div');
+        var btn = h('button', { class: 'btn btn-outline-primary', type: 'button', text: label || 'Be klubben starta chatten' });
+        btn.addEventListener('click', function () {
+            btn.disabled = true;
+            post('RequestStart', { clubId: st.clubId }).then(function (r) {
+                if (r.success) { clear(slot); slot.appendChild(h('p', { class: 'mb-0 text-success', role: 'status', text: 'Klart. Klubbens ansvariga har fått ett mejl. Det syns här när chatten är startad.' })); }
+                else { showMsg(r.message || 'Det gick inte.', 'warning'); btn.disabled = r.code === 'rate'; }
+            });
+        });
+        slot.appendChild(btn);
+        return slot;
+    }
+
+    function viewStart() {
+        var st = S.st, body = $('kcBody'); clear(body);
+        $('kcTitle').textContent = st.clubName; $('kcSub').textContent = 'Klubbchatt';
+        if (st.available && st.access !== 'Allowed') return viewLocked();
+        if (!st.available) {
+            if (st.isClubAdmin) {
+                body.appendChild(card('Starta klubbchatten för ' + st.clubName,
+                    'Chatten startar när klubben har godkänt personuppgiftsavtalet (PUB) med pistol.nu. Det godkänner du som klubbadmin under klubbadmin. Därefter startar du chatten här, och medlemmarna kommer in direkt.',
+                    h('div', { class: 'mt-3' }, st.clubAdminUrl ? h('a', { class: 'btn btn-primary', href: st.clubAdminUrl, text: 'Öppna klubbadmin och godkänn avtalet' }) : null)));
+            } else {
+                body.appendChild(card('Klubbchatten är inte startad än',
+                    'Klubbens administratör behöver först godkänna personuppgiftsavtalet (PUB). Det syns här när chatten är öppen.',
+                    st.isMember ? h('div', { class: 'mt-3' }, askButton(st)) : null));
+            }
+            return;
+        }
+        if ((!st.clubChannelOpened && st.canOpenClub) || st.canOpenBoard) return viewOpen();
+        if (!st.clubChannelOpened) {
+            body.appendChild(card('Chatten är nästan klar',
+                'Klubbens styrelse eller klubbadmin behöver starta den. Det syns här så fort den är öppen.', h('div', { class: 'mt-3' }, askButton(st))));
+            return;
+        }
+        viewListHint();
     }
 
     function viewLocked() {
@@ -333,7 +394,7 @@
                 h('li', { text: kind === 'Board' ? 'Styrelsens ledamöter tar bort inlägg som bryter mot klubbens regler.' : 'Ansvarig tar bort inlägg som bryter mot klubbens regler.' }),
                 h('li', { text: 'Alla ansvariga får rapporter om inlägg. Någon av er svarar inom sju dagar, annars går rapporten vidare till pistol.nu.' }),
                 h('li', { text: 'Byter styrelsen vid årsmötet går ansvaret till den nya styrelsen. Finns ingen styrelse inlagd är klubbadmin ansvarig tills ni lagt in den.' })),
-            h('p', { class: 'kc-help', text: 'Om något uppenbart olagligt blir kvar kan den som har uppsikt vara ansvarig. Därför ska ansvaret alltid ligga hos någon som kan agera. Texten granskas av jurist före lansering.' }),
+            h('p', { class: 'kc-help', text: 'Om något uppenbart olagligt blir kvar kan den som har uppsikt vara ansvarig. Därför ska ansvaret alltid ligga hos någon som kan agera.' }),
             h('label', { class: 'd-flex gap-2 align-items-start mb-3', for: 'kcAcc' + kind }, chk, h('span', { text: 'Jag har läst och godkänner för ' + who.toLowerCase() + 's räkning.' })),
             btn);
     }
@@ -700,8 +761,17 @@
         var wrap = h('div', null,
             h('p', null, h('b', { text: 'Ansvarig: ' }), st.responsibleText || 'Styrelsen'),
             h('p', { class: 'kc-help', text: 'Du ser meddelanden från den dag du gick med' + (S.cur && S.cur.historyFrom ? ', ' + dayLabel(S.cur.historyFrom).toLowerCase() : '') + '. Klubbens medlemmar ser vad du skriver. pistol.nu läser det bara om någon rapporterar det.' }));
+        // Klubbens egna vyer bor här, under Hela klubbens "Om kanalen" (som en grupps inställningar i Signal), inte som egna punkter i listan.
+        if (ch.kind === 'Club' && (st.isModerator || st.canSetWho)) {
+            var links = h('div', { class: 'd-grid gap-2' });
+            [['Klubbens egna kanaler, gallring och bildutrymme', 'egna'], ['Rapporter' + (st.reportsOpen ? ' (' + st.reportsOpen + ')' : ''), 'rapporter'], ['Räckvidd: vilka har kommit in', 'rackvidd']].forEach(function (l) {
+                links.appendChild(h('button', { class: 'btn btn-outline-secondary text-start', type: 'button', text: l[0], onclick: function () { modal('kcFormModal').hide(); go(l[1]); } }));
+            });
+            wrap.appendChild(h('h3', { class: 'h6 mt-3', text: 'Klubbens chatt' }));
+            wrap.appendChild(links);
+        }
         if (ch.canModerate) {
-            var sel = h('select', { class: 'form-select', id: 'kcMode' },
+            var sel = h('select', { class: 'form-select mt-3', id: 'kcMode' },
                 h('option', { value: 'All', text: 'Alla skriver', selected: ch.writeMode === 'All' }),
                 h('option', { value: 'AdminOnly', text: 'Bara admin skriver (medlemmar läser)', selected: ch.writeMode === 'AdminOnly' }));
             wrap.appendChild(h('label', { class: 'form-label', for: 'kcMode', text: 'Vem får skriva?' }));
@@ -901,6 +971,13 @@
     function viewNewChannel() {
         var st = S.st, body = $('kcBody'); clear(body);
         $('kcTitle').textContent = 'Ny kanal'; $('kcSub').textContent = st.clubName;
+        // Är du med i flera klubbar där du får skapa kanaler väljer du här vilken klubb kanalen ska tillhöra.
+        var makers = allStates().filter(function (s) { return usable(s) && s.createRefusal !== 'NotAllowed'; });
+        if (makers.length > 1) {
+            var pick = h('select', { class: 'form-select', id: 'kcNewClub' }, makers.map(function (s) { return h('option', { value: s.clubId, text: s.clubName, selected: s.clubId === st.clubId }); }));
+            pick.addEventListener('change', function () { location.hash = '#vy=ny&club=' + pick.value; });
+            body.appendChild(h('div', { class: 'kc-card' }, h('label', { class: 'form-label', for: 'kcNewClub', text: 'Vilken klubb ska kanalen tillhöra?' }), pick));
+        }
         if (st.createRefusal && st.createRefusal !== 'None') {
             var why = {
                 NotAllowed: 'Klubben har valt att bara styrelsen och klubbadmin skapar egna kanaler.',
@@ -1208,25 +1285,30 @@
         return card;
     }
 
-    // Inbjudningar som kommer medan sidan är öppen syns annars aldrig: rälsen läses om var minut (inte flödet).
+    // Inbjudningar, nya meddelanden och nystartade klubbar som kommer medan sidan är öppen syns annars aldrig: listan läses om var minut (inte flödet).
     setInterval(function () {
-        if (document.hidden || !S.st || !S.st.available || S.st.access !== 'Allowed') return;
-        get('State', CFG.clubId ? { clubId: CFG.clubId } : {}).then(function (st) {
-            if (!st || !st.success || !S.st) return;
-            function sig(x) {
-                return JSON.stringify([(x.invites || []).map(function (i) { return i.id; }),
-                    (x.channels || []).map(function (c) { return [c.id, c.unread, c.memberCount, c.hasResponsible]; }),
-                    (x.existence || []).map(function (e) { return [e.id, e.hasResponsible, e.memberCount]; })]);
-            }
-            if (sig(st) === sig(S.st)) return;
-            S.st = st; renderRail();
+        if (document.hidden || !S.order || !S.order.length) return;
+        function sig(x) {
+            if (!x) return '';
+            return JSON.stringify([x.available, x.access, x.clubChannelOpened, x.reportsOpen,
+                (x.invites || []).map(function (i) { return i.id; }), (x.delegations || []).map(function (d) { return d.id; }),
+                (x.channels || []).map(function (c) { return [c.id, c.unread, c.lastMessageId, c.memberCount, c.hasResponsible]; }),
+                (x.existence || []).map(function (e) { return [e.id, e.hasResponsible, e.memberCount]; })]);
+        }
+        S.order.forEach(function (id) {
+            get('State', { clubId: id }).then(function (st) {
+                if (!st || !st.success || !S.all) return;
+                if (sig(st) === sig(S.all[id])) return;
+                S.all[id] = st; if (S.st && S.st.clubId === id) S.st = st;
+                renderRail();
+            });
         });
     }, 60000);
 
     // ── Notiser och tysta kanaler ──────────────────────────────────────────────────────────
     function viewNotifications() {
         var st = S.st, body = $('kcBody'); clear(body);
-        $('kcTitle').textContent = 'Notiser och tysta kanaler'; $('kcSub').textContent = st.clubName;
+        $('kcTitle').textContent = 'Notiser och tysta kanaler'; $('kcSub').textContent = '';
         var chk = h('input', { type: 'checkbox', class: 'form-check-input', id: 'kcPush', checked: !!st.pushOn });
         chk.addEventListener('change', function () {
             post('SetPush', { enabled: String(chk.checked) }).then(function (r) { if (r.success) st.pushOn = chk.checked; else { showMsg(r.message); chk.checked = !chk.checked; } });
@@ -1240,15 +1322,18 @@
                     h('a', { class: 'btn btn-sm btn-outline-secondary', href: '/user-profile-page#notiser', text: 'Slå på notiser' }))
                 : null));
         var list = h('div', { class: 'kc-card' }, h('h2', { text: 'Tysta kanaler' }));
-        (st.channels || []).forEach(function (c) {
+        var muteList = [], multiClubs = allStates().length > 1;
+        allStates().forEach(function (s) { if (usable(s)) (s.channels || []).forEach(function (c) { muteList.push({ c: c, club: s.clubName }); }); });
+        muteList.forEach(function (x) {
+            var c = x.c;
             var sw = h('input', { type: 'checkbox', class: 'form-check-input', id: 'kcMute' + c.id, checked: !!c.muted });
             sw.addEventListener('change', function () {
                 post('Mute', { channelId: c.id, muted: String(sw.checked) }).then(function (r) { if (r.success) c.muted = sw.checked; else { showMsg(r.message); sw.checked = !sw.checked; } });
             });
-            list.appendChild(h('div', { class: 'kc-row' }, h('span', { text: c.name }),
+            list.appendChild(h('div', { class: 'kc-row' }, h('span', { text: c.name + (multiClubs ? ' · ' + x.club : '') }),
                 h('div', { class: 'form-check form-switch m-0' }, sw, h('label', { class: 'form-check-label', for: 'kcMute' + c.id, text: 'Tyst' }))));
         });
-        if (!(st.channels || []).length) list.appendChild(h('p', { class: 'kc-help mb-0', text: 'Det finns inga kanaler att tysta än.' }));
+        if (!muteList.length) list.appendChild(h('p', { class: 'kc-help mb-0', text: 'Det finns inga kanaler att tysta än.' }));
         body.appendChild(list);
     }
 
