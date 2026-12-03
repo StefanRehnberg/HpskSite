@@ -329,6 +329,9 @@ namespace HpskSite.Controllers
             authorName,
             isOwn = r.AuthorMemberId == g.MemberId && r.Kind != "System",
             isSystem = r.Kind == "System",
+            // "Ansvarig" bredvid namnet i en egen kanal (tavla 7). Bara den som är ansvarig nu; ett äldre inlägg av en som lämnat över märks inte.
+            authorIsResponsible = g.CF.Kind == ChatChannelKind.Custom && r.Kind != "System" && r.AuthorMemberId.HasValue
+                                  && g.View != null && g.View.RespKind == "Member" && g.View.RespMemberId == r.AuthorMemberId,
             body = r.Kind == "System" ? SystemText(r.SystemKey, authorName, r.Body) : r.Body,
             date = r.CreatedDate.ToString("yyyy-MM-dd"),
             time = r.CreatedDate.ToString("HH:mm"),

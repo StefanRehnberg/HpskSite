@@ -220,6 +220,7 @@ VALUES (@m, @c, @s, 0, 0, 0, GETDATE())", ("@m", member), ("@c", Club), ("@s", s
                 Assert.True(s.Leave(id, Invitee));
                 Assert.Equal("Left", s.GetMember(id, Invitee)!.EndedReason);
                 Assert.True(s.SendInvite(id, Invitee, Owner, ChatInviteDecision.ReInvite));
+                Assert.Null(s.GetMember(id, Invitee)!.JoinedDate);   // en ny inbjudan har inget gammalt golv kvar, inte ens innan hen svarat
                 Assert.True(s.AcceptInvite(id, Invitee));
                 var floor = s.ChannelView(Club, Invitee, id)!.MyJoinedDate!.Value;
                 Assert.True(floor > new DateTime(2026, 1, 1), "golvet är den NYA inbjudans godkännande, inte 2020: " + floor);
