@@ -143,6 +143,7 @@ namespace HpskSite.Services.Chat
             ("ClubChannel", "Description"), ("ClubChannel", "Rev"),
             ("ClubChannelMember", "EndedDate"), ("ClubChannelMember", "EndedByMemberId"), ("ClubChannelMember", "EndedReason"),
             ("ClubChatReport", "ImageId"),
+            ("ClubChatSetting", "PendingRetentionMonths"), ("ClubChatSetting", "PendingFromDate"),
         };
 
         /// <summary>Index som koden eller en spärr lutar sig mot (unika index är själva kapplöpningsskyddet).</summary>
