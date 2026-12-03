@@ -32,6 +32,17 @@ namespace HpskSite.Services.Chat
         public static bool CanDelete(int actorMemberId, int? authorMemberId, bool actorModerates)
             => actorModerates || (authorMemberId.HasValue && authorMemberId.Value == actorMemberId);
 
+        /// <summary>Hur länge efter att det skickats författaren får ändra texten.</summary>
+        public static readonly TimeSpan EditWindow = TimeSpan.FromHours(24);
+
+        /// <summary>
+        /// Får <paramref name="actorMemberId"/> ändra texten i meddelandet nu? Bara författaren, bara ett riktigt användarmeddelande, inte borttaget, inom <see cref="EditWindow"/> och utan rapport.
+        /// Ingen annan får ändra någons ord, inte heller den som modererar (hen kan ta bort det).
+        /// </summary>
+        public static bool CanEdit(int actorMemberId, int? authorMemberId, string kind, DateTime createdDate, DateTime now, bool deleted, bool reported)
+            => kind == "User" && !deleted && !reported && authorMemberId.HasValue && authorMemberId.Value == actorMemberId
+               && now - createdDate <= EditWindow && now >= createdDate;
+
         /// <summary>Ett systemmeddelande (inget författar-id) kan bara tas bort av den som modererar.</summary>
         public static bool IsRealUser(int? authorMemberId) => authorMemberId.HasValue;
 

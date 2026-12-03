@@ -358,13 +358,14 @@ namespace HpskSite.Controllers
             var hasOlder = rows.Count > 0 && _store.HasOlder(channelId, floor, rows[0].Id);
             var images = _store.ImagesFor(channelId, rows.Select(r => r.Id).ToList());
             var marker = g.View;
+            var reported = _store.ReportedMessageIds(rows.Where(r => r.AuthorMemberId == g.MemberId).Select(r => r.Id));
             var pictures = PicturesOf(rows.Where(r => r.Kind != "System" && r.AuthorMemberId.HasValue && !left.Contains(r.AuthorMemberId.Value)).Select(r => r.AuthorMemberId!.Value));
             var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
 
             return Json(new
             {
                 success = true,
-                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures)),
+                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures, reported)),
                 hasOlder,
                 lastMessageId = g.Channel.LastMessageId,
                 lastReadId = marker?.LastReadMessageId ?? 0,
@@ -409,13 +410,13 @@ namespace HpskSite.Controllers
             return result;
         }
 
-        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null)
+        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null)
         {
             var name = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName;
-            return DtoOf(r, g, name, image, pictures);
+            return DtoOf(r, g, name, image, pictures, reported);
         }
 
-        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null) => new
+        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null) => new
         {
             id = r.Id,
             authorName,
@@ -431,6 +432,10 @@ namespace HpskSite.Controllers
             date = r.CreatedDate.ToString("yyyy-MM-dd"),
             time = r.CreatedDate.ToString("HH:mm"),
             canDelete = r.Kind != "System" && ChatMessageRules.CanDelete(g.MemberId, r.AuthorMemberId, g.Moderator),
+            // Redigera: bara författaren, inom 24 timmar och inte om meddelandet är rapporterat. Märket "(redigerad)" syns för alla.
+            canEdit = ChatMessageRules.CanEdit(g.MemberId, r.AuthorMemberId, r.Kind, r.CreatedDate, DateTime.Now, r.DeletedDate != null, reported != null && reported.Contains(r.Id)) && ChatChannelRules.CanWrite(g.CF, g.VF),
+            edited = r.EditedDate != null,
+            editedDate = r.EditedDate?.ToString("yyyy-MM-dd HH:mm"),
             canReport = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
         };
 
@@ -472,6 +477,46 @@ namespace HpskSite.Controllers
             var row = _store.GetMessage(res.MessageId);
             if (row == null) return Fail("Meddelandet kunde inte sparas.");
             return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), null, PicturesOf(new[] { g.MemberId })) });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanWrite); BARA författaren, inom 24 timmar, inte rapporterat (ChatMessageRules.CanEdit prövas i en villkorad UPDATE)")]
+        public async Task<IActionResult> EditMessage(int channelId, int messageId, string? body)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            var refused = WriteRefusal(g);
+            if (refused != null) return refused;
+            if (Throttled($"chat-edit:{g.MemberId}", 20, TimeSpan.FromMinutes(1))) return Fail("Du ändrar för snabbt. Vänta en stund.", "rate");
+
+            var (clean, err) = SiteCommentRules.Validate(body);
+            // En bild kan stå utan text, så ett tomt meddelande är bara tillåtet när det finns en bild.
+            var hasImage = _store.ImagesFor(channelId, new List<int> { messageId }).ContainsKey(messageId);
+            string text;
+            if ((err != null || clean == null) && hasImage && string.IsNullOrWhiteSpace(body)) text = "";
+            else
+            {
+                if (err != null || clean == null) return Fail(err ?? "Skriv något först.");
+                var check = ChatMessageRules.CheckBody(clean, out text);
+                if (check != ChatBodyCheck.Ok) return Fail(check == ChatBodyCheck.Empty ? "Skriv något först." : "Meddelandet är för långt (högst 2000 tecken).");
+            }
+
+            var res = _store.EditMessage(channelId, messageId, g.MemberId, text);
+            if (res == ChatEditResult.Edited)
+            {
+                var row = _store.GetMessage(messageId);
+                if (row == null) return Fail("Meddelandet finns inte.", "notfound");
+                var images = _store.ImagesFor(channelId, new List<int> { messageId });
+                return Json(new { success = true, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(messageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), _store.ReportedMessageIds(new[] { messageId })) });
+            }
+            return res switch
+            {
+                ChatEditResult.NotFound => Fail("Meddelandet finns inte.", "notfound"),
+                ChatEditResult.Reported => Fail("Meddelandet är rapporterat och kan inte längre ändras.", "reported"),
+                ChatEditResult.TooOld => Fail("Du kan bara ändra ett meddelande de första 24 timmarna.", "toolate"),
+                _ => Fail("Du kan inte ändra det här meddelandet.", "denied"),
+            };
         }
 
         [HttpPost]

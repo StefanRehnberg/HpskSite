@@ -88,13 +88,16 @@ SELECT d.* FROM ClubChannelDelegation d JOIN ClubChannel c ON c.Id = d.ChannelId
         public ChatDelegationAccept AcceptDelegation(int delegationId, int toMemberId, string toName, bool recipientCanUseChat = true)
         {
             using var db = _open();
+            // ⚠️ Förkontrollen läser UTAN lås (NOLOCK): med läslås höll den kanalraden medan den väntade på ansvarsraden, och ett samtidigt TakeOver (som håller ansvarsraden och
+            // vill skriva kanalraden) gav ett deadlock (grafen 2026-12-03). Allt den läser prövas om i transaktionen nedan under UPDLOCK, så ett något gammalt svar här kan bara ge ett
+            // Conflict, aldrig ett fel resultat.
             var f = db.FirstOrDefault<AcceptFacts>(@"
 SELECT d.ChannelId, d.FromMemberId, d.ToMemberId, d.State,
        CASE WHEN d.ExpiresDate > SYSDATETIME() THEN 1 ELSE 0 END AS NotExpired,
        CASE WHEN c.Id IS NOT NULL AND c.Kind = N'Custom' AND c.ClosedDate IS NULL THEN 1 ELSE 0 END AS ChannelOpen,
-       CASE WHEN EXISTS (SELECT 1 FROM ClubChannelResponsibility r WHERE r.ChannelId = d.ChannelId AND r.EndedDate IS NULL AND r.ResponsibleKind = N'Member' AND r.ResponsibleMemberId = d.FromMemberId) THEN 1 ELSE 0 END AS SenderResponsible,
-       CASE WHEN EXISTS (SELECT 1 FROM ClubChannelMember m WHERE m.ChannelId = d.ChannelId AND m.MemberId = d.ToMemberId AND m.State = N'Active') THEN 1 ELSE 0 END AS RecipientActive
-  FROM ClubChannelDelegation d LEFT JOIN ClubChannel c ON c.Id = d.ChannelId WHERE d.Id = @0", delegationId);
+       CASE WHEN EXISTS (SELECT 1 FROM ClubChannelResponsibility r WITH (NOLOCK) WHERE r.ChannelId = d.ChannelId AND r.EndedDate IS NULL AND r.ResponsibleKind = N'Member' AND r.ResponsibleMemberId = d.FromMemberId) THEN 1 ELSE 0 END AS SenderResponsible,
+       CASE WHEN EXISTS (SELECT 1 FROM ClubChannelMember m WITH (NOLOCK) WHERE m.ChannelId = d.ChannelId AND m.MemberId = d.ToMemberId AND m.State = N'Active') THEN 1 ELSE 0 END AS RecipientActive
+  FROM ClubChannelDelegation d WITH (NOLOCK) LEFT JOIN ClubChannel c WITH (NOLOCK) ON c.Id = d.ChannelId WHERE d.Id = @0", delegationId);
             if (f == null || f.State != "Pending" || f.ToMemberId != toMemberId) return ChatDelegationAccept.Conflict;
             var check = ChatDelegationRules.CheckAccept(f.SenderResponsible == 1, f.RecipientActive == 1, recipientCanUseChat, f.ChannelOpen == 1, f.NotExpired == 1);
             if (check != ChatDelegationAccept.Ok) return check;

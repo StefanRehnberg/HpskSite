@@ -46,6 +46,7 @@ namespace HpskSite.Services.Chat
         public DateTime? DeletedDate { get; set; }
         public int? DeletedByMemberId { get; set; }
         public string? DeletedReason { get; set; }
+        public DateTime? EditedDate { get; set; }
     }
 
     [TableName("ChannelReadMarker")]
@@ -144,7 +145,7 @@ namespace HpskSite.Services.Chat
         {
             ("ClubChannel", "Description"), ("ClubChannel", "Rev"),
             ("ClubChannelMember", "EndedDate"), ("ClubChannelMember", "EndedByMemberId"), ("ClubChannelMember", "EndedReason"),
-            ("ClubChatReport", "ImageId"),
+            ("ClubChatReport", "ImageId"), ("ClubChatMessage", "EditedDate"),
             ("ClubChatSetting", "PendingRetentionMonths"), ("ClubChatSetting", "PendingFromDate"), ("ClubChatSetting", "ImageQuotaMB"),
         };
 

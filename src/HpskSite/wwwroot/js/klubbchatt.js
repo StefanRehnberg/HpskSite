@@ -461,7 +461,7 @@
                 else if (r.code === 'notfound') { flash('Du har inte längre tillgång till kanalen.', 'info'); history.replaceState(null, '', location.pathname + location.search); load(); }   // borttagen, utträdd eller stängd medan den var öppen
                 return;
             }
-            var sig = r.messages.map(function (m) { return m.id; }).join(',') + '|' + r.canWrite + '|' + r.readOnlyReason;
+            var sig = r.messages.map(function (m) { return m.id + (m.edited ? 'e' + m.editedDate : ''); }).join(',') + '|' + r.canWrite + '|' + r.readOnlyReason;
             cur.canWrite = r.canWrite; cur.readOnlyReason = r.readOnlyReason; cur.canModerate = r.canModerate;
             cur.hasOlder = cur.older.length ? cur.hasOlder : r.hasOlder;
             cur.historyFrom = r.historyFrom; cur.bandDismissed = r.bandDismissed;
@@ -542,9 +542,11 @@
         // Systemraden (till exempel "Per Holm ur styrelsen har gått med för att ta över ansvaret.") är en rad för alla i kanalen, ingen bubbla.
         if (m.isSystem) return h('div', { class: 'kc-sysrow', 'data-id': m.id, role: 'status' }, h('span', { text: m.body }), h('span', { class: 'kc-help ms-2', text: m.time }));
         var menuItems = [];
+        if (m.canEdit) menuItems.push(h('li', null, h('button', { class: 'dropdown-item', type: 'button', 'data-edit': m.id, text: 'Redigera', onclick: function () { editMessage(m); } })));
+        if (m.canEdit && (m.canReport || m.canDelete)) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
         if (m.canReport) menuItems.push(h('li', null, h('button', { class: 'dropdown-item', type: 'button', text: 'Rapportera', onclick: function () { reportDialog(m); } })));
         if (m.canDelete) {
-            if (menuItems.length) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
+            if (menuItems.length && menuItems[menuItems.length - 1].querySelector && !menuItems[menuItems.length - 1].querySelector('hr')) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
             menuItems.push(h('li', null, h('button', { class: 'dropdown-item text-danger', type: 'button', text: 'Ta bort', onclick: function () { deleteMessage(m); } })));
         }
         var more = null;
@@ -556,7 +558,7 @@
         return h('div', { class: 'kc-msg' + (m.isOwn ? ' own' : '') + (m.isSystem ? ' sys' : ''), 'data-id': m.id },
             (function () { var a = avatar(m.authorName, m.authorPicture, 'photo'); a.setAttribute('aria-hidden', 'true'); return a; })(),
             h('div', { class: 'kc-body' },
-                h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time })),
+                h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time }), m.edited ? h('span', { class: 'kc-help', title: 'Ändrad ' + m.editedDate, text: '(redigerad)' }) : null),
                 m.body ? h('p', { class: 'kc-text', text: m.body }) : null,
                 m.image ? imageEl(m) : null),
             more);
@@ -735,6 +737,26 @@
                 cur.lastReadSent = upTo;
                 var ch = channelOf(cur.id); if (ch) { ch.unread = 0; ch.unreadLabel = ''; renderRail(); }
             }
+        });
+    }
+
+    // Redigera: en dialog med texten förifylld (inte i flödet, som ritas om av pollen). Bara texten ändras; en bild lämnas orörd.
+    function editMessage(m) {
+        var area = h('textarea', { class: 'form-control', id: 'kcEditBody', rows: '4', maxlength: '2000', 'aria-label': 'Meddelandets text' });
+        area.value = m.body || '';
+        var wrap = h('div', null, area,
+            h('p', { class: 'kc-help mt-2 mb-0', text: 'Alla i kanalen ser att meddelandet är ändrat. Du kan ändra det i 24 timmar, och inte om det har rapporterats.' + (m.image ? ' Bilden ändras inte.' : '') }));
+        form('Redigera meddelandet', wrap, 'Spara', function () {
+            var text = area.value;
+            if (!text.trim() && !m.image) return 'Skriv något först, eller ta bort meddelandet.';
+            if (text === (m.body || '')) return null;   // ingen ändring: stäng bara
+            return post('EditMessage', { channelId: S.cur.id, messageId: m.id, body: text }).then(function (r) {
+                if (!r.success) return r.message || 'Det gick inte att spara.';
+                var cur = S.cur; if (!cur) return null;
+                [cur.latest, cur.older].forEach(function (arr) { for (var i = 0; i < arr.length; i++) if (arr[i].id === r.message.id) arr[i] = r.message; });
+                cur.sig = ''; renderFeed(false);
+                return null;
+            });
         });
     }
 
