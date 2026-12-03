@@ -206,7 +206,8 @@
         var creators = states.filter(function (s) { return usable(s) && s.createRefusal !== 'NotAllowed'; });
         var head = h('div', { class: 'kc-listhead' });
         if (creators.length) head.appendChild(h('a', { class: 'btn btn-sm btn-primary', href: '#vy=ny&club=' + creators[0].clubId, text: '＋ Ny kanal' }));
-        head.appendChild(h('a', { class: 'btn btn-sm btn-outline-secondary', href: '#vy=notiser', title: 'Dina egna inställningar för notiser från klubbchatten. Ingen annan ser dem.', text: 'Mina notiser' }));
+        // Kugghjulet öppnar dina egna inställningar för chatten (notiser och tystade kanaler). Ingen annan ser dem.
+        head.appendChild(h('a', { class: 'btn btn-sm btn-outline-secondary ms-auto', id: 'kcSettingsBtn', href: '#vy=notiser', title: 'Mina inställningar', 'aria-label': 'Mina inställningar' }, h('i', { class: 'bi bi-gear' })));
         rail.appendChild(head);
 
         // Att svara på: inbjudningar, överlämningar och rapporter, överst och aldrig inblandade i sorteringen.
@@ -1176,7 +1177,7 @@
     // ── Notiser och tysta kanaler ──────────────────────────────────────────────────────────
     function viewNotifications() {
         var st = S.st, body = $('kcBody'); clear(body);
-        $('kcTitle').textContent = 'Notiser och tysta kanaler'; $('kcSub').textContent = '';
+        $('kcTitle').textContent = 'Mina inställningar'; $('kcSub').textContent = 'Notiser och tysta kanaler';
         var chk = h('input', { type: 'checkbox', class: 'form-check-input', id: 'kcPush', checked: !!st.pushOn });
         chk.addEventListener('change', function () {
             post('SetPush', { enabled: String(chk.checked) }).then(function (r) { if (r.success) st.pushOn = chk.checked; else { showMsg(r.message); chk.checked = !chk.checked; } });
