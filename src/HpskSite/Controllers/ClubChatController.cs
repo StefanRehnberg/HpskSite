@@ -41,16 +41,21 @@ namespace HpskSite.Controllers
         private readonly ClubRosterService _roster;
         private readonly MemberNotificationPreferenceService _prefs;
         private readonly WebPushService _pushSubscriptions;
+        private readonly ChatImageStorage _images;
+        private readonly IConfiguration _config;
+        private readonly ILogger<ClubChatController> _logger;
 
         public ClubChatController(IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory,
             ServiceContext services, AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
             IMemberManager members, IMemberService memberService, ChatStore store, ChatActors actors, ChatAlerts alerts, RateCounterService rate,
             SiteSettingService settings, ChatAvailabilityService availability, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
-            ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService, WebPushService pushSubscriptions)
+            ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService, WebPushService pushSubscriptions,
+            ChatImageStorage images, IConfiguration config, ILogger<ClubChatController> logger)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
             _members = members; _memberService = memberService; _store = store; _actors = actors; _alerts = alerts; _rate = rate;
             _settings = settings; _availability = availability; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs; _pushService = pushService; _pushSubscriptions = pushSubscriptions;
+            _images = images; _config = config; _logger = logger;
         }
 
         // ── Gemensamt ──
@@ -247,6 +252,8 @@ namespace HpskSite.Controllers
                 channels, invites, existence,
                 canCreate = createRefusal == ChatCreateRefusal.None, createRefusal = createRefusal.ToString(),
                 whoCanCreate = who.ToString(), canSetWho, retentionMonths = settings.RetentionMonths, retentionPending,
+                // Bildutrymmet: klubbadmin ser hur mycket som används av kvoten (klubben kan inte köpa mer själv; sajtadmin kan höja gränsen).
+                imageUsage = canSetWho ? new { usedMb = Math.Round(_store.ImageUsageBytes(clubId) / 1048576.0, 1), limitMb = ClubQuotaBytes(clubId) / 1048576 } : null,
                 limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel, maxPerDay = ChatCustomChannelRules.MaxNewChannelsPerMemberPerDay },
                 clubChannelOpened = clubChannel != null,
                 canOpenClub, canOpenBoard = v.IsBoardMember && _store.GetClubKindChannel(clubId, "Board") == null,
@@ -295,13 +302,14 @@ namespace HpskSite.Controllers
             var rows = _store.ListMessages(channelId, floor, after > 0 ? after : null, before > 0 ? before : null);
             var left = _roster.LeftMemberIds(g.Channel!.OwnerId, rows.Where(r => r.AuthorMemberId.HasValue).Select(r => r.AuthorMemberId!.Value).Distinct().ToList());
             var hasOlder = rows.Count > 0 && _store.HasOlder(channelId, floor, rows[0].Id);
+            var images = _store.ImagesFor(channelId, rows.Select(r => r.Id).ToList());
             var marker = g.View;
             var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
 
             return Json(new
             {
                 success = true,
-                messages = rows.Select(r => Dto(r, g, left)),
+                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null)),
                 hasOlder,
                 lastMessageId = g.Channel.LastMessageId,
                 lastReadId = marker?.LastReadMessageId ?? 0,
@@ -324,13 +332,13 @@ namespace HpskSite.Controllers
             _ => stored,
         };
 
-        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left)
+        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null)
         {
             var name = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName;
-            return DtoOf(r, g, name);
+            return DtoOf(r, g, name, image);
         }
 
-        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName) => new
+        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null) => new
         {
             id = r.Id,
             authorName,
@@ -340,11 +348,28 @@ namespace HpskSite.Controllers
             authorIsResponsible = g.CF.Kind == ChatChannelKind.Custom && r.Kind != "System" && r.AuthorMemberId.HasValue
                                   && g.View != null && g.View.RespKind == "Member" && g.View.RespMemberId == r.AuthorMemberId,
             body = r.Kind == "System" ? SystemText(r.SystemKey, authorName, r.Body) : r.Body,
+            // Bilden: id och mått, aldrig filnamn. Själva filen hämtas genom Image, som prövar kanalens gate per anrop.
+            image = image == null ? null : new { id = image.ImageId, w = image.Width, h = image.Height },
             date = r.CreatedDate.ToString("yyyy-MM-dd"),
             time = r.CreatedDate.ToString("HH:mm"),
             canDelete = r.Kind != "System" && ChatMessageRules.CanDelete(g.MemberId, r.AuthorMemberId, g.Moderator),
             canReport = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
         };
+
+        /// <summary>Får anroparen skriva i kanalen? Null = ja, annars svaret med skälet. EN regel för Send och SendImage.</summary>
+        private IActionResult? WriteRefusal(ChannelCtx g)
+        {
+            if (ChatChannelRules.CanWrite(g.CF, g.VF)) return null;
+            return Fail(ChatChannelRules.ReadOnlyReason(g.CF, g.VF) switch
+            {
+                "no-responsible" => g.CF.Kind == ChatChannelKind.Custom
+                    ? "Kanalen är skrivskyddad. Be styrelsen ta över ansvaret så kan ni skriva igen."
+                    : "Kanalen är skrivskyddad tills en ansvarig godkänt den.",
+                "admin-only" => "Bara klubbens administratörer skriver i den här kanalen.",
+                "closed" => "Kanalen är stängd.",
+                _ => "Du kan inte skriva här.",
+            }, "readonly");
+        }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -353,16 +378,8 @@ namespace HpskSite.Controllers
         {
             var g = await ChannelGateAsync(channelId);
             if (g.Error != null) return g.Error;
-            if (!ChatChannelRules.CanWrite(g.CF, g.VF))
-                return Fail(ChatChannelRules.ReadOnlyReason(g.CF, g.VF) switch
-                {
-                    "no-responsible" => g.CF.Kind == ChatChannelKind.Custom
-                        ? "Kanalen är skrivskyddad. Be styrelsen ta över ansvaret så kan ni skriva igen."
-                        : "Kanalen är skrivskyddad tills en ansvarig godkänt den.",
-                    "admin-only" => "Bara klubbens administratörer skriver i den här kanalen.",
-                    "closed" => "Kanalen är stängd.",
-                    _ => "Du kan inte skriva här.",
-                }, "readonly");
+            var refused = WriteRefusal(g);
+            if (refused != null) return refused;
             if (Throttled($"chat-send:{g.MemberId}", 20, TimeSpan.FromMinutes(1)) || Throttled($"chat-send-day:{g.MemberId}", 500, TimeSpan.FromDays(1)))
                 return Fail("Du skickar för snabbt. Vänta en stund.", "rate");
 
@@ -516,6 +533,7 @@ namespace HpskSite.Controllers
                 {
                     id = r.Id, category = r.Category, body = r.BodySnapshot, authorName = r.AuthorName, channelId = r.ChannelId, channelName = channelNames[r.ChannelId],
                     reportedDate = r.CreatedDate.ToString("yyyy-MM-dd"), daysLeft = ChatMessageRules.DaysLeft(r.DueDate, now),
+                    hasImage = r.ImageId != null,   // bilden hämtas genom ReportImage (aldrig ett filnamn)
                     comment = r.Comment,   // rapportörens namn lämnas aldrig ut
                 }),
             });
@@ -680,8 +698,8 @@ namespace HpskSite.Controllers
         {
             var (err, _) = await SiteAdminAsync();
             if (err != null) return err;
-            var r = await Task.Run(() => _store.RunRetention(TimeSpan.FromMinutes(2)));
-            return Json(new { success = r.StoppedBy != "Error", r.StoppedBy, r.MessagesRetired, r.MessagesPurged, r.ReportsCleared, r.Error });
+            var r = await Task.Run(() => _store.RunRetention(TimeSpan.FromMinutes(2), _images.Deleter));
+            return Json(new { success = r.StoppedBy != "Error", r.StoppedBy, r.MessagesRetired, r.MessagesPurged, r.ImagesDeleted, r.BytesFreed, r.ReportsCleared, r.Error });
         }
 
         [HttpPost]
@@ -723,7 +741,7 @@ namespace HpskSite.Controllers
             if (r == null || ch == null) return Fail("Rapporten finns inte.", "notfound");
             _store.AuditSupportRead(ch.OwnerId, memberId, reportId);
             try { await _alerts.SupportReadAsync(ch.OwnerId, ClubName(ch.OwnerId), reportId, ChatUrl(ch.OwnerId)); } catch { /* loggas i tjänsten */ }
-            return Json(new { success = true, body = r.BodySnapshot, authorName = r.AuthorName, category = r.Category, comment = r.Comment, state = r.State });
+            return Json(new { success = true, body = r.BodySnapshot, authorName = r.AuthorName, category = r.Category, comment = r.Comment, state = r.State, hasImage = r.ImageId != null });
         }
 
         [HttpPost]

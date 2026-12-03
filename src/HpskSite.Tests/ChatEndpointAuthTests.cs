@@ -52,7 +52,7 @@ namespace HpskSite.Tests
         public void Ingen_chattaction_som_andrar_nagot_ar_en_GET()
         {
             // Läsande: State, Messages, Reports, Reach, AdminState, Invitable (sökning), ChannelMembers (medlemslistan). Allt annat ska vara POST.
-            var reads = new HashSet<string> { "State", "Messages", "Reports", "Reach", "AdminState", "Index", "Invitable", "ChannelMembers", "RetentionPreview" };
+            var reads = new HashSet<string> { "State", "Messages", "Reports", "Reach", "AdminState", "Index", "Invitable", "ChannelMembers", "RetentionPreview", "Image", "ReportImage", "AdminReportImage" };
             var bad = Actions(typeof(ClubChatController))
                 .Where(m => !reads.Contains(m.Name) && m.GetCustomAttribute<HttpPostAttribute>() == null)
                 .Select(m => m.Name).ToList();
@@ -62,7 +62,7 @@ namespace HpskSite.Tests
         [Fact]
         public void Sajtadmin_actions_gar_genom_SiteAdminAsync()
         {
-            var src = File.ReadAllText(ControllerPath());
+            var src = ControllerSource();
             var admin = AdminActions();
             Assert.True(admin.Count >= 6, "Förväntade minst sex sajtadmin-actions ur InCodeAuth-texterna, hittade " + admin.Count + " — härledningen är trasig.");
             foreach (var name in admin)
@@ -80,7 +80,7 @@ namespace HpskSite.Tests
         [Fact]
         public void Sajtadmin_kontrollen_kraver_inloggning_och_admin()
         {
-            var src = File.ReadAllText(ControllerPath());
+            var src = ControllerSource();
             var start = src.IndexOf("SiteAdminAsync()", StringComparison.Ordinal);
             // Hitta definitionen (inte första anropet)
             var def = src.IndexOf("> SiteAdminAsync()", StringComparison.Ordinal);
@@ -90,7 +90,11 @@ namespace HpskSite.Tests
             Assert.Contains("denied", body);
         }
 
+        /// <summary>Hela kontrollerns källa: huvudfilen och dess partial-filer (ClubChatController.Custom.cs m.fl.). En sajtadmin-action får stå i vilken som helst av dem.</summary>
         private static string ControllerPath([CallerFilePath] string thisFile = "") =>
             Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "HpskSite", "Controllers", "ClubChatController.cs"));
+
+        private static string ControllerSource() =>
+            string.Join("\n", Directory.GetFiles(Path.GetDirectoryName(ControllerPath())!, "ClubChatController*.cs").OrderBy(f => f, StringComparer.Ordinal).Select(File.ReadAllText));
     }
 }

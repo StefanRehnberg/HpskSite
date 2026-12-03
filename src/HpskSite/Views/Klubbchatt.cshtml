@@ -67,6 +67,12 @@
     .kc-lock { display: flex; gap: 1rem; align-items: flex-start; }
     .kc-lock .kc-ic { width: 44px; height: 44px; border-radius: 50%; background: var(--bs-secondary-bg); display: grid; place-items: center; font-size: 1.1rem; font-weight: 700; flex: 0 0 44px; }
     .kc-quote { border-left: 3px solid var(--bs-border-color); padding: .3rem .7rem; color: var(--bs-secondary-color); margin: .4rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+    /* Bilder (1b-3): bilden i bubblan, platshållare när den saknas, och förhandsvisningen före skick. */
+    .kc-photo { margin-top: .4rem; width: min(320px, 100%); }
+    .kc-photo-btn { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: .4rem; overflow: hidden; }
+    .kc-photo-img { display: block; width: 100%; height: auto; background: var(--bs-secondary-bg); border-radius: .4rem; }
+    .kc-photo-gone { padding: 1.4rem .75rem; text-align: center; color: var(--bs-secondary-color); background: var(--bs-secondary-bg); border-radius: .4rem; font-size: .88rem; }
+    .kc-imgprev-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: .4rem; border: 1px solid var(--bs-border-color); flex: 0 0 64px; }
     /* Egna kanaler (1b-1): Ansvarig-märke, systemrad, valda personer och sökträffar. */
     .kc-pill { background: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); font-size: .72rem; font-weight: 600; border-radius: 1rem; padding: .05rem .5rem; white-space: nowrap; }
     .kc-sysrow { text-align: center; color: var(--bs-secondary-color); font-size: .88rem; font-style: italic; padding: .55rem 1rem; }
@@ -150,6 +156,16 @@
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button>
                     <button type="button" class="btn btn-primary" id="kcFormOk">OK</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    @* Bilden i full storlek (klick på en bild i flödet eller i rapportvyn). Bilden hämtas genom kanalens gate, aldrig en publik adress. *@
+    <div class="modal fade" id="kcImageModal" tabindex="-1" aria-hidden="true" aria-label="Bild">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-fullscreen-sm-down">
+            <div class="modal-content">
+                <div class="modal-header border-0 pb-0"><button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+                <div class="modal-body text-center pt-0"><img id="kcImageFull" src="" alt="" style="max-width:100%;max-height:75vh;"></div>
             </div>
         </div>
     </div>

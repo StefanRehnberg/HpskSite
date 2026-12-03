@@ -5,6 +5,7 @@
 
     var CFG = window.KC_CONFIG || {};
     var BASE = '/umbraco/surface/ClubChat/';
+    var IMG = BASE + 'Image?';
     var POLL_VISIBLE_MS = 20000;
     var POLL_HIDDEN_MS = 60000;
     var S = { st: null, admin: null, cur: null, timer: null, sending: false, view: { name: '', id: 0 } };
@@ -446,7 +447,8 @@
             h('div', { class: 'kc-av', 'aria-hidden': 'true', text: m.isOwn ? 'DU' : initials(m.authorName) }),
             h('div', { class: 'kc-body' },
                 h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time })),
-                h('p', { class: 'kc-text', text: m.body })),
+                m.body ? h('p', { class: 'kc-text', text: m.body }) : null,
+                m.image ? imageEl(m) : null),
             more);
     }
 
@@ -468,27 +470,140 @@
         var writeTo = custom ? chn.name : 'klubben';
         var ta = h('textarea', { class: 'form-control', id: 'kcText', rows: '2', maxlength: '2000',
             placeholder: custom ? 'Skriv ett meddelande' : 'Skriv till klubben, till exempel: Är någon på banan i kväll?', 'aria-label': 'Skriv till ' + writeTo });
-        var btn = h('button', { class: 'btn btn-primary', type: 'button', text: 'Skicka' });
+        var btn = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcSend', text: 'Skicka' });
         var counter = h('span', { class: 'kc-help', text: '' });
         ta.addEventListener('input', function () { counter.textContent = ta.value.length > 1800 ? (2000 - ta.value.length) + ' tecken kvar' : ''; });
         ta.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); btn.click(); } });
         var pendingNonce = nonce();
+
+        // Bild: en per meddelande, text valfri. Bifoga utan `capture` (kamera ELLER bibliotek väljs av telefonen), förhandsvisning med "Ta bort bilden",
+        // förlopp och Avbryt medan den laddas upp. Klienten förminskar först; servern omkodar ändå och litar aldrig på det.
+        var picked = null;   // { blob, name, url }
+        var fileInput = h('input', { type: 'file', id: 'kcImageInput', accept: 'image/jpeg,image/png,image/webp', class: 'd-none', 'aria-label': 'Välj en bild' });
+        var attach = h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcAttach', text: 'Lägg till bild' });
+        var preview = h('div', { id: 'kcImagePreview' });
+        function clearPicked() { if (picked) URL.revokeObjectURL(picked.url); picked = null; clear(preview); fileInput.value = ''; btn.disabled = false; }
+        function drawPreview(progressBar) {
+            clear(preview);
+            if (!picked) return;
+            var remove = h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', id: 'kcImageRemove', text: 'Ta bort bilden', onclick: clearPicked });
+            preview.appendChild(h('div', { class: 'kc-imgprev d-flex gap-2 align-items-center mb-2' },
+                h('img', { src: picked.url, alt: 'Förhandsvisning av bilden du valt', class: 'kc-imgprev-thumb' }),
+                h('div', { class: 'flex-grow-1', style: 'min-width:0' }, h('div', { class: 'small text-truncate', text: picked.name }), progressBar || remove)));
+        }
+        attach.addEventListener('click', function () { fileInput.click(); });
+        fileInput.addEventListener('change', function () {
+            var f = fileInput.files && fileInput.files[0];
+            if (!f) return;
+            if (['image/jpeg', 'image/png', 'image/webp'].indexOf(f.type) < 0) { showMsg('Bara JPEG, PNG och WebP går att skicka. GIF och andra format stöds inte.'); fileInput.value = ''; return; }
+            showMsg('');
+            btn.disabled = true;
+            downscale(f).then(function (blob) {
+                if (picked) URL.revokeObjectURL(picked.url);
+                picked = { blob: blob, name: f.name, url: URL.createObjectURL(blob) };
+                btn.disabled = false; drawPreview();
+            }, function () { showMsg('Bilden gick inte att läsa. Välj en annan.'); fileInput.value = ''; btn.disabled = false; });
+        });
+
         btn.addEventListener('click', function () {
             var text = ta.value.trim();
-            if (!text || S.sending) return;
+            if ((!text && !picked) || S.sending) return;
             S.sending = true; btn.disabled = true;
-            post('Send', { channelId: cur.id, body: text, nonce: pendingNonce }).then(function (r) {
+            function done(r) {
                 S.sending = false; btn.disabled = false;
-                if (!r.success) { showMsg(r.message || 'Meddelandet gick inte iväg.'); return; }
+                if (!r.success) { if (!r.aborted) showMsg(r.message || 'Meddelandet gick inte iväg.'); if (picked) drawPreview(); return; }
                 showMsg('');
                 ta.value = ''; counter.textContent = ''; pendingNonce = nonce();
+                clearPicked();
                 cur.sig = '';           // tvinga omritning
                 fetchLatest(false).then(function () { var s = scroller(); if (s) s.scrollTop = s.scrollHeight; });
-            });
+            }
+            if (picked) {
+                var bar = h('div', { class: 'd-flex align-items-center gap-2' },
+                    h('div', { class: 'progress flex-grow-1', role: 'progressbar', 'aria-label': 'Uppladdning', style: 'height:.6rem' }, h('div', { class: 'progress-bar', id: 'kcImageProgress', style: 'width:0%' })),
+                    h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', id: 'kcImageCancel', text: 'Avbryt', onclick: function () { if (S.xhr) S.xhr.abort(); } }));
+                drawPreview(bar);
+                uploadImage(cur.id, picked.blob, picked.name, text, pendingNonce, function (p) { var el = $('kcImageProgress'); if (el) el.style.width = Math.round(p * 100) + '%'; }).then(done);
+            } else {
+                post('Send', { channelId: cur.id, body: text, nonce: pendingNonce }).then(done);
+            }
         });
         box.appendChild(h('label', { class: 'kc-help d-block mb-1', for: 'kcText', text: 'Skriv till ' + writeTo }));
         box.appendChild(ta);
-        box.appendChild(h('div', { class: 'kc-sendrow d-flex justify-content-between align-items-center mt-2 gap-2 flex-wrap' }, counter, btn));
+        box.appendChild(preview);
+        box.appendChild(fileInput);
+        box.appendChild(h('div', { class: 'kc-sendrow d-flex justify-content-between align-items-center mt-2 gap-2 flex-wrap' }, h('span', { class: 'd-flex align-items-center gap-2' }, attach, counter), btn));
+    }
+
+    // Förminskar en vald bild i webbläsaren innan den laddas upp (mobilbilder är ofta 8–12 MB): längsta sidan högst 1600 px, JPEG. Redan små bilder skickas orörda.
+    // Orienteringen tas ur EXIF av webbläsaren (imageOrientation). Servern omkodar ändå och tar bort all metadata.
+    function downscale(file) {
+        var MAX = 1600;
+        return new Promise(function (resolve, reject) {
+            if (!window.createImageBitmap) { resolve(file); return; }
+            createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bmp) {
+                var big = Math.max(bmp.width, bmp.height) > MAX;
+                if (!big && file.size <= 1500000) { if (bmp.close) bmp.close(); resolve(file); return; }
+                var scale = big ? MAX / Math.max(bmp.width, bmp.height) : 1;
+                var w = Math.max(1, Math.round(bmp.width * scale)), hgt = Math.max(1, Math.round(bmp.height * scale));
+                var canvas = document.createElement('canvas'); canvas.width = w; canvas.height = hgt;
+                var ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, hgt); ctx.drawImage(bmp, 0, 0, w, hgt);
+                if (bmp.close) bmp.close();
+                canvas.toBlob(function (blob) { blob ? resolve(blob) : resolve(file); }, 'image/jpeg', 0.85);
+            }, reject);
+        });
+    }
+
+    function uploadImage(channelId, blob, name, text, nonceValue, onProgress) {
+        return new Promise(function (resolve) {
+            var xhr = new XMLHttpRequest(), fd = new FormData();
+            fd.append('channelId', channelId); fd.append('body', text); fd.append('nonce', nonceValue);
+            // Filnamnet bär bara en ändelse som servern prövar mot innehållet: typen avgör, aldrig namnet.
+            fd.append('image', blob, blob.type === 'image/png' ? 'bild.png' : blob.type === 'image/webp' ? 'bild.webp' : 'bild.jpg');
+            xhr.open('POST', BASE + 'SendImage'); xhr.withCredentials = true;
+            xhr.setRequestHeader('RequestVerificationToken', token()); xhr.setRequestHeader('Accept', 'application/json');
+            xhr.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+            xhr.onload = function () {
+                if (xhr.status === 401 || xhr.status === 403) { resolve({ success: false, message: 'Logga in igen.' }); return; }
+                if (xhr.status === 413) { resolve({ success: false, message: 'Bilden är för stor (högst 10 MB). Förminska den och försök igen.' }); return; }
+                try { resolve(JSON.parse(xhr.responseText)); } catch (e) { resolve({ success: false, message: 'Oväntat svar från servern.' }); }
+            };
+            xhr.onerror = function () { resolve({ success: false, message: 'Uppladdningen avbröts. Kontrollera uppkopplingen och försök igen.' }); };
+            xhr.onabort = function () { resolve({ success: false, aborted: true }); };
+            S.xhr = xhr; xhr.send(fd);
+        });
+    }
+
+    // En bild i en bubbla: förhandsbilden hämtas genom Image (kanalens gate per anrop). Klick öppnar den stora. Saknas bilden (borttagen, gallrad) står en text, aldrig en trasig ikon.
+    function imageEl(m) {
+        var wrap = h('div', { class: 'kc-photo' });
+        var ratio = m.image.w && m.image.h ? Math.min(m.image.w / m.image.h, 3) : 1.33;
+        var img = h('img', { src: IMG + 'id=' + m.image.id + '&t=1', alt: 'Bild från ' + (m.isOwn ? 'dig' : m.authorName), loading: 'lazy', width: String(m.image.w || 320), height: String(m.image.h || 240),
+            class: 'kc-photo-img', style: 'aspect-ratio:' + ratio });
+        img.addEventListener('error', function () { clear(wrap); wrap.appendChild(h('div', { class: 'kc-photo-gone', text: 'Bilden är borttagen' })); });
+        var open = h('button', { class: 'kc-photo-btn', type: 'button', 'aria-label': 'Visa bilden i full storlek', onclick: function () { showImage(IMG + 'id=' + m.image.id, img.alt); } }, img);
+        wrap.appendChild(open);
+        return wrap;
+    }
+
+    // Den anmälda bilden i rapportvyn (beviset). Hämtas genom ReportImage/AdminReportImage, aldrig ett filnamn. Sajtadmins bild visas först efter ett klick, och varje visning loggas.
+    function reportImageEl(action, reportId, onClickOnly) {
+        var box = h('div', { class: 'kc-photo my-2' });
+        function show() {
+            clear(box);
+            var src = BASE + action + '?reportId=' + reportId;
+            var img = h('img', { src: src + '&t=1', alt: 'Den rapporterade bilden', class: 'kc-photo-img', style: 'aspect-ratio:1.33', width: '320', height: '240' });
+            img.addEventListener('error', function () { clear(box); box.appendChild(h('div', { class: 'kc-photo-gone', text: 'Bilden finns inte längre' })); });
+            box.appendChild(h('button', { class: 'kc-photo-btn', type: 'button', 'aria-label': 'Visa bilden i full storlek', onclick: function () { showImage(src, 'Den rapporterade bilden'); } }, img));
+        }
+        if (onClickOnly) box.appendChild(h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', id: 'kcShowReportImage', text: 'Visa bilden (loggas)', onclick: show }));
+        else show();
+        return box;
+    }
+
+    function showImage(src, alt) {
+        var el = $('kcImageFull'); el.src = src; el.alt = alt || 'Bild';
+        modal('kcImageModal').show();
     }
 
     function loadOlder() {
@@ -997,7 +1112,9 @@
         });
         card.appendChild(slot);
         drawPending();
-        card.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: 'Tiden räknas från när meddelandet skrevs. Det som är äldre tas bort automatiskt varje natt, i alla klubbens kanaler.' }));
+        card.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: 'Tiden räknas från när meddelandet skrevs. Det som är äldre tas bort automatiskt varje natt, i alla klubbens kanaler. Bilderna tas bort tillsammans med sina meddelanden.' }));
+        if (st.imageUsage) card.appendChild(h('p', { class: 'kc-help mt-1 mb-0', id: 'kcImageUsage',
+            text: 'Bildutrymme: ' + st.imageUsage.usedMb + ' av ' + st.imageUsage.limitMb + ' MB används. Utrymme frigörs när meddelanden gallras eller tas bort. Behöver klubben mer kan pistol.nu höja gränsen.' }));
         return card;
     }
 
@@ -1064,6 +1181,7 @@
                     h('div', { style: 'min-width:0;flex:1' },
                         h('b', { text: x.authorName }), h('span', { class: 'kc-help', text: (x.channelName ? ' · i kanalen ' + x.channelName : '') + ' · rapporterad ' + dayLabel(x.reportedDate).toLowerCase() }),
                         h('div', { class: 'kc-quote', text: x.body }),
+                        x.hasImage ? reportImageEl('ReportImage', x.id) : null,
                         x.comment ? h('div', { class: 'kc-help', text: 'Kommentar: ' + x.comment }) : null,
                         h('span', { class: 'kc-help', text: 'Orsak: ' + (CAT[x.category] || x.category) + ' · ' + x.daysLeft + ' dagar kvar innan den går vidare' })),
                     h('div', { class: 'd-flex gap-2 flex-wrap' },
@@ -1189,6 +1307,17 @@
             on.addEventListener('click', function () { pilot(true); }); off.addEventListener('click', function () { pilot(false); });
             body.appendChild(h('div', { class: 'kc-card' }, h('h2', { text: 'Pilotklubbar' }), h('div', { class: 'd-flex gap-2 flex-wrap' }, idIn, on, off)));
 
+            var qClub = h('input', { type: 'number', class: 'form-control', id: 'kcQuotaClub', placeholder: 'Klubbens nod-id', min: '1' });
+            var qMb = h('input', { type: 'number', class: 'form-control', id: 'kcQuotaMb', placeholder: 'MB (tomt = förval, 0 = inga bilder)', min: '0' });
+            var qSave = h('button', { class: 'btn btn-outline-primary', type: 'button', id: 'kcQuotaSave', text: 'Spara bildutrymme' });
+            qSave.addEventListener('click', function () {
+                post('SetImageQuota', { clubId: qClub.value, megabytes: qMb.value }).then(function (r) {
+                    showMsg(r.success ? 'Klart. Klubben får ' + r.limitMb + ' MB bildutrymme (' + r.usedMb + ' MB används).' : r.message, r.success ? 'success' : 'danger');
+                });
+            });
+            body.appendChild(h('div', { class: 'kc-card' }, h('h2', { text: 'Bildutrymme per klubb' }), h('div', { class: 'd-flex gap-2 flex-wrap' }, qClub, qMb, qSave),
+                h('p', { class: 'kc-help mt-2 mb-0', text: 'Förvalet är 100 MB per klubb. Bilder räknas för sig, skilt från dokumentarkivet och Hemsidan.' })));
+
             var c = h('div', { class: 'kc-card' }, h('h2', null, 'Rapporter som väntar på pistol.nu ', h('span', { class: 'kc-badge warn', text: String(a.escalated.length) })));
             if (!a.escalated.length) c.appendChild(h('p', { class: 'kc-help mb-0', text: 'Inga rapporter väntar.' }));
             a.escalated.forEach(function (e) {
@@ -1206,6 +1335,7 @@
             return post('AdminReview', { reportId: e.id, reason: reason.value }).then(function (r) {
                 if (!r.success) return r.message || 'Det gick inte.';
                 var res = h('div', null, h('p', null, h('b', { text: r.authorName }), ' · ' + (CAT[r.category] || r.category)), h('div', { class: 'kc-quote', text: r.body }),
+                    r.hasImage ? reportImageEl('AdminReportImage', e.id, true) : null,
                     r.comment ? h('p', { class: 'kc-help', text: 'Kommentar: ' + r.comment }) : null);
                 setTimeout(function () {
                     form('Rapporterat inlägg', res, 'Ta bort inlägget', function () {

@@ -22,7 +22,7 @@ namespace HpskSite.Services.Storage
         public const string AiChatIndex = "AiChatIndex";
         /// <summary>Bilderna på klubbens och kretsens egna sidor (klubbsidorna 2c). Privat: serveras bara genom SiteFileController, som prövar åtkomsten per anrop.</summary>
         public const string SitePageImages = "site-files";
-        /// <summary>Chattbilderna (klubbchatten 1b-3). Privat: serveras bara genom ClubChatController.Image, som pr�var kanalens gate per anrop. ALDRIG i PublicAreas.</summary>
+        /// <summary>Chattbilderna (klubbchatten 1b-3). Privat: serveras bara genom ClubChatController.Image, som kontrollerar kanalens gate per anrop. ALDRIG i PublicAreas.</summary>
         public const string ClubChatImages = "club-chat-images";
         // Dokumentarkivets område är konfigurerbart (DocumentArchive:StoragePath, standard "documents").
 
