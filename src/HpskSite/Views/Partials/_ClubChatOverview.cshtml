@@ -25,7 +25,16 @@
     <div id="ccoAttention"></div>
     <div id="ccoWho" class="mb-4"></div>
     <div id="ccoList"></div>
-    <div id="ccoSettings" class="mt-4"></div>
+
+    <div class="modal fade" id="ccoSettingsModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header"><h5 class="modal-title"><i class="bi bi-sliders me-2"></i>Inställningar för klubbens chatt</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+                <div class="modal-body" id="ccoSettings"></div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Stäng</button></div>
+            </div>
+        </div>
+    </div>
 
     <div class="modal fade" id="ccoConfirmModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
@@ -130,6 +139,7 @@
         var chat = '';
         if (d.canStart) chat += item('start', 'bi-play-circle', 'Starta klubbchatten');
         if (d.started && d.canOpen) chat += '<li><a class="dropdown-item" href="' + esc(d.url) + '"><i class="bi bi-chat-dots me-2"></i>Öppna chatten</a></li>';
+        if (d.available && d.canSettings) chat += item('settings', 'bi-sliders', 'Inställningar för chatten…');
         if (chat) h += '<li><h6 class="dropdown-header">Chatten</h6></li>' + chat;
         var members = '';
         if (d.started && !d.readOnly) members += item('invite', 'bi-envelope', 'Bjud in medlemmarna');
@@ -150,6 +160,9 @@
                 plural(d.reportsOpen, 'inlägg har anmälts', 'inlägg har anmälts') + ' av medlemmar och väntar på att ni tar ställning. Ansvariga ska svara inom sju dagar.</span>' +
                 '<a class="btn btn-sm btn-outline-secondary" href="' + esc(d.url) + '#vy=rapporter&club=' + clubId + '" target="_blank" rel="noopener">Behandla →</a></div>';
         } else box.innerHTML = '';
+        var p = d.retentionPending;
+        if (p && d.canSettings) box.innerHTML += '<div class="alert alert-info py-2 d-flex flex-wrap justify-content-between align-items-center gap-2"><span><strong>En förkortning väntar:</strong> meddelanden äldre än ' + p.months + ' månader tas bort ' + shortDate(p.from) + ' (' + plural(p.messages, 'meddelande', 'meddelanden') + '). Fram till dess kan du ångra dig.</span>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" data-act="settings">Öppna inställningarna</button></div>';
     }
 
     // ── Vilka kan vara med? Siffrorna med ord, och vad man kan göra åt dem ──
@@ -227,7 +240,7 @@
     function renderSettings(d) {
         var box = $('ccoSettings');
         if (!d.available || !d.canSettings) { box.innerHTML = ''; return; }
-        var h = '<h6 class="mb-2">Inställningar för klubbens chatt</h6><div class="row g-4"><div class="col-lg-6"><p class="fw-semibold mb-1">Hur länge sparas meddelanden?</p>';
+        var h = '<div class="row g-4"><div class="col-lg-6"><p class="fw-semibold mb-1">Hur länge sparas meddelanden?</p>';
         [3, 6, 12].forEach(function (m) { h += radioRow('ccoRet', m, m + ' månader', m === 12 ? 'Förval. Gäller alla kanaler i klubben.' : '', d.retentionMonths === m); });
         h += '<div id="ccoRetBand">' + pendingBand(d) + '</div>' +
             '<p class="small text-muted mb-0">Tiden räknas från när meddelandet skrevs. Det som är äldre tas bort automatiskt varje natt, i alla klubbens kanaler, och bilderna tas bort tillsammans med sina meddelanden. Väljer ni en längre tid gäller det direkt. Väljer ni en kortare tid visas först hur mycket som försvinner, och det tas bort först efter tre dagar.</p></div>' +
@@ -246,7 +259,7 @@
             if (r.change !== 'Shorten') {
                 post('SetRetention', { clubId: clubId, months: m, confirmed: 'false' }).then(function (x) {
                     if (!x.success) { msg(x.message || 'Det gick inte att spara.', 'danger'); renderSettings(data); return; }
-                    data.retentionMonths = m; data.retentionPending = null; renderSettings(data); msg('Sparat. Meddelanden sparas ' + m + ' månader.');
+                    data.retentionMonths = m; data.retentionPending = null; renderSettings(data); renderAttention(data); msg('Sparat. Meddelanden sparas ' + m + ' månader.');
                 });
                 return;
             }
@@ -270,14 +283,14 @@
             var m = parseInt(b.getAttribute('data-months'), 10); b.disabled = true;
             post('SetRetention', { clubId: clubId, months: m, confirmed: 'true' }).then(function (x) {
                 if (!x.success) { msg(x.message || 'Det gick inte att spara.', 'danger'); b.disabled = false; return; }
-                data.retentionPending = { months: m, from: x.effectiveFrom, messages: x.messages }; renderSettings(data);
+                data.retentionPending = { months: m, from: x.effectiveFrom, messages: x.messages }; renderSettings(data); renderAttention(data);
                 msg('Förkortningen är sparad. Det som är äldre än ' + m + ' månader tas bort ' + shortDate(x.effectiveFrom) + '. Du kan ångra dig fram till dess.', 'warning');
             });
         } else if (b.id === 'ccoRetUndo') {
             b.disabled = true;
             post('CancelRetentionChange', { clubId: clubId }).then(function (r) {
                 if (!r.success) { msg(r.message || 'Det gick inte.', 'danger'); b.disabled = false; return; }
-                data.retentionPending = null; renderSettings(data); msg('Förkortningen är ångrad. Inget tas bort.');
+                data.retentionPending = null; renderSettings(data); renderAttention(data); msg('Förkortningen är ångrad. Inget tas bort.');
             });
         }
     });
@@ -333,6 +346,7 @@
         ev.preventDefault();
         var act = a.getAttribute('data-act');
         if (act === 'start') openStart();
+        else if (act === 'settings') bootstrap.Modal.getOrCreateInstance($('ccoSettingsModal')).show();
         else if (act === 'takeover') takeOver(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
         else if (act === 'close') closeChannel(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
         else if (act === 'invite') {
