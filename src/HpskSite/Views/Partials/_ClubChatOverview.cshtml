@@ -116,7 +116,7 @@
         if (members) h += (h ? '<li><hr class="dropdown-divider"></li>' : '') + '<li><h6 class="dropdown-header">Medlemmar</h6></li>' + members;
         var rules = '';
         if (d.started && d.canOpen) {
-            rules += linkItem(d.url + '#vy=egna&club=' + clubId, 'bi-sliders', 'Klubbens egna kanaler och hur länge meddelanden sparas…');
+            rules += linkItem(d.url + '#vy=egna&club=' + clubId, 'bi-sliders', 'Inställningar i chatten: egna kanaler och hur länge meddelanden sparas…');
             if (d.reportsOpen > 0) rules += linkItem(d.url + '#vy=rapporter&club=' + clubId, 'bi-flag', 'Anmälda inlägg (' + d.reportsOpen + ')…');
         }
         if (rules) h += (h ? '<li><hr class="dropdown-divider"></li>' : '') + '<li><h6 class="dropdown-header">Klubbens regler</h6></li>' + rules;

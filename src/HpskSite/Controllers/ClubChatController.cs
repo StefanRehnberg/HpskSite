@@ -173,10 +173,11 @@ namespace HpskSite.Controllers
             if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
             if (Throttled($"chat-state:{memberId}", PollLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
 
-            var row = _props.Read(new[] { "primaryClubId" }, new[] { memberId }).FirstOrDefault();
+            var row = _props.Read(new[] { "primaryClubId", "memberClubIds" }, new[] { memberId }).FirstOrDefault();
             var clubs = row?.AllClubIds ?? new List<int>();
-            if (clubId <= 0) clubId = clubs.FirstOrDefault();
-            if (clubId <= 0 || !clubs.Contains(clubId)) return Fail("Du är inte medlem i någon klubb.", "noclub");
+            // En länk kan peka på en klubb du inte är medlem i (till exempel från klubbadminpanelen när du administrerar klubben): då visas dina egna klubbar i stället.
+            if (clubId <= 0 || !clubs.Contains(clubId)) clubId = clubs.FirstOrDefault();
+            if (clubId <= 0) return Fail("Du är inte medlem i någon klubb.", "noclub");
 
             var avail = await AvailabilityAsync(clubId);
             var clubName = ClubName(clubId);
