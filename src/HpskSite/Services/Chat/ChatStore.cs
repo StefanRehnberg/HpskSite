@@ -178,33 +178,7 @@ namespace HpskSite.Services.Chat
             return missing;
         }
 
-        /// <summary>Har någon klubb valts för piloten? False när tabellen saknas.</summary>
-        public bool HasPilotClubs()
-        {
-            using var db = _open();
-            if (db.ExecuteScalar<int>("SELECT COUNT(*) FROM sys.tables WHERE name = N'ClubChatSetting'") == 0) return false;
-            return db.ExecuteScalar<int>("SELECT COUNT(*) FROM ClubChatSetting") > 0;
-        }
-
         // ── Klubbens inställningar ──
-
-        public bool IsPilotEnabled(int clubId)
-        {
-            using var db = _open();
-            return db.FirstOrDefault<bool?>("SELECT PilotEnabled FROM ClubChatSetting WHERE ClubId = @0", clubId) ?? false;
-        }
-
-        public void SetPilot(int clubId, bool enabled)
-        {
-            using var db = _open();
-            db.Execute(@"
-SET XACT_ABORT ON; BEGIN TRANSACTION;
-IF EXISTS (SELECT 1 FROM ClubChatSetting WITH (UPDLOCK, HOLDLOCK) WHERE ClubId = @0)
-    UPDATE ClubChatSetting SET PilotEnabled = @1, UpdatedDate = SYSDATETIME() WHERE ClubId = @0;
-ELSE
-    INSERT INTO ClubChatSetting (ClubId, PilotEnabled) VALUES (@0, @1);
-COMMIT TRANSACTION;", clubId, enabled);
-        }
 
         // ── Kanaler ──
 

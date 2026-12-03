@@ -1359,19 +1359,6 @@
         get('AdminState').then(function (a) {
             if (!a.success) { body.appendChild(card('Bara sajtadministratörer', a.message)); return; }
             S.admin = a; renderRail();
-            var sel = h('select', { class: 'form-select', id: 'kcSiteMode' },
-                [['off', 'Av (all data bevaras)'], ['pilot', 'Pilot (bara valda klubbar)'], ['on', 'På (alla klubbar med godkänt avtal)']].map(function (o) { return h('option', { value: o[0], text: o[1], selected: a.mode === o[0] }); }));
-            sel.addEventListener('change', function () { post('SetMode', { mode: sel.value }).then(function (r) { showMsg(r.success ? 'Läget är ' + r.mode + '.' : r.message, r.success ? 'success' : 'danger'); }); });
-            body.appendChild(h('div', { class: 'kc-card' }, h('h2', { text: 'Brytare' }), h('label', { class: 'form-label', for: 'kcSiteMode', text: 'Klubbchatten på sajten' }), sel,
-                h('p', { class: 'kc-help mt-2 mb-0', text: 'Förval är Av. Varje klubb behöver dessutom ha godkänt PUB-avtalet.' })));
-
-            var idIn = h('input', { type: 'number', class: 'form-control', id: 'kcPilotId', placeholder: 'Klubbens nod-id', min: '1' });
-            var on = h('button', { class: 'btn btn-outline-primary', type: 'button', text: 'Lägg till i piloten' });
-            var off = h('button', { class: 'btn btn-outline-secondary', type: 'button', text: 'Ta bort ur piloten' });
-            function pilot(enabled) { post('SetPilot', { clubId: idIn.value, enabled: String(enabled) }).then(function (r) { showMsg(r.success ? 'Klart.' : r.message, r.success ? 'success' : 'danger'); }); }
-            on.addEventListener('click', function () { pilot(true); }); off.addEventListener('click', function () { pilot(false); });
-            body.appendChild(h('div', { class: 'kc-card' }, h('h2', { text: 'Pilotklubbar' }), h('div', { class: 'd-flex gap-2 flex-wrap' }, idIn, on, off)));
-
             var qClub = h('input', { type: 'number', class: 'form-control', id: 'kcQuotaClub', placeholder: 'Klubbens nod-id', min: '1' });
             var qMb = h('input', { type: 'number', class: 'form-control', id: 'kcQuotaMb', placeholder: 'MB (tomt = förval, 0 = inga bilder)', min: '0' });
             var qSave = h('button', { class: 'btn btn-outline-primary', type: 'button', id: 'kcQuotaSave', text: 'Spara bildutrymme' });

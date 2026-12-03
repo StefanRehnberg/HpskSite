@@ -43,9 +43,6 @@ namespace HpskSite.Services.Chat
             if (!_scopeFactory.MayRunScheduled("chat-sweep")) return;
             using var scope = _scopeFactory.CreateScope();
             var sp = scope.ServiceProvider;
-            var availability = sp.GetRequiredService<ChatAvailabilityService>();
-            if (availability.Mode() == ChatSiteMode.Off) return;
-
             var dbLock = sp.GetRequiredService<DatabaseLock>();
             using var lease = await dbLock.TryAcquireAsync("chat-sweep", TimeSpan.Zero, ct);
             if (lease == null) return;   // en annan instans kör varvet

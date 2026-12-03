@@ -693,7 +693,7 @@ namespace HpskSite.Controllers
             }).ToList();
             return Json(new
             {
-                success = true, mode = ChatMode.ToText(ChatMode.Parse(_settings.Get(ChatMode.SettingKey, "off"))),
+                success = true,
                 escalated = escalated.Select(e => new { e.id, e.category, e.clubId, clubName = e.clubId > 0 ? ClubName(e.clubId) : "", e.reportedDate }),
             });
         }
@@ -720,30 +720,6 @@ namespace HpskSite.Controllers
             if (err != null) return err;
             var r = await Task.Run(() => _store.RunRetention(TimeSpan.FromMinutes(2), _images.Deleter));
             return Json(new { success = r.StoppedBy != "Error", r.StoppedBy, r.MessagesRetired, r.MessagesPurged, r.ImagesDeleted, r.BytesFreed, r.ReportsCleared, r.Error });
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync)")]
-        public async Task<IActionResult> SetMode(string mode)
-        {
-            var (err, memberId) = await SiteAdminAsync();
-            if (err != null) return err;
-            var parsed = ChatMode.Parse(mode);
-            _settings.Set(ChatMode.SettingKey, ChatMode.ToText(parsed), memberId);
-            return Json(new { success = true, mode = ChatMode.ToText(parsed) });
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync)")]
-        public async Task<IActionResult> SetPilot(int clubId, bool enabled)
-        {
-            var (err, _) = await SiteAdminAsync();
-            if (err != null) return err;
-            if (clubId <= 0) return Fail("Okänd klubb.");
-            _store.SetPilot(clubId, enabled);
-            return Json(new { success = true });
         }
 
         /// <summary>Stödläge: orsak krävs (minst 10 tecken), åtkomsten loggas i SiteAudit och klubbens ansvariga får mejl. Först då lämnas texten ut.</summary>
