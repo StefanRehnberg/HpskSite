@@ -153,6 +153,7 @@
         $('kcTitle').textContent = 'Klubbchatt'; $('kcSub').textContent = '';
         document.getElementById('kcApp').classList.add('kc-incanal');
         var body = $('kcBody'); clear(body);
+        if (st.code === 'noclub') { body.appendChild(card('Klubbchatten är för klubbens medlemmar', 'Du är inte medlem i någon klubb, så det finns ingen chatt att öppna här. Är du administratör hittar du översikten över klubbens chatt under Klubbchatt i klubbadminpanelen.', h('a', { class: 'btn btn-outline-secondary mt-3', href: '/' }, 'Till startsidan'))); return; }
         body.appendChild(card(st.code === 'login' ? 'Logga in för att använda klubbchatten' : 'Klubbchatten kunde inte öppnas',
             st.message || 'Något gick fel. Försök igen om en stund.'));
     }

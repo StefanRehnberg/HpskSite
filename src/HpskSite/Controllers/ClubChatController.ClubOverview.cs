@@ -70,6 +70,9 @@ namespace HpskSite.Controllers
                 canStart = avail == ChatAvailability.Available && !opened && canStartRole,
                 canStartBoard = avail == ChatAvailability.Available && !boardOpened && canStartRole && viewer!.IsBoardMember,
                 needsPersonNumber, isMember = member, readOnly = !canStartRole,
+                // Får betraktaren öppna chatten och dess vyer? Kräver att man är medlem och tillåten (en administratör som inte är medlem ser bara översikten).
+                canOpen = member && viewer!.Access == ChatAccessDecision.Allowed,
+                isBoardMember = member && viewer!.IsBoardMember,
                 channels, reach,
                 reportsOpen = _store.OpenReportsForClub(clubId).Count,
                 retentionMonths = settings.RetentionMonths,
