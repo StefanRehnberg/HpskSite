@@ -144,6 +144,7 @@
         var members = '';
         if (d.started && !d.readOnly) members += item('invite', 'bi-envelope', 'Bjud in medlemmarna');
         if (d.started && d.canOpen && d.reach && d.reach.missingPersonNumber > 0) members += item('remind', 'bi-bell', 'Påminn dem som saknar personnummer');
+        if (d.started && d.canOpen) members += item('remindunread', 'bi-bell', 'Påminn dem som inte läst') + linkItem(d.url + '#vy=rackvidd&club=' + clubId, 'bi-people', 'Se vilka som saknar personnummer eller notiser…');
         if (members) h += (h ? '<li><hr class="dropdown-divider"></li>' : '') + '<li><h6 class="dropdown-header">Medlemmar</h6></li>' + members;
         var reports = '';
         if (d.started && d.canOpen && d.reportsOpen > 0) reports += linkItem(d.url + '#vy=rapporter&club=' + clubId, 'bi-flag', 'Anmälda inlägg (' + d.reportsOpen + ')…');
@@ -187,6 +188,7 @@
         var h = '';
         if (!d.canOpen || c.closed) return h;
         if (c.kind === 'Club') h += '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=kanal&id=' + c.id + '"><i class="bi bi-chat-dots me-2"></i>Öppna kanalen</a></li>';
+        if (c.kind === 'Club') h += '<li><a class="dropdown-item" href="#" data-act="writemode" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-pencil me-2"></i>Vem får skriva…</a></li>';
         if (c.canTakeOver) h += '<li><a class="dropdown-item" href="#" data-act="takeover" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-person-check me-2"></i>Ta över ansvaret…</a></li>';
         if (c.canClose) h += '<li><a class="dropdown-item text-danger" href="#" data-act="close" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-x-circle me-2"></i>Stäng kanalen…</a></li>';
         return h;
@@ -310,6 +312,24 @@
             if (err) { $('ccoConfirmErr').textContent = err; ok.disabled = false; } else bootstrap.Modal.getOrCreateInstance(confirmEl).hide();
         }).catch(function () { $('ccoConfirmErr').textContent = 'Det gick inte. Försök igen.'; ok.disabled = false; });
     });
+    // Vem som får skriva i Hela klubben: en inställning för kanalen, så den bor här och inte i chatten.
+    function writeMode(id, name) {
+        var c = (data.channels || []).filter(function (x) { return x.id === id; })[0] || {};
+        var body = '<label class="d-flex gap-2 align-items-start border rounded p-2 mb-2"><input type="radio" class="form-check-input mt-1" name="ccoWm" value="All"' + (c.adminOnly ? '' : ' checked') + '><span><strong>Alla skriver</strong><small class="d-block text-muted">Alla medlemmar som är med i chatten kan skriva i kanalen.</small></span></label>' +
+            '<label class="d-flex gap-2 align-items-start border rounded p-2"><input type="radio" class="form-check-input mt-1" name="ccoWm" value="AdminOnly"' + (c.adminOnly ? ' checked' : '') + '><span><strong>Bara ansvariga skriver</strong><small class="d-block text-muted">Medlemmarna läser, men bara klubbens ansvariga kan skriva. Bra för information från styrelsen.</small></span></label>';
+        confirmDialog('Vem får skriva i ' + name + '?', body, 'Spara', false, null, function () {
+            var m = document.querySelector('#ccoConfirmModal input[name="ccoWm"]:checked');
+            return post('SetWriteMode', { channelId: id, mode: m ? m.value : 'All' }).then(function (r) { if (!r.success) return r.message || 'Det gick inte att spara.'; load('Sparat.'); return null; });
+        });
+    }
+    function remindUnread() {
+        confirmDialog('Påminn dem som inte läst', '<p class="mb-0">Ett mejl går till de medlemmar som har olästa meddelanden i Hela klubben. Mejlet säger bara att det finns nytt, inte vad. Det går högst en gång per dygn.</p>', 'Skicka påminnelse', false, null, function () {
+            return post('RemindUnread', { clubId: clubId }).then(function (x) {
+                if (!x.success) return x.message || 'Det gick inte att skicka.';
+                load('Påminnelsen är skickad till ' + plural(x.sent, 'medlem', 'medlemmar') + '.' + (x.capped ? ' Det fanns fler än ' + x.max + '; resten fick ingen. Försök igen i morgon.' : '')); return null;
+            });
+        });
+    }
     function closeChannel(id, name) {
         confirmDialog('Stäng kanalen ' + name + '?', '<p class="mb-0">Kanalen blir skrivskyddad och försvinner ur listan för medlemmarna. Innehållet tas bort enligt klubbens gallringstid. Den kan inte öppnas igen.</p>', 'Stäng kanalen', true, null, function () {
             return post('CloseChannel', { channelId: id }).then(function (r) { if (!r.success) return r.message || 'Det gick inte att stänga kanalen.'; load('Kanalen ' + name + ' är stängd.'); return null; });
@@ -347,6 +367,8 @@
         var act = a.getAttribute('data-act');
         if (act === 'start') openStart();
         else if (act === 'settings') bootstrap.Modal.getOrCreateInstance($('ccoSettingsModal')).show();
+        else if (act === 'writemode') writeMode(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
+        else if (act === 'remindunread') remindUnread();
         else if (act === 'takeover') takeOver(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
         else if (act === 'close') closeChannel(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
         else if (act === 'invite') {

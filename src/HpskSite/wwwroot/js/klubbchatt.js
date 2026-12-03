@@ -416,8 +416,6 @@
 
         var acts = $('kcActions');
         acts.appendChild(h('span', { class: 'kc-state ' + (ch.writeMode === 'AdminOnly' ? 'wait' : 'blue'), text: ch.writeMode === 'AdminOnly' ? 'Bara admin skriver' : 'Alla skriver' }));
-        acts.appendChild(h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', text: ch.muted ? 'Slå på ljud' : 'Tysta kanalen',
-            onclick: function () { post('Mute', { channelId: ch.id, muted: String(!ch.muted) }).then(function (r) { if (r.success) { ch.muted = !ch.muted; route(); } else showMsg(r.message); }); } }));
         acts.appendChild(h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', text: 'Om kanalen',
             onclick: function () { if (isCustom(ch)) go('om', ch.id); else aboutChannel(ch); } }));
 
@@ -762,30 +760,21 @@
         var wrap = h('div', null,
             h('p', null, h('b', { text: 'Ansvarig: ' }), st.responsibleText || 'Styrelsen'),
             h('p', { class: 'kc-help', text: 'Du ser meddelanden från den dag du gick med' + (S.cur && S.cur.historyFrom ? ', ' + dayLabel(S.cur.historyFrom).toLowerCase() : '') + '. Klubbens medlemmar ser vad du skriver. pistol.nu läser det bara om någon rapporterar det.' }));
-        // Klubbens egna vyer bor här, under Hela klubbens "Om kanalen" (som en grupps inställningar i Signal), inte som egna punkter i listan.
-        if (ch.kind === 'Club' && (st.isModerator || st.canSetWho)) {
-            var links = h('div', { class: 'd-grid gap-2' });
-            [['Klubbens egna kanaler, gallring och bildutrymme', 'egna'], ['Rapporter' + (st.reportsOpen ? ' (' + st.reportsOpen + ')' : ''), 'rapporter'], ['Räckvidd: vilka har kommit in', 'rackvidd']].forEach(function (l) {
-                links.appendChild(h('button', { class: 'btn btn-outline-secondary text-start', type: 'button', text: l[0], onclick: function () { modal('kcFormModal').hide(); go(l[1]); } }));
-            });
-            wrap.appendChild(h('h3', { class: 'h6 mt-3', text: 'Klubbens chatt' }));
-            wrap.appendChild(links);
-        }
-        if (ch.canModerate) {
-            var sel = h('select', { class: 'form-select mt-3', id: 'kcMode' },
-                h('option', { value: 'All', text: 'Alla skriver', selected: ch.writeMode === 'All' }),
-                h('option', { value: 'AdminOnly', text: 'Bara admin skriver (medlemmar läser)', selected: ch.writeMode === 'AdminOnly' }));
-            wrap.appendChild(h('label', { class: 'form-label', for: 'kcMode', text: 'Vem får skriva?' }));
-            wrap.appendChild(sel);
-            form('Om kanalen', wrap, 'Spara', function () {
-                return post('SetWriteMode', { channelId: ch.id, mode: sel.value }).then(function (r) {
-                    if (!r.success) return r.message || 'Det gick inte att spara.';
-                    ch.writeMode = sel.value; load(); return null;
-                });
-            });
-        } else {
-            form('Om kanalen', wrap, 'Stäng', function () { return null; });
-        }
+        wrap.appendChild(muteRow(ch));
+        // Klubbens inställningar (vem som får skriva, hur länge meddelanden sparas, egna kanaler …) hanteras på klubbens adminsida, inte här.
+        if (ch.canModerate && st.clubAdminUrl) wrap.appendChild(h('p', { class: 'kc-help mt-3 mb-0' }, 'Vem som får skriva, hur länge meddelanden sparas och klubbens andra inställningar ändras i ',
+            h('a', { href: st.clubAdminUrl.replace(/#.*$/, '') + '#clubAdmin/clubChat', text: 'klubbadminpanelen under Klubbchatt' }), '.'));
+        form('Om kanalen', wrap, 'Stäng', function () { return null; });
+    }
+
+    // Tysta notiser från en kanal: en personlig inställning, så den bor i Om kanalen (som i Signal), inte som en egen knapp bredvid flödet.
+    function muteRow(ch) {
+        var sw = h('input', { type: 'checkbox', class: 'form-check-input', id: 'kcMuteSw', checked: !!ch.muted });
+        sw.addEventListener('change', function () {
+            post('Mute', { channelId: ch.id, muted: String(sw.checked) }).then(function (r) { if (r.success) ch.muted = sw.checked; else { showMsg(r.message); sw.checked = !sw.checked; } });
+        });
+        return h('div', { class: 'form-check form-switch mt-3' }, sw, h('label', { class: 'form-check-label', for: 'kcMuteSw', text: 'Tysta notiser från den här kanalen' }),
+            h('small', { class: 'd-block kc-help', text: 'Du får ingen notis när något nytt skrivs, men kanalen finns kvar och du kan läsa den som vanligt. Gäller bara dig.' }));
     }
 
     // ── Poll ───────────────────────────────────────────────────────────────────────────────
@@ -1055,6 +1044,7 @@
                 kv('Gallring', 'Meddelanden äldre än ' + (ch.retentionMonths || 12) + ' månader tas bort automatiskt. Klubben bestämmer tiden.'),
                 kv('Styrelsen', 'Kan inte läsa kanalen. Den kan ta över ansvaret om ansvarig saknas, eller stänga kanalen.'),
                 kv('Du ser', 'Meddelanden från den dag du gick med' + (S.cur && S.cur.historyFrom ? ', ' + dayLabel(S.cur.historyFrom).toLowerCase() : '')));
+            rules.appendChild(muteRow(ch));
             if (ch.canModerate) {
                 var sel = h('select', { class: 'form-select form-select-sm w-auto', id: 'kcMode' },
                     h('option', { value: 'All', text: 'Alla skriver', selected: ch.writeMode === 'All' }),
