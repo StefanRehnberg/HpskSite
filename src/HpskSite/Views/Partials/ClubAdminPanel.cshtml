@@ -33,6 +33,8 @@
          Shown only while the DPA is NOT yet accepted. Once accepted, this stays hidden and the
          status moves into the Medlemmar → Åtgärder menu (#dpaStatusModal). -->
     <div id="dpaGate" class="mb-4" style="display:none;"></div>
+    @* Klubbchatten: startknappen, vägen in och "bjud in medlemmarna" ligger här, bredvid avtalet (ClubChat/State avgör läget). *@
+    @await Html.PartialAsync("_ClubChatStartCard")
 
     <!-- Plain-language "what is this" explanation for the DPA banner -->
     <div class="modal fade" id="dpaInfoModal" tabindex="-1" aria-hidden="true">
