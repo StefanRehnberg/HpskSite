@@ -202,7 +202,7 @@ namespace HpskSite.Controllers
                 bool member = closedViewer != null && closedViewer.Access != ChatAccessDecision.NotMember;
                 return Json(new
                 {
-                    success = true, available = false, reason = avail.ToString(), clubId, clubName, clubs = clubList,
+                    success = true, available = false, reason = avail.ToString(), clubId, clubName, clubShortName = HpskSite.Helpers.ClubNameHelper.Shorten(clubName), clubs = clubList,
                     isMember = member, isClubAdmin = member && closedViewer!.IsClubAdmin, isBoardMember = member && closedViewer!.IsBoardMember,
                     clubAdminUrl = ClubAdminUrl(clubId), logoUrl = ClubLogoUrl(clubId),
                 });
@@ -212,7 +212,7 @@ namespace HpskSite.Controllers
             if (v == null || v.Access == ChatAccessDecision.NotMember || v.Access == ChatAccessDecision.NotApproved || v.Access == ChatAccessDecision.Locked)
                 return Fail("Du har inte tillgång till klubbchatten.", "denied");
             if (v.Access != ChatAccessDecision.Allowed)
-                return Json(new { success = true, available = true, access = v.Access.ToString(), clubId, clubName, clubs = clubList });
+                return Json(new { success = true, available = true, access = v.Access.ToString(), clubId, clubName, clubShortName = HpskSite.Helpers.ClubNameHelper.Shorten(clubName), logoUrl = ClubLogoUrl(clubId), clubAdminUrl = ClubAdminUrl(clubId), clubs = clubList });
 
             // Tre listor ur EN fråga: kanalerna jag läser, inbjudningarna jag fått (aldrig innehåll) och — för styrelsen — egna kanaler som finns men som den inte läser.
             var channels = new List<object>();
@@ -311,7 +311,7 @@ namespace HpskSite.Controllers
                 limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel, maxPerDay = ChatCustomChannelRules.MaxNewChannelsPerMemberPerDay },
                 clubChannelOpened = clubChannel != null,
                 canOpenClub, canOpenBoard = v.IsBoardMember && _store.GetClubKindChannel(clubId, "Board") == null,
-                clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn, clubAdminUrl = ClubAdminUrl(clubId), logoUrl = ClubLogoUrl(clubId),
+                clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn, clubAdminUrl = ClubAdminUrl(clubId), logoUrl = ClubLogoUrl(clubId), clubShortName = HpskSite.Helpers.ClubNameHelper.Shorten(clubName),
                 responsibleText = v.ClubHasBoard ? "Styrelsen" : "Klubbadmin (ingen styrelse är inlagd)",
                 textVersion = ChatStore.TextVersion,
             });

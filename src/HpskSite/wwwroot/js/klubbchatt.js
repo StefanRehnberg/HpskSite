@@ -243,7 +243,7 @@
         groups.forEach(function (g) {
             if (!g.chans.length && !g.pending.length) return;
             any = true;
-            if (multi) rail.appendChild(h('div', { class: 'kc-h kc-club', 'data-club': g.s.clubId, text: g.s.clubName }));
+            if (multi) rail.appendChild(h('div', { class: 'kc-h kc-club', 'data-club': g.s.clubId, title: g.s.clubName, text: g.s.clubShortName || g.s.clubName }));   // kortnamnet (Pistolklubb → PK), hela namnet som tooltip
             g.chans.forEach(function (c) {
                 rail.appendChild(row({ label: c.name, logo: c.kind === 'Club' ? g.s.logoUrl : null, sub: isCustom(c) ? plural(c.memberCount, 'medlem', 'medlemmar') : '', name: 'kanal', id: c.id, href: '#vy=kanal&id=' + c.id,
                     badge: c.unreadLabel || null, unread: c.unread > 0 }));
