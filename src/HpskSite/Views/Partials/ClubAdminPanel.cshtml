@@ -33,8 +33,6 @@
          Shown only while the DPA is NOT yet accepted. Once accepted, this stays hidden and the
          status moves into the Medlemmar → Åtgärder menu (#dpaStatusModal). -->
     <div id="dpaGate" class="mb-4" style="display:none;"></div>
-    @* Klubbchatten: startknappen, vägen in och "bjud in medlemmarna" ligger här, bredvid avtalet (ClubChat/State avgör läget). *@
-    @await Html.PartialAsync("_ClubChatStartCard")
 
     <!-- Plain-language "what is this" explanation for the DPA banner -->
     <div class="modal fade" id="dpaInfoModal" tabindex="-1" aria-hidden="true">
@@ -122,6 +120,7 @@
                     <option value="/ekonomi?type=0&id=@clubId">Ekonomi ↗</option>
                     @if (hemsidanUrl != null) { <option value="@hemsidanUrl">Hemsidan ↗</option> }
                     @if (hemsidanOffer) { <option value="hemsidan:offer">Hemsidan</option> }
+                    <option value="#clubChatTab">Klubbchatt</option>
                     <option value="#clubFirearmsTab">Klubbvapen</option>
                     <option value="#settingsTab">Inställningar</option>
                     <option value="#documentsTab">Dokument</option>
@@ -268,6 +267,10 @@
                    klubbar och Kretsar ska in under Ekonomin"). Den bor nu i Ekonomi → Fakturor, med
                    den gamla modellens lista orörd under "Fakturor enligt det gamla sättet".
                    Arrangörens avprickning finns dessutom på tävlingens Anmälningar-flik. *@
+                @* Klubbchatten: översikt över kanaler, ansvariga och användning, och knappen som startar chatten (egen plats, Stefan 2026-12-03). *@
+                <button class="nav-link" id="clubChat-tab" data-bs-toggle="tab" data-bs-target="#clubChatTab" type="button" role="tab" aria-controls="clubChatTab" aria-selected="false">
+                    <i class="bi bi-chat-dots me-2"></i>Klubbchatt
+                </button>
                 @* Klubbens EGNA vapen och lånevapenhanteringen. Föreningsintyget ligger under
                    Medlemmar — det är en medlems ansökan, inte klubbens inventarie. *@
                 <button class="nav-link" id="clubFirearms-tab" data-bs-toggle="tab" data-bs-target="#clubFirearmsTab" type="button" role="tab" aria-controls="clubFirearmsTab" aria-selected="false">
@@ -407,6 +410,9 @@
             @* Klubbprogrammet F7: vem som är tävlingsledare, vilka medlemmar som önskat — klubbens admin utser. *@
             @{ ViewData["ManagersClubId"] = clubId; }
             @await Html.PartialAsync("_ClubManagersCard", ViewData)
+        </div>
+        <div class="tab-pane fade" id="clubChatTab">
+            @await Html.PartialAsync("_ClubChatOverview")
         </div>
         <div class="tab-pane fade" id="clubAppsTab">
             @* Kretsgranskning fas 4: ansökningar till kretsen — en godkänd ansökan blir en tävling härifrån

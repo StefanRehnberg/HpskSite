@@ -552,7 +552,7 @@ namespace HpskSite.Controllers
             if (memberId == 0) return (Fail("Logga in.", "login"), 0, null);
             if (await AvailabilityAsync(clubId) != ChatAvailability.Available) return (Fail("Klubbchatten är inte öppen.", "unavailable"), 0, null);
             var v = await _actors.ResolveAsync(memberId, clubId);
-            if (v == null || v.Access != ChatAccessDecision.Allowed || !(v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard)))
+            if (v == null || v.Access != ChatAccessDecision.Allowed || !(v.IsBoardMember || v.IsClubAdmin))
                 return (Fail("Bara klubbens ansvariga ser rapporterna.", "denied"), 0, null);
             return (null, memberId, v);
         }

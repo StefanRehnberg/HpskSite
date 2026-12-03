@@ -60,7 +60,7 @@ namespace HpskSite.Services.Chat
         {
             if (c.Kind != ChatChannelKind.Custom || c.IsClosed || v.Access != ChatAccessDecision.Allowed) return false;
             if (v.IsResponsibleMember && v.IsActiveChannelMember) return false;
-            return v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard);
+            return v.IsBoardMember || v.IsClubAdmin;   // styrelsen och klubbadmin (Stefan 2026-12-03)
         }
 
         /// <summary>
@@ -70,7 +70,7 @@ namespace HpskSite.Services.Chat
         public static bool CanSeeExistence(ChatChannelFacts c, ChatViewerFacts v)
         {
             if (c.Kind != ChatChannelKind.Custom || v.Access != ChatAccessDecision.Allowed) return false;
-            return v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard);
+            return v.IsBoardMember || v.IsClubAdmin;   // styrelsen och klubbadmin (Stefan 2026-12-03)
         }
 
         public static bool CanWrite(ChatChannelFacts c, ChatViewerFacts v)

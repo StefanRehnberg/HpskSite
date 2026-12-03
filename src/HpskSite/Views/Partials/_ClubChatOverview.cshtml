@@ -1,0 +1,168 @@
+@*
+    Menyvalet Klubbchatt i klubbadminpanelen: översikt över klubbens chatt (vilka kanaler som finns, vem som ansvarar, hur många som är med, hur mycket som skrivs),
+    och knappen som STARTAR chatten när den inte är startad. Läget kommer från ClubChat/ClubOverview (bara antal och namn, aldrig innehåll).
+    Själva samtalen och klubbens inställningar (egna kanaler, gallring, bildutrymme, rapporter, räckvidd) finns kvar i chatten, dit sidan länkar.
+*@
+@{
+    var overviewClubId = ViewBag.clubId as int? ?? 0;
+}
+<div id="ccoRoot" data-club="@overviewClubId">
+    @Html.AntiForgeryToken()
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
+        <div>
+            <h5 class="mb-1"><i class="bi bi-chat-dots me-2"></i>Klubbchatt</h5>
+            <p class="text-body-secondary small mb-0" style="max-width:70ch">Klubbens eget alternativ till en Signal- eller WhatsApp-grupp. Här ser du vilka kanaler som finns, vem som ansvarar och hur mycket de används. Du ser aldrig vad som skrivs i klubbens egna kanaler.</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap" id="ccoActions"></div>
+    </div>
+    <div id="ccoMsg" class="small mb-2" role="status"></div>
+    <div id="ccoStatus" class="mb-3"></div>
+    <div id="ccoStart" class="mb-3" style="display:none;"></div>
+    <div id="ccoNumbers" class="d-flex flex-wrap gap-2 mb-3"></div>
+    <div id="ccoChannels"></div>
+    <div id="ccoLinks" class="mt-3"></div>
+</div>
+
+<script>
+(function () {
+    if (window.__ccoInit) return; window.__ccoInit = true;
+    var root = document.getElementById('ccoRoot'); if (!root) return;
+    var clubId = parseInt(root.getAttribute('data-club'), 10) || 0; if (!clubId) return;
+    var BASE = '/umbraco/surface/ClubChat/';
+    var loaded = false, data = null;
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]; }); }
+    function token() { var t = root.querySelector('input[name="__RequestVerificationToken"]'); return t ? t.value : ''; }
+    function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+    function chip(text, cls) { return '<span class="badge ' + cls + ' fs-6 fw-normal">' + text + '</span>'; }
+
+    function load() {
+        $('ccoChannels').innerHTML = '<div class="text-body-secondary small">Läser…</div>';
+        fetch(BASE + 'ClubOverview?clubId=' + clubId, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (d) { data = d; loaded = true; render(); })
+            .catch(function () { $('ccoChannels').innerHTML = '<div class="text-danger small">Översikten gick inte att läsa. Försök igen.</div>'; });
+    }
+
+    function render() {
+        var d = data;
+        if (!d || !d.success) { $('ccoChannels').innerHTML = '<div class="text-body-secondary small">' + esc((d && d.message) || 'Översikten är inte tillgänglig.') + '</div>'; return; }
+        renderStatus(d); renderNumbers(d); renderChannels(d); renderLinks(d);
+    }
+
+    function renderStatus(d) {
+        var a = $('ccoActions'), s = $('ccoStatus'); a.innerHTML = ''; $('ccoStart').style.display = 'none';
+        if (!d.available) {
+            s.className = 'alert alert-secondary mb-3';
+            s.innerHTML = '<strong>Klubbchatten är inte startad.</strong> Den kan startas när klubben har godkänt personuppgiftsavtalet (PUB). Det görs i rutan högst upp på klubbadminsidan. Därefter startar du chatten här, med ett klick.';
+            return;
+        }
+        if (d.needsPersonNumber) {
+            s.className = 'alert alert-warning mb-3';
+            s.innerHTML = '<strong>Lägg in ditt personnummer för att kunna starta chatten.</strong> Klubbchatten är för medlemmar från 18 år, och åldern läses ur ditt personnummer. <a href="/user-profile-page">Gå till min profil</a>';
+            return;
+        }
+        if (d.started) {
+            s.className = 'alert alert-success mb-3';
+            s.innerHTML = '<strong><i class="bi bi-check-circle me-1"></i>Klubbchatten är igång.</strong> Medlemmarna hittar den under Klubbchatt i användarmenyn.';
+            a.innerHTML = '<a class="btn btn-primary btn-sm" href="' + esc(d.url) + '">Öppna chatten</a>' +
+                '<button type="button" class="btn btn-outline-secondary btn-sm" id="ccoInvite">Bjud in medlemmarna</button>';
+            var inv = $('ccoInvite');
+            if (inv) inv.addEventListener('click', function () {
+                if (typeof window.showClubEmailModal === 'function') window.showClubEmailModal(null, { clubId: clubId, template: 'chatInvite' });
+                else window.location.href = d.url + '#vy=rackvidd&club=' + clubId;
+            });
+            return;
+        }
+        if (d.canStart) {
+            s.className = 'alert alert-info mb-3';
+            s.innerHTML = '<strong>Klubbchatten är inte startad än.</strong> Det tar en minut: du godkänner att klubbens styrelse ansvarar för kanalen, och medlemmarna kan börja skriva.';
+            a.innerHTML = '<button type="button" class="btn btn-primary" id="ccoStartBtn">Starta klubbchatten</button>';
+            $('ccoStartBtn').addEventListener('click', openStart);
+            return;
+        }
+        s.className = 'alert alert-secondary mb-3';
+        s.innerHTML = d.readOnly
+            ? '<strong>Klubbchatten är inte startad.</strong> Den startas av klubbens egna klubbadmin eller styrelse.'
+            : '<strong>Klubbchatten är inte startad.</strong>';
+    }
+
+    // Ansvarsförbindelsen visas först när man trycker Starta (samma tre punkter som i chatten).
+    function openStart() {
+        var box = $('ccoStart'); box.style.display = '';
+        box.className = 'card card-body mb-3';
+        box.innerHTML = '<p class="fw-semibold mb-1">Innan chatten startas</p><p class="small mb-2">Styrelsen ansvarar för kanalen Hela klubben. Det innebär att:</p>' +
+            '<ol class="small ps-3"><li>Ansvarig tar bort inlägg som bryter mot klubbens regler.</li>' +
+            '<li>Alla ansvariga får rapporter om inlägg. Någon av er svarar inom sju dagar, annars går rapporten vidare till pistol.nu.</li>' +
+            '<li>Byter styrelsen vid årsmötet går ansvaret till den nya styrelsen. Finns ingen styrelse inlagd är klubbadmin ansvarig tills ni lagt in den.</li></ol>' +
+            '<div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="ccoAccept"><label class="form-check-label small" for="ccoAccept">Jag har läst och godkänner ansvaret för klubbens räkning.</label></div>' +
+            '<div><button type="button" class="btn btn-primary" id="ccoConfirm" disabled>Godkänn och starta</button> <button type="button" class="btn btn-outline-secondary" id="ccoCancel">Avbryt</button></div>' +
+            '<div id="ccoErr" class="text-danger small mt-2" role="alert"></div>';
+        var acc = $('ccoAccept'), ok = $('ccoConfirm');
+        acc.addEventListener('change', function () { ok.disabled = !acc.checked; });
+        $('ccoCancel').addEventListener('click', function () { box.style.display = 'none'; });
+        ok.addEventListener('click', function () {
+            ok.disabled = true; $('ccoErr').textContent = '';
+            fetch(BASE + 'OpenChannel', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ clubId: clubId, kind: 'Club', accepted: 'true' }).toString(),
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token(), 'Accept': 'application/json' } })
+                .then(function (r) { return r.json(); })
+                .then(function (r) {
+                    if (r.success) { $('ccoMsg').className = 'small mb-2 text-success'; $('ccoMsg').textContent = 'Klubbchatten är startad.'; load(); }
+                    else { $('ccoErr').textContent = r.message || 'Det gick inte att starta chatten.'; ok.disabled = false; }
+                })
+                .catch(function () { $('ccoErr').textContent = 'Det gick inte att starta chatten. Försök igen.'; ok.disabled = false; });
+        });
+    }
+
+    function renderNumbers(d) {
+        var h = '';
+        var open = d.channels.filter(function (c) { return !c.closed; });
+        h += chip(plural(open.length, 'kanal', 'kanaler'), 'text-bg-light border');
+        if (d.reach) {
+            h += chip(d.reach.canUse + ' av ' + d.reach.total + ' medlemmar kan använda chatten', 'text-bg-light border');
+            if (d.reach.missingPersonNumber) h += chip(plural(d.reach.missingPersonNumber, 'saknar personnummer', 'saknar personnummer'), 'text-bg-warning');
+        }
+        var m30 = d.channels.reduce(function (n, c) { return n + c.messages30Days; }, 0);
+        h += chip(plural(m30, 'meddelande', 'meddelanden') + ' senaste 30 dagarna', 'text-bg-light border');
+        if (d.reportsOpen) h += chip(plural(d.reportsOpen, 'rapport', 'rapporter') + ' att behandla', 'text-bg-danger');
+        $('ccoNumbers').innerHTML = h;
+    }
+
+    var KIND = { Club: 'Hela klubben', Board: 'Styrelsen', Custom: 'Egen kanal' };
+    function renderChannels(d) {
+        if (!d.channels.length) {
+            $('ccoChannels').innerHTML = '<div class="text-body-secondary small">Inga kanaler än. När chatten startas skapas kanalen Hela klubben. Klubbens medlemmar kan sedan få egna kanaler, till exempel för en nybörjargrupp eller en kommitté.</div>';
+            return;
+        }
+        var h = '<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>' +
+            '<th>Kanal</th><th>Ansvarig</th><th class="text-end">Medlemmar</th><th class="text-end">Meddelanden (30 dagar)</th><th class="text-end">Totalt</th><th>Senast</th></tr></thead><tbody>';
+        d.channels.forEach(function (c) {
+            var who = c.hasResponsible ? esc(c.responsible) : '<span class="text-danger">Ingen ansvarig</span>' + (c.responsible ? ' <span class="text-body-secondary">(' + esc(c.responsible) + ' är inte längre med)</span>' : '');
+            var members = c.members == null ? '<span class="text-body-secondary" title="Alla i klubben som får vara med">' + (c.kind === 'Board' ? 'Styrelsen' : (d.reach ? d.reach.canUse : '–')) + '</span>' : String(c.members) + (c.invited ? ' <span class="text-body-secondary small">+' + c.invited + ' inbjudna</span>' : '');
+            var state = (c.closed ? ' <span class="badge text-bg-secondary">Stängd</span>' : '') + (!c.closed && !c.hasResponsible ? ' <span class="badge text-bg-warning">Skrivskyddad</span>' : '') + (c.adminOnly && !c.closed ? ' <span class="badge text-bg-light border">Bara ansvariga skriver</span>' : '');
+            h += '<tr><td><span class="fw-semibold">' + esc(c.name) + '</span>' + (c.name === KIND[c.kind] ? '' : ' <span class="text-body-secondary small">' + KIND[c.kind] + '</span>') + state + '</td>' +
+                '<td>' + who + '</td><td class="text-end">' + members + '</td><td class="text-end">' + c.messages30Days + '</td><td class="text-end">' + c.messages + '</td><td>' + (c.lastMessage ? esc(c.lastMessage) : '<span class="text-body-secondary">–</span>') + '</td></tr>';
+        });
+        h += '</tbody></table></div>';
+        $('ccoChannels').innerHTML = h;
+    }
+
+    function renderLinks(d) {
+        if (!d.started) { $('ccoLinks').innerHTML = ''; return; }
+        var base = d.url;
+        $('ccoLinks').innerHTML = '<div class="small text-body-secondary mb-2">Inställningar och samtal finns i chatten:</div><div class="d-flex flex-wrap gap-2">' +
+            '<a class="btn btn-sm btn-outline-secondary" href="' + base + '#vy=egna&club=' + clubId + '">Egna kanaler, gallring (' + d.retentionMonths + ' mån) och bildutrymme (' + d.imageUsage.usedMb + ' av ' + d.imageUsage.limitMb + ' MB)</a>' +
+            '<a class="btn btn-sm btn-outline-secondary" href="' + base + '#vy=rapporter&club=' + clubId + '">Rapporter' + (d.reportsOpen ? ' (' + d.reportsOpen + ')' : '') + '</a>' +
+            '<a class="btn btn-sm btn-outline-secondary" href="' + base + '#vy=rackvidd&club=' + clubId + '">Räckvidd</a></div>';
+    }
+
+    // Läses första gången menyvalet öppnas, och om när PUB-avtalet godkänns (då kan chatten startas).
+    var tab = document.getElementById('clubChat-tab');
+    if (tab) tab.addEventListener('shown.bs.tab', function () { load(); });
+    var gate = document.getElementById('dpaGate');
+    if (gate && window.MutationObserver) {
+        var t = null;
+        new MutationObserver(function () { if (!loaded) return; clearTimeout(t); t = setTimeout(load, 600); }).observe(gate, { childList: true });
+    }
+})();
+</script>

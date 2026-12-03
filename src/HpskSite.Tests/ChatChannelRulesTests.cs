@@ -95,10 +95,10 @@ namespace HpskSite.Tests
         }
 
         [Fact]
-        public void Klubbadmin_kan_ta_over_bara_nar_ingen_styrelse_finns()
+        public void Klubbadmin_kan_ta_over_med_eller_utan_styrelse()
         {
             var c = Ch(ChatChannelKind.Custom);
-            Assert.False(ChatChannelRules.CanTakeOver(c, Vw(admin: true, clubHasBoard: true)));
+            Assert.True(ChatChannelRules.CanTakeOver(c, Vw(admin: true, clubHasBoard: true)));
             Assert.True(ChatChannelRules.CanTakeOver(c, Vw(admin: true, clubHasBoard: false)));
         }
 
@@ -118,7 +118,7 @@ namespace HpskSite.Tests
             var c = Ch(ChatChannelKind.Custom);
             Assert.True(ChatChannelRules.CanSeeExistence(c, Vw(board: true)));
             Assert.True(ChatChannelRules.CanSeeExistence(c, Vw(admin: true, clubHasBoard: false)));
-            Assert.False(ChatChannelRules.CanSeeExistence(c, Vw(admin: true, clubHasBoard: true)));
+            Assert.True(ChatChannelRules.CanSeeExistence(c, Vw(admin: true, clubHasBoard: true)));
             Assert.False(ChatChannelRules.CanSeeExistence(c, Vw()));
             Assert.False(ChatChannelRules.CanSeeExistence(c, Vw(ChatAccessDecision.Minor, board: true)));
             Assert.False(ChatChannelRules.CanSeeExistence(Ch(ChatChannelKind.Club), Vw(board: true)));   // gäller bara egna kanaler

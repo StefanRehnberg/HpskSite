@@ -21,6 +21,41 @@ namespace HpskSite.Services.Chat
         private class ClubKindCounts { public int ClubId { get; set; } public int ClubKind { get; set; } public int BoardKind { get; set; } public int CustomOpen { get; set; } }
         private class ClubSettingRow { public int ClubId { get; set; } public int RetentionMonths { get; set; } public int? ImageQuotaMB { get; set; } }
 
+        /// <summary>En rad per kanal i klubbens översikt (klubbadmin och styrelse): bara antal och namn, aldrig meddelandeinnehåll.</summary>
+        public class ChatChannelOverviewRow
+        {
+            public int Id { get; set; }
+            public string Kind { get; set; } = "";
+            public string Name { get; set; } = "";
+            public string WriteMode { get; set; } = "";
+            public DateTime CreatedDate { get; set; }
+            public DateTime? ClosedDate { get; set; }
+            public int? MemberCount { get; set; }
+            public int Invited { get; set; }
+            public string? ResponsibleKind { get; set; }
+            public int? ResponsibleMemberId { get; set; }
+            public string? AcceptedByName { get; set; }
+            public int Messages { get; set; }
+            public int Messages30Days { get; set; }
+            public DateTime? LastMessage { get; set; }
+        }
+
+        public List<ChatChannelOverviewRow> ChannelOverview(int clubId)
+        {
+            using var db = _open();
+            return db.Fetch<ChatChannelOverviewRow>(@"
+SELECT c.Id, c.Kind, c.Name, c.WriteMode, c.CreatedDate, c.ClosedDate,
+       CASE WHEN c.Kind = N'Custom' THEN (SELECT COUNT(*) FROM ClubChannelMember m WHERE m.ChannelId = c.Id AND m.State = N'Active') END AS MemberCount,
+       (SELECT COUNT(*) FROM ClubChannelMember m WHERE m.ChannelId = c.Id AND m.State = N'Invited') AS Invited,
+       r.ResponsibleKind, r.ResponsibleMemberId, r.AcceptedByName,
+       (SELECT COUNT(*) FROM ClubChatMessage x WHERE x.ChannelId = c.Id AND x.Kind = N'User' AND x.DeletedDate IS NULL) AS Messages,
+       (SELECT COUNT(*) FROM ClubChatMessage x WHERE x.ChannelId = c.Id AND x.Kind = N'User' AND x.DeletedDate IS NULL AND x.CreatedDate >= DATEADD(DAY, -30, SYSDATETIME())) AS Messages30Days,
+       (SELECT MAX(x.CreatedDate) FROM ClubChatMessage x WHERE x.ChannelId = c.Id AND x.Kind = N'User' AND x.DeletedDate IS NULL) AS LastMessage
+  FROM ClubChannel c LEFT JOIN ClubChannelResponsibility r ON r.ChannelId = c.Id AND r.EndedDate IS NULL
+ WHERE c.OwnerType = N'Club' AND c.OwnerId = @0
+ ORDER BY CASE c.Kind WHEN N'Club' THEN 0 WHEN N'Board' THEN 1 ELSE 2 END, c.Name", clubId);
+        }
+
         public Dictionary<int, ChatClubOverviewRow> OverviewByClub()
         {
             using var db = _open();
