@@ -112,12 +112,15 @@ SELECT COUNT(*) FROM ClubChatImage i JOIN ClubChatMessage m ON m.ChannelId = i.C
 
         private sealed class ChannelMonths { public int Id { get; set; } public int Months { get; set; } }
 
-        public ChatRetentionRunResult RunRetention(TimeSpan budget)
+        /// <param name="budget">Tidsbudget: en körning som inte hinner klart avbryts rent (<c>Budget</c>) och fortsätter nästa gång.</param>
+        /// <param name="deleteImageFiles">Raderar en bilds filer ur lagringen. Utan den hoppas bildstädningen över (och bildraderna står kvar, vilket håller skalen kvar).</param>
+        public ChatRetentionRunResult RunRetention(TimeSpan budget, ChatImageFileDeleter? deleteImageFiles = null)
         {
             using var db = _open();
             var runId = db.ExecuteScalar<int>("INSERT INTO ClubChatRetentionRun (StoppedBy) VALUES (N'Running'); SELECT CAST(SCOPE_IDENTITY() AS INT);");
             var clock = Stopwatch.StartNew();
-            int channels = 0, retired = 0, purged = 0, reports = 0, rounds = 0;
+            int channels = 0, retired = 0, purged = 0, reports = 0, rounds = 0, imagesDeleted = 0;
+            long bytesFreed = 0;
             string stopped = "Done"; string? error = null;
             bool Over() => clock.Elapsed >= budget;
 
@@ -154,12 +157,48 @@ SELECT COUNT(*) FROM ClubChatImage i JOIN ClubChatMessage m ON m.ChannelId = i.C
                         // Klubbens val gäller ALLA dess kanaler (även stängda). En kanal utanför en klubb (framtida kretskanal) och en klubb utan rad får förvalet.
                         var list = db.Fetch<ChannelMonths>(@"SELECT c.Id, COALESCE(s.RetentionMonths, @0) AS Months FROM ClubChannel c
  LEFT JOIN ClubChatSetting s ON c.OwnerType = N'Club' AND s.ClubId = c.OwnerId ORDER BY c.Id", ChatRetentionRules.DefaultMonths);
+                        // 1. Mjukradera allt som passerat fönstret (en UPDATE: FK:erna spelar ingen roll).
                         foreach (var ch in list)
                         {
                             if (stopped != "Done") break;
                             channels++;
                             retired += Loop($@"UPDATE TOP ({RetentionBatch}) ClubChatMessage SET DeletedDate = SYSDATETIME(), DeletedReason = N'Retention', Body = N''
  WHERE ChannelId = @0 AND DeletedDate IS NULL AND CreatedDate < DATEADD(MONTH, -@1, SYSDATETIME())", ch.Id, ch.Months);
+                        }
+
+                        // 2. Döda bilder: filen FÖRST (DeleteAsync), sedan markeringen, sedan raden. En bild en rapport pekar på rörs inte (beviset).
+                        //    Först nu, när meddelandena är mjukraderade, så att deras bilder kommer med i samma körning.
+                        if (stopped == "Done" && deleteImageFiles != null)
+                        {
+                            while (stopped == "Done")
+                            {
+                                if (Over()) { stopped = "Budget"; break; }
+                                var dead = DeadImages(db, 200);
+                                if (dead.Count == 0) break;
+                                int progressed = 0;
+                                foreach (var img in dead)
+                                {
+                                    if (Over()) { stopped = "Budget"; break; }
+                                    bool gone;
+                                    try { gone = deleteImageFiles(img.StoredName, img.ContentType).GetAwaiter().GetResult(); }
+                                    catch { gone = false; }
+                                    if (!gone) continue;     // filen gick inte att radera: raden står kvar och försöks igen nästa körning
+                                    if (Ex(db, "UPDATE ClubChatImage SET DeletedDate = SYSDATETIME() WHERE Id = @0 AND DeletedDate IS NULL", img.Id) > 0)
+                                    {
+                                        imagesDeleted++; bytesFreed += img.Size; progressed++;
+                                    }
+                                }
+                                rounds++;
+                                if (progressed == 0) break;  // inget gick att radera: undvik att snurra på samma rader
+                                Thread.Sleep(50);
+                            }
+                            if (stopped == "Done")
+                                Loop($@"DELETE TOP ({RetentionBatch}) FROM ClubChatImage WHERE DeletedDate IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ClubChatReport r WHERE r.ImageId = ClubChatImage.Id)");
+                        }
+
+                        // 3. Hårdradera skalen 30 dagar senare, men bara när ingen rapport och ingen bildrad pekar på dem.
+                        foreach (var ch in list)
+                        {
                             if (stopped != "Done") break;
                             purged += Loop($@"DELETE TOP ({RetentionBatch}) m FROM ClubChatMessage m
  WHERE m.ChannelId = @0 AND m.DeletedDate IS NOT NULL AND m.DeletedDate < DATEADD(DAY, -@1, SYSDATETIME())
@@ -175,11 +214,11 @@ SELECT COUNT(*) FROM ClubChatImage i JOIN ClubChatMessage m ON m.ChannelId = i.C
                 error = ex.Message.Length > 1000 ? ex.Message[..1000] : ex.Message;
             }
 
-            var result = new ChatRetentionRunResult(channels, retired, purged, 0, 0, reports, rounds, stopped, error);
+            var result = new ChatRetentionRunResult(channels, retired, purged, imagesDeleted, bytesFreed, reports, rounds, stopped, error);
             try
             {
                 db.Execute(@"UPDATE ClubChatRetentionRun SET FinishedDate = SYSDATETIME(), ChannelsScanned = @1, MessagesRetired = @2, MessagesPurged = @3, ReportsCleared = @4,
- Rounds = @5, StoppedBy = @6, Error = @7 WHERE Id = @0", runId, channels, retired, purged, reports, rounds, stopped, error);
+ Rounds = @5, StoppedBy = @6, Error = @7, ImagesDeleted = @8, BytesFreed = @9 WHERE Id = @0", runId, channels, retired, purged, reports, rounds, stopped, error, imagesDeleted, bytesFreed);
             }
             catch { /* loggen får aldrig fälla körningen; raden står kvar som Running och hälsokontrollen larmar */ }
             return result;

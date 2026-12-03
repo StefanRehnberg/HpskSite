@@ -145,12 +145,12 @@ namespace HpskSite.Services.SitePages
                 using var image = await Image.LoadAsync(options, input);
                 var format = image.Metadata.DecodedImageFormat;
                 IImageEncoder encoder; string type;
-                switch (format?.Name)
+                switch (format?.Name?.ToUpperInvariant())
                 {
                     case "JPEG": encoder = new JpegEncoder { Quality = 85 }; type = "image/jpeg"; break;
                     case "PNG": encoder = new PngEncoder(); type = "image/png"; break;
                     case "GIF": encoder = new GifEncoder(); type = "image/gif"; break;
-                    case "WebP": encoder = new WebpEncoder { Quality = 85 }; type = "image/webp"; break;
+                    case "WEBP": encoder = new WebpEncoder { Quality = 85 }; type = "image/webp"; break;
                     default: return (null, SiteImageFailure.NotAnImage);   // BMP och allt annat sajten kan läsa men inte lagrar här
                 }
                 // Orienteringen ska tas ur EXIF och bakas in i pixlarna INNAN metadatan nollas — annars försvinner taggen och en stående mobilbild ligger på sidan.

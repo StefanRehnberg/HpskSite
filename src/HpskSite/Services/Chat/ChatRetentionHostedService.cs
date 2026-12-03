@@ -68,7 +68,8 @@ namespace HpskSite.Services.Chat
             using var lease = await dbLock.TryAcquireAsync("chat-retention", TimeSpan.Zero, ct);
             if (lease == null) return;
 
-            var result = await Task.Run(() => store.RunRetention(Budget), ct);
+            var images = scope.ServiceProvider.GetRequiredService<ChatImageStorage>();
+            var result = await Task.Run(() => store.RunRetention(Budget, images.Deleter), ct);
             if (result.StoppedBy == "Error")
                 _logger.LogCritical("KLUBBCHATTENS GALLRING FICK ETT FEL: {Error}. Raderingen avbröts; nästa körning försöker igen.", result.Error);
             else

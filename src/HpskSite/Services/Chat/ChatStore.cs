@@ -76,6 +76,8 @@ namespace HpskSite.Services.Chat
         public int? AuthorMemberId { get; set; }
         public string AuthorName { get; set; } = "";
         public DateTime MessageCreatedDate { get; set; }
+        /// <summary>Bilden i det anmälda meddelandet (beviset). Släpps tillsammans med texten 90 dagar efter hanterad.</summary>
+        public int? ImageId { get; set; }
         public DateTime CreatedDate { get; set; }
         public DateTime DueDate { get; set; }
         public string State { get; set; } = "Open";
@@ -143,7 +145,7 @@ namespace HpskSite.Services.Chat
             ("ClubChannel", "Description"), ("ClubChannel", "Rev"),
             ("ClubChannelMember", "EndedDate"), ("ClubChannelMember", "EndedByMemberId"), ("ClubChannelMember", "EndedReason"),
             ("ClubChatReport", "ImageId"),
-            ("ClubChatSetting", "PendingRetentionMonths"), ("ClubChatSetting", "PendingFromDate"),
+            ("ClubChatSetting", "PendingRetentionMonths"), ("ClubChatSetting", "PendingFromDate"), ("ClubChatSetting", "ImageQuotaMB"),
         };
 
         /// <summary>Index som koden eller en spärr lutar sig mot (unika index är själva kapplöpningsskyddet).</summary>
@@ -566,8 +568,9 @@ COMMIT TRANSACTION;", channelId, memberId, lastMessageId);
             {
                 db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
-INSERT INTO ClubChatReport (ChannelId, MessageId, ReporterMemberId, Category, Comment, BodySnapshot, AuthorMemberId, AuthorName, MessageCreatedDate, DueDate, State, EscalatedDate)
-VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, CASE WHEN @3 = N'Serious' THEN N'Escalated' ELSE N'Open' END, CASE WHEN @3 = N'Serious' THEN SYSDATETIME() END);
+INSERT INTO ClubChatReport (ChannelId, MessageId, ReporterMemberId, Category, Comment, BodySnapshot, AuthorMemberId, AuthorName, MessageCreatedDate, DueDate, State, EscalatedDate, ImageId)
+VALUES (@0, @1, @2, @3, @4, @5, @6, @7, @8, @9, CASE WHEN @3 = N'Serious' THEN N'Escalated' ELSE N'Open' END, CASE WHEN @3 = N'Serious' THEN SYSDATETIME() END,
+        (SELECT TOP (1) Id FROM ClubChatImage WHERE ChannelId = @0 AND MessageId = @1 AND DeletedDate IS NULL));   -- bilden är beviset: den gallras inte medan rapporten finns
 IF @3 = N'Serious' UPDATE ClubChatMessage SET HiddenDate = SYSDATETIME() WHERE Id = @1 AND HiddenDate IS NULL;
 COMMIT TRANSACTION;",
                     channelId, messageId, reporterMemberId, category, string.IsNullOrWhiteSpace(comment) ? null : comment!.Trim(),

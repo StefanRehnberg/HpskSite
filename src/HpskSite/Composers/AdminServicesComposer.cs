@@ -341,6 +341,7 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.MemberNotificationPreferenceService>();
             // Klubbchatten (1a, 2026-12-02)
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatStore>();
+            builder.Services.AddScoped<HpskSite.Services.Chat.ChatImageStorage>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatActors>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAlerts>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAvailabilityService>();
