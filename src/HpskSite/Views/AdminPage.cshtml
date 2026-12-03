@@ -150,6 +150,9 @@
             <li class="nav-item" role="presentation">
                 <button class="nav-link" id="utbildning-tab" data-bs-toggle="tab" data-bs-target="#utbildning" type="button" role="tab">Utbildning</button>
             </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="klubbchatt-tab" data-bs-toggle="tab" data-bs-target="#klubbchatt" type="button" role="tab">Klubbchatt</button>
+            </li>
         }
         @if (isSiteAdmin || isRegionalAdmin)
         {
@@ -246,6 +249,13 @@
                 <div class="card mt-3">
                     <div class="card-body">
                         @await Html.PartialAsync("UtbildningManagement")
+                    </div>
+                </div>
+            </div>
+            <div class="tab-pane fade" id="klubbchatt" role="tabpanel">
+                <div class="card mt-3">
+                    <div class="card-body">
+                        @await Html.PartialAsync("_ClubChatAdminPanel")
                     </div>
                 </div>
             </div>

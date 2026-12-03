@@ -1,0 +1,277 @@
+@*
+    Fliken Klubbchatt på /admin-page (bara sajtadmin): alla klubbar och chattens läge på ett ställe, rapporterna som gått vidare till pistol.nu,
+    bildutrymmet per klubb och gallringen. Visar bara antal, aldrig meddelandeinnehåll; innehåll läses först i stödläge (orsak krävs, loggas).
+    Själva chatten använder inga brytare: den är öppen för varje klubb som godkänt PUB-avtalet.
+*@
+<div id="ccaPanel">
+    @Html.AntiForgeryToken()
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
+        <div>
+            <h5 class="mb-1"><i class="bi bi-chat-dots me-2"></i>Klubbchatt</h5>
+            <p class="text-body-secondary small mb-0" style="max-width:75ch">
+                Chatten är öppen för alla klubbar som godkänt PUB-avtalet. En klubb behöver inte slås på här: styrelsen eller klubbadmin öppnar klubbens kanal
+                själv i chatten. Här ser du läget i varje klubb och hanterar det som bara du kan: rapporter som gått vidare och bildutrymme.
+            </p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="ccaReload"><i class="bi bi-arrow-clockwise me-1"></i>Uppdatera</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="ccaRetention">Kör gallringen nu</button>
+        </div>
+    </div>
+
+    <div id="ccaMsg" class="small mb-2" role="status"></div>
+    <div id="ccaSummary" class="d-flex flex-wrap gap-2 mb-3"></div>
+
+    <div id="ccaEscalated" class="mb-4"></div>
+
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        <input type="search" id="ccaSearch" class="form-control form-control-sm" style="max-width:260px" placeholder="Sök klubb" aria-label="Sök klubb">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Filter" id="ccaFilter">
+            <button type="button" class="btn btn-outline-primary active" data-f="all">Alla</button>
+            <button type="button" class="btn btn-outline-primary" data-f="Open">Öppna</button>
+            <button type="button" class="btn btn-outline-primary" data-f="NotOpened">Ej öppnade</button>
+            <button type="button" class="btn btn-outline-primary" data-f="NoDpa">Avtal saknas</button>
+            <button type="button" class="btn btn-outline-primary" data-f="reports">Rapporter</button>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle" id="ccaTable">
+            <thead>
+                <tr>
+                    <th>Klubb</th><th>Läge</th><th>Kanaler</th>
+                    <th class="text-end">Meddelanden, 30 dagar</th><th class="text-end">Rapporter</th>
+                    <th class="text-end">Bildutrymme</th><th class="text-end">Gallring</th><th></th>
+                </tr>
+            </thead>
+            <tbody id="ccaRows"><tr><td colspan="8" class="text-body-secondary">Läser…</td></tr></tbody>
+        </table>
+    </div>
+
+    <div class="modal fade" id="ccaModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header"><h5 class="modal-title" id="ccaModalTitle"></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+                <div class="modal-body" id="ccaModalBody"></div>
+                <div class="modal-footer" id="ccaModalFoot">
+                    <div class="text-danger small me-auto d-none" id="ccaModalErr"></div>
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Stäng</button>
+                    <button type="button" class="btn btn-primary" id="ccaModalOk">OK</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    if (window.__ccaInit) return; window.__ccaInit = true;
+    var BASE = '/umbraco/surface/ClubChat/';
+    var root = document.getElementById('ccaPanel');
+    var CAT = { Inappropriate: 'Olämpligt', Spam: 'Spam eller reklam', Serious: 'Olagligt eller allvarligt' };
+    var data = null, filter = 'all', loaded = false;
+
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]; }); }
+    function token() { return root.querySelector('input[name="__RequestVerificationToken"]').value; }
+    function msg(text, kind) { var m = $('ccaMsg'); m.className = 'small mb-2 text-' + (kind || 'success'); m.textContent = text || ''; }
+    function parse(r) {
+        if (r.status === 401 || r.status === 403) return { success: false, message: 'Logga in igen.' };
+        return r.json().catch(function () { return { success: false, message: 'Oväntat svar från servern.' }; });
+    }
+    function get(action) { return fetch(BASE + action, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(parse); }
+    function post(action, params) {
+        var body = new URLSearchParams();
+        Object.keys(params || {}).forEach(function (k) { if (params[k] != null) body.append(k, params[k]); });
+        return fetch(BASE + action, { method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token(), 'Accept': 'application/json' }, body: body.toString() }).then(parse);
+    }
+
+    // ── Dialogen (en enda, bootstrap) ──
+    var modalEl = $('ccaModal');
+    function dialog(title, bodyHtml, okLabel, onOk, extras) {
+        $('ccaModalTitle').textContent = title;
+        $('ccaModalBody').innerHTML = bodyHtml;
+        var err = $('ccaModalErr'); err.classList.add('d-none'); err.textContent = '';
+        [].forEach.call($('ccaModalFoot').querySelectorAll('.cca-extra'), function (n) { n.remove(); });
+        var ok = $('ccaModalOk'); var fresh = ok.cloneNode(true); ok.parentNode.replaceChild(fresh, ok);
+        fresh.textContent = okLabel || 'OK'; fresh.disabled = false; fresh.classList.toggle('d-none', !onOk);
+        if (onOk) fresh.addEventListener('click', function () {
+            fresh.disabled = true;
+            Promise.resolve(onOk()).then(function (e) {
+                if (e) { err.textContent = e; err.classList.remove('d-none'); fresh.disabled = false; }
+                else bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            });
+        });
+        (extras || []).forEach(function (b) { b.classList.add('cca-extra'); $('ccaModalFoot').insertBefore(b, $('ccaModalOk')); });
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        return fresh;
+    }
+
+    // ── Läget ──
+    var STATE = {
+        Open: { text: 'Öppen', cls: 'bg-success' },
+        NotOpened: { text: 'Ej öppnad', cls: 'bg-warning text-dark' },
+        NoDpa: { text: 'Avtal saknas', cls: 'bg-secondary' }
+    };
+
+    function renderSummary() {
+        var t = data.totals, h = '';
+        function chip(label, n, cls) { return '<span class="badge ' + cls + ' fs-6 fw-normal">' + n + ' ' + label + '</span>'; }
+        h += chip('klubbar', t.clubs, 'text-bg-light border');
+        h += chip('öppna', t.open, 'text-bg-success');
+        h += chip('avtal saknas', t.noDpa, 'text-bg-secondary');
+        if (t.reportsOpen) h += chip('rapporter väntar hos klubbarna', t.reportsOpen, 'text-bg-warning');
+        if (t.reportsEscalated) h += chip('rapporter hos pistol.nu', t.reportsEscalated, 'text-bg-danger');
+        if (data.lastRetention) h += '<span class="text-body-secondary small align-self-center">Gallringen kördes senast ' + esc(data.lastRetention.started) + ' (' + esc(data.lastRetention.stoppedBy) + ')</span>';
+        else h += '<span class="text-body-secondary small align-self-center">Gallringen har inte körts än.</span>';
+        $('ccaSummary').innerHTML = h;
+    }
+
+    function renderEscalated() {
+        var box = $('ccaEscalated');
+        if (!data.escalated.length) { box.innerHTML = ''; return; }
+        var h = '<div class="card border-danger"><div class="card-body"><h6 class="card-title text-danger mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Rapporter som väntar på pistol.nu (' + data.escalated.length + ')</h6>';
+        data.escalated.forEach(function (e) {
+            h += '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 py-1 border-top">'
+                + '<span>' + esc(e.clubName) + ' · ' + esc(CAT[e.category] || e.category) + ' · ' + esc(e.reportedDate) + '</span>'
+                + '<button type="button" class="btn btn-sm btn-outline-secondary" data-review="' + e.id + '">Öppna i stödläge</button></div>';
+        });
+        h += '<div class="text-body-secondary small mt-2">Stödläge: du anger en orsak, åtkomsten loggas och klubben får ett mejl.</div></div></div>';
+        box.innerHTML = h;
+    }
+
+    function renderRows() {
+        var q = ($('ccaSearch').value || '').trim().toLowerCase();
+        var rows = data.clubs.filter(function (c) {
+            if (q && c.name.toLowerCase().indexOf(q) < 0) return false;
+            if (filter === 'reports') return c.reportsOpen > 0 || c.reportsEscalated > 0;
+            return filter === 'all' || c.state === filter;
+        });
+        // Det som händer först: rapporter, sedan öppna, ej öppnade och sist de utan avtal (491 av 495 i dev); namn inom varje grupp.
+        var rank = { Open: 1, NotOpened: 2, NoDpa: 3 };
+        rows.sort(function (a, b) {
+            var ra = (a.reportsEscalated || a.reportsOpen) ? 0 : rank[a.state], rb = (b.reportsEscalated || b.reportsOpen) ? 0 : rank[b.state];
+            return ra - rb || a.name.localeCompare(b.name, 'sv');
+        });
+        var h = '';
+        rows.forEach(function (c) {
+            var s = STATE[c.state];
+            var ch = [];
+            if (c.clubChannelOpened) ch.push('Hela klubben');
+            if (c.boardChannelOpened) ch.push('Styrelsen');
+            if (c.customChannels) ch.push(c.customChannels + (c.customChannels === 1 ? ' egen' : ' egna'));
+            var rep = c.reportsOpen || c.reportsEscalated
+                ? (c.reportsOpen ? '<span class="badge text-bg-warning">' + c.reportsOpen + ' öppna</span> ' : '') + (c.reportsEscalated ? '<span class="badge text-bg-danger">' + c.reportsEscalated + ' hos pistol.nu</span>' : '')
+                : '<span class="text-body-secondary">–</span>';
+            var pct = c.imageLimitMb > 0 ? Math.min(100, Math.round(c.imageUsedMb / c.imageLimitMb * 100)) : 100;
+            h += '<tr><td class="fw-semibold">' + esc(c.name) + '</td>'
+                + '<td><span class="badge ' + s.cls + '">' + s.text + '</span></td>'
+                + '<td>' + (ch.length ? esc(ch.join(', ')) : '<span class="text-body-secondary">–</span>') + '</td>'
+                + '<td class="text-end">' + c.messages30Days + '</td><td class="text-end">' + rep + '</td>'
+                + '<td class="text-end text-nowrap">' + c.imageUsedMb.toLocaleString('sv-SE') + ' / ' + c.imageLimitMb.toLocaleString('sv-SE') + ' MB' + (c.imageQuotaIsOverride ? ' <span class="text-body-secondary" title="Eget värde">*</span>' : '')
+                + (pct >= 90 ? ' <span class="badge text-bg-warning">' + pct + '%</span>' : '') + '</td>'
+                + '<td class="text-end text-nowrap">' + c.retentionMonths + ' mån</td>'
+                + '<td class="text-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-quota="' + c.id + '">Bildutrymme</button></td></tr>';
+        });
+        $('ccaRows').innerHTML = h || '<tr><td colspan="8" class="text-body-secondary">Inga klubbar matchar.</td></tr>';
+    }
+
+    function render() { renderSummary(); renderEscalated(); renderRows(); }
+
+    function load(note) {
+        $('ccaRows').innerHTML = '<tr><td colspan="8" class="text-body-secondary">Läser…</td></tr>';
+        return get('AdminOverview').then(function (d) {
+            if (!d.success) { $('ccaRows').innerHTML = '<tr><td colspan="8" class="text-danger">' + esc(d.message || 'Det gick inte att läsa läget.') + '</td></tr>'; return; }
+            data = d; loaded = true; render(); msg(note || '');
+        });
+    }
+
+    // ── Bildutrymme ──
+    function quotaDialog(clubId) {
+        var c = data.clubs.filter(function (x) { return x.id === clubId; })[0]; if (!c) return;
+        var html = '<p>' + esc(c.name) + ' använder ' + c.imageUsedMb.toLocaleString('sv-SE') + ' MB av ' + c.imageLimitMb.toLocaleString('sv-SE') + ' MB.</p>'
+            + '<label class="form-label" for="ccaMb">Bildutrymme i MB</label>'
+            + '<input type="number" class="form-control" id="ccaMb" min="0" max="100000" placeholder="Tomt = förvalet (' + data.defaultQuotaMb + ' MB)" value="' + (c.imageQuotaIsOverride ? c.imageLimitMb : '') + '">'
+            + '<div class="form-text">Tomt ger förvalet. 0 stänger bilderna för klubben. Bilder räknas för sig, skilt från dokumentarkivet och Hemsidan.</div>';
+        dialog('Bildutrymme', html, 'Spara', function () {
+            return post('SetImageQuota', { clubId: clubId, megabytes: $('ccaMb').value }).then(function (r) {
+                if (!r.success) return r.message || 'Det gick inte.';
+                load('Klart. ' + c.name + ' får ' + r.limitMb + ' MB bildutrymme.');
+                return null;
+            });
+        });
+    }
+
+    // ── Stödläge ──
+    function reviewDialog(id) {
+        var e = data.escalated.filter(function (x) { return x.id === id; })[0]; if (!e) return;
+        var html = '<p class="mb-2">' + esc(e.clubName) + ' · ' + esc(CAT[e.category] || e.category) + ' · ' + esc(e.reportedDate) + '</p>'
+            + '<label class="form-label" for="ccaReason">Orsak</label>'
+            + '<textarea class="form-control" id="ccaReason" rows="2" maxlength="300" placeholder="Minst 10 tecken, till exempel: Rapporterad som allvarlig, granskar innehållet."></textarea>';
+        dialog('Öppna rapporten i stödläge', html, 'Öppna', function () {
+            return post('AdminReview', { reportId: id, reason: $('ccaReason').value }).then(function (r) {
+                if (!r.success) return r.message || 'Det gick inte.';
+                setTimeout(function () { reviewResult(e, r); }, 350);
+                return null;
+            });
+        });
+    }
+
+    function reviewResult(e, r) {
+        var html = '<p class="mb-2"><b>' + esc(r.authorName) + '</b> · ' + esc(CAT[r.category] || r.category) + '</p>'
+            + '<blockquote class="border-start border-3 ps-3 mb-2" style="white-space:pre-wrap">' + esc(r.body) + '</blockquote>'
+            + (r.hasImage ? '<div id="ccaImgBox" class="my-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="ccaShowImg">Visa bilden (loggas)</button></div>' : '')
+            + (r.comment ? '<p class="text-body-secondary small">Kommentar: ' + esc(r.comment) + '</p>' : '');
+        var keep = document.createElement('button'); keep.type = 'button'; keep.className = 'btn btn-outline-secondary me-auto'; keep.textContent = 'Behåll';
+        keep.addEventListener('click', function () {
+            post('AdminHandle', { reportId: e.id, remove: 'false' }).then(function () { bootstrap.Modal.getOrCreateInstance(modalEl).hide(); load('Rapporten är behandlad. Inlägget ligger kvar.'); });
+        });
+        dialog('Rapporterat inlägg', html, 'Ta bort inlägget', function () {
+            return post('AdminHandle', { reportId: e.id, remove: 'true' }).then(function (x) {
+                if (!x.success) return x.message || 'Det gick inte.';
+                load('Rapporten är behandlad. Inlägget är borttaget.');
+                return null;
+            });
+        }, [keep]);
+        var show = $('ccaShowImg');
+        if (show) show.addEventListener('click', function () {
+            var img = document.createElement('img');
+            img.src = BASE + 'AdminReportImage?reportId=' + e.id + '&t=1'; img.alt = 'Den rapporterade bilden'; img.className = 'img-fluid rounded';
+            img.addEventListener('error', function () { $('ccaImgBox').textContent = 'Bilden finns inte längre.'; });
+            $('ccaImgBox').innerHTML = ''; $('ccaImgBox').appendChild(img);
+        });
+    }
+
+    // ── Händelser ──
+    $('ccaReload').addEventListener('click', function () { load(); });
+    $('ccaSearch').addEventListener('input', function () { if (data) renderRows(); });
+    $('ccaFilter').addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-f]'); if (!b) return;
+        filter = b.getAttribute('data-f');
+        [].forEach.call($('ccaFilter').querySelectorAll('button'), function (x) { x.classList.toggle('active', x === b); });
+        if (data) renderRows();
+    });
+    root.addEventListener('click', function (ev) {
+        var q = ev.target.closest('[data-quota]'); if (q && data) { quotaDialog(parseInt(q.getAttribute('data-quota'), 10)); return; }
+        var r = ev.target.closest('[data-review]'); if (r && data) { reviewDialog(parseInt(r.getAttribute('data-review'), 10)); }
+    });
+    var ret = $('ccaRetention');
+    ret.addEventListener('click', function () {
+        if (ret.dataset.armed !== '1') {
+            ret.dataset.armed = '1'; ret.dataset.label = ret.textContent; ret.textContent = 'Tryck igen: raderar på riktigt';
+            setTimeout(function () { if (ret.dataset.armed === '1') { ret.dataset.armed = ''; ret.textContent = ret.dataset.label; } }, 6000);
+            return;
+        }
+        ret.dataset.armed = ''; ret.textContent = ret.dataset.label; ret.disabled = true; msg('Kör gallringen…', 'secondary');
+        post('RunRetentionNow', {}).then(function (r) {
+            ret.disabled = false;
+            if (!r.success) { msg(r.error || r.message || 'Gallringen misslyckades.', 'danger'); return; }
+            load('Klart: ' + r.messagesRetired + ' meddelanden gallrade, ' + r.messagesPurged + ' skal raderade, ' + r.imagesDeleted + ' bilder borttagna.');
+        });
+    });
+
+    // Läget hämtas första gången fliken öppnas (inte vid varje sidladdning av /admin-page).
+    var tab = document.getElementById('klubbchatt-tab');
+    if (tab) tab.addEventListener('shown.bs.tab', function () { if (!loaded) load(); });
+})();
+</script>

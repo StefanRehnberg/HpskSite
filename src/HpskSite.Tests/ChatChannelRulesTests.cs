@@ -175,13 +175,16 @@ namespace HpskSite.Tests
         }
 
         [Fact]
-        public void Klubbadmin_ar_reserv_bara_nar_ingen_styrelse_finns()
+        public void Klubbadmin_modererar_klubbkanalen_med_eller_utan_styrelse_men_aldrig_styrelsekanalen()
         {
             var c = Ch(mode: ChatWriteMode.AdminOnly);
-            Assert.False(ChatChannelRules.CanWrite(c, Vw(admin: true, clubHasBoard: true)));
-            Assert.True(ChatChannelRules.CanWrite(c, Vw(admin: true, clubHasBoard: false)));
-            Assert.True(ChatChannelRules.CanModerate(Ch(), Vw(admin: true, clubHasBoard: false)));
-            Assert.False(ChatChannelRules.CanModerate(Ch(), Vw(admin: true, clubHasBoard: true)));
+            foreach (var hasBoard in new[] { true, false })
+            {
+                Assert.True(ChatChannelRules.CanWrite(c, Vw(admin: true, clubHasBoard: hasBoard)));
+                Assert.True(ChatChannelRules.CanModerate(Ch(), Vw(admin: true, clubHasBoard: hasBoard)));
+                Assert.False(ChatChannelRules.CanRead(Ch(ChatChannelKind.Board), Vw(admin: true, clubHasBoard: hasBoard)));
+                Assert.False(ChatChannelRules.CanModerate(Ch(ChatChannelKind.Board), Vw(admin: true, clubHasBoard: hasBoard)));
+            }
         }
 
         [Fact]

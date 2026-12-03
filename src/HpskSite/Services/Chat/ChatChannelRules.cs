@@ -35,7 +35,8 @@ namespace HpskSite.Services.Chat
             if (v.Access != ChatAccessDecision.Allowed) return false;
             if (c.Kind == ChatChannelKind.Custom) return v.IsResponsibleMember && v.IsActiveChannelMember;
             if (v.IsBoardMember) return true; // styrelsen ansvarar för klubbkanalen
-            if (v.IsClubAdmin && !v.ClubHasBoard) return c.Kind != ChatChannelKind.Board;
+            // Klubbadmin kan öppna och moderera klubbkanalen även när klubben har en styrelse (Stefan 2026-12-03), men aldrig styrelsekanalen.
+            if (v.IsClubAdmin) return c.Kind != ChatChannelKind.Board;
             return false;
         }
 

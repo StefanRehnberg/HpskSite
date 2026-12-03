@@ -8,7 +8,7 @@
     var IMG = BASE + 'Image?';
     var POLL_VISIBLE_MS = 20000;
     var POLL_HIDDEN_MS = 60000;
-    var S = { st: null, admin: null, cur: null, timer: null, sending: false, view: { name: '', id: 0 } };
+    var S = { st: null, cur: null, timer: null, sending: false, view: { name: '', id: 0 } };
 
     // ── Hjälpare ──────────────────────────────────────────────────────────────────────────
     function $(id) { return document.getElementById(id); }
@@ -121,14 +121,41 @@
     }
 
     // ── Start ──────────────────────────────────────────────────────────────────────────────
+    // Den som är med i flera klubbar väljer klubb första gången; valet kommer ihåg (och en länk med ?clubId= gäller alltid först).
+    var CLUB_KEY = 'kcClub';
+    function storedClub() { try { return parseInt(localStorage.getItem(CLUB_KEY), 10) || 0; } catch (e) { return 0; } }
+    function rememberClub(id) { try { if (id) localStorage.setItem(CLUB_KEY, String(id)); else localStorage.removeItem(CLUB_KEY); } catch (e) { /* privat läge */ } }
+    function chooseClub(id) { CFG.clubId = id; rememberClub(id); S.cur = null; S.choose = false; history.replaceState(null, '', location.pathname + location.search); load(); }
+
     function load(thenRoute) {
+        var fromStore = false;
+        if (!CFG.clubId) { var s = storedClub(); if (s) { CFG.clubId = s; fromStore = true; } }
         return get('State', CFG.clubId ? { clubId: CFG.clubId } : {}).then(function (st) {
+            // Ett sparat val som inte längre gäller (lämnat klubben): glöm det och börja om.
+            if (!st.success && fromStore && st.code === 'noclub') { CFG.clubId = 0; rememberClub(0); return load(thenRoute); }
             if (!st.success) { S.st = null; renderError(st); return; }
             S.st = st;
+            var needChoice = !CFG.clubId && !!st.clubs && st.clubs.length > 1;
             if (!CFG.clubId) CFG.clubId = st.clubId;
+            S.choose = needChoice;
+            if (!needChoice) rememberClub(st.clubId);
             renderRail();
+            if (needChoice) return viewChoose();
             if (thenRoute !== false) route();
         });
+    }
+
+    function viewChoose() {
+        var st = S.st, body = $('kcBody'); clear(body); clear($('kcActions'));
+        $('kcTitle').textContent = 'Välj klubb'; $('kcSub').textContent = '';
+        $('kcApp').classList.add('kc-incanal');
+        var c = h('div', { class: 'kc-card' }, h('h2', { text: 'Vilken klubbs chatt vill du öppna?' }),
+            h('p', { class: 'kc-help', text: 'Du är medlem i flera klubbar. Din klubb kommer ihåg, och du byter när som helst under "Byt klubb".' }));
+        st.clubs.forEach(function (cl) {
+            c.appendChild(h('div', { class: 'kc-row' }, h('span', { class: 'fw-semibold', text: cl.name }),
+                h('button', { class: 'btn btn-primary btn-sm', type: 'button', text: 'Öppna chatten', onclick: function () { chooseClub(cl.id); } })));
+        });
+        body.appendChild(c);
     }
 
     function renderError(st) {
@@ -148,17 +175,17 @@
     // ── Rälsen ─────────────────────────────────────────────────────────────────────────────
     function renderRail() {
         var st = S.st;
-        $('kcOrg').textContent = st.clubName || 'Klubbchatt';
-        $('kcRole').textContent = st.isModerator ? 'Ansvarig' : 'Medlem';
+        $('kcOrg').textContent = S.choose ? 'Klubbchatt' : (st.clubName || 'Klubbchatt');
+        $('kcRole').textContent = S.choose ? '' : (st.isModerator ? 'Ansvarig' : 'Medlem');
         var wrap = $('kcClubWrap'), sel = $('kcClub');
         if (st.clubs && st.clubs.length > 1) {
             wrap.classList.remove('d-none'); clear(sel);
             st.clubs.forEach(function (c) { sel.appendChild(h('option', { value: c.id, text: c.name, selected: c.id === st.clubId })); });
-            sel.onchange = function () { CFG.clubId = parseInt(sel.value, 10); S.cur = null; location.hash = ''; load(); };
+            sel.onchange = function () { CFG.clubId = parseInt(sel.value, 10); rememberClub(CFG.clubId); S.cur = null; location.hash = ''; load(); };
         } else wrap.classList.add('d-none');
 
         var rail = $('kcRailLinks'); clear(rail);
-        if (!st.available || st.access !== 'Allowed') return;
+        if (S.choose || !st.available || st.access !== 'Allowed') return;
         var here = readHash();
         function link(label, name, id, badge, warn) {
             var on = here.name === name && (!id || here.id === id);
@@ -194,7 +221,6 @@
         }
         if (st.isModerator) rail.appendChild(link('Rapporter', 'rapporter', 0, st.reportsOpen > 0 ? String(st.reportsOpen) : null, true));
         if (st.isModerator) rail.appendChild(link('Räckvidd', 'rackvidd'));
-        if (S.admin) rail.appendChild(link('Sajtadmin', 'admin', 0, S.admin.escalated && S.admin.escalated.length ? String(S.admin.escalated.length) : null, true));
     }
 
     function isCustom(c) { return !!c && c.kind === 'Custom'; }
@@ -232,7 +258,6 @@
         if (v.name === 'notiser') return viewNotifications();
         if (v.name === 'rapporter') return viewReports();
         if (v.name === 'rackvidd') return viewReach();
-        if (v.name === 'admin') return viewAdmin();
         viewListHint();
     }
 
@@ -281,7 +306,7 @@
         var canClub = !st.clubChannelOpened && st.canOpenClub, canBoard = st.canOpenBoard;
         if (!canClub && !canBoard) {
             body.appendChild(card(st.clubChannelOpened ? 'Allt är öppnat' : 'Kanalen är inte öppnad än',
-                st.clubChannelOpened ? 'Hela klubbens kanal är öppen.' : 'Klubbens ' + (st.clubHasBoard ? 'styrelse' : 'administratör') + ' öppnar kanalen när den är redo. Du får se den här så fort den är öppen.'));
+                st.clubChannelOpened ? 'Hela klubbens kanal är öppen.' : 'Klubbens styrelse eller klubbadmin öppnar kanalen när den är redo. Du får se den här så fort den är öppen.'));
             return;
         }
         if (canClub) body.appendChild(openCard('Club', 'Hela klubben', st.responsibleText));
@@ -1352,63 +1377,10 @@
         });
     }
 
-    // ── Sajtadmin ──────────────────────────────────────────────────────────────────────────
-    function viewAdmin() {
-        var body = $('kcBody'); clear(body);
-        $('kcTitle').textContent = 'Klubbchatt, sajtadmin'; $('kcSub').textContent = '';
-        get('AdminState').then(function (a) {
-            if (!a.success) { body.appendChild(card('Bara sajtadministratörer', a.message)); return; }
-            S.admin = a; renderRail();
-            var qClub = h('input', { type: 'number', class: 'form-control', id: 'kcQuotaClub', placeholder: 'Klubbens nod-id', min: '1' });
-            var qMb = h('input', { type: 'number', class: 'form-control', id: 'kcQuotaMb', placeholder: 'MB (tomt = förval, 0 = inga bilder)', min: '0' });
-            var qSave = h('button', { class: 'btn btn-outline-primary', type: 'button', id: 'kcQuotaSave', text: 'Spara bildutrymme' });
-            qSave.addEventListener('click', function () {
-                post('SetImageQuota', { clubId: qClub.value, megabytes: qMb.value }).then(function (r) {
-                    showMsg(r.success ? 'Klart. Klubben får ' + r.limitMb + ' MB bildutrymme (' + r.usedMb + ' MB används).' : r.message, r.success ? 'success' : 'danger');
-                });
-            });
-            body.appendChild(h('div', { class: 'kc-card' }, h('h2', { text: 'Bildutrymme per klubb' }), h('div', { class: 'd-flex gap-2 flex-wrap' }, qClub, qMb, qSave),
-                h('p', { class: 'kc-help mt-2 mb-0', text: 'Förvalet är 100 MB per klubb. Bilder räknas för sig, skilt från dokumentarkivet och Hemsidan.' })));
-
-            var c = h('div', { class: 'kc-card' }, h('h2', null, 'Rapporter som väntar på pistol.nu ', h('span', { class: 'kc-badge warn', text: String(a.escalated.length) })));
-            if (!a.escalated.length) c.appendChild(h('p', { class: 'kc-help mb-0', text: 'Inga rapporter väntar.' }));
-            a.escalated.forEach(function (e) {
-                c.appendChild(h('div', { class: 'kc-row' }, h('span', { text: e.clubName + ' · ' + (CAT[e.category] || e.category) + ' · ' + e.reportedDate }),
-                    h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', text: 'Öppna i stödläge', onclick: function () { reviewDialog(e); } })));
-            });
-            c.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: 'Stödläge: du anger orsak, åtkomsten loggas och klubben får ett mejl.' }));
-            body.appendChild(c);
-        });
-    }
-    function reviewDialog(e) {
-        var reason = h('textarea', { class: 'form-control', rows: '2', id: 'kcReason', maxlength: '300', placeholder: 'Minst 10 tecken, till exempel: Rapporterad som allvarlig, granskar innehållet.' });
-        var wrap = h('div', null, h('label', { class: 'form-label', for: 'kcReason', text: 'Orsak' }), reason);
-        form('Öppna rapporten i stödläge', wrap, 'Öppna', function () {
-            return post('AdminReview', { reportId: e.id, reason: reason.value }).then(function (r) {
-                if (!r.success) return r.message || 'Det gick inte.';
-                var res = h('div', null, h('p', null, h('b', { text: r.authorName }), ' · ' + (CAT[r.category] || r.category)), h('div', { class: 'kc-quote', text: r.body }),
-                    r.hasImage ? reportImageEl('AdminReportImage', e.id, true) : null,
-                    r.comment ? h('p', { class: 'kc-help', text: 'Kommentar: ' + r.comment }) : null);
-                setTimeout(function () {
-                    form('Rapporterat inlägg', res, 'Ta bort inlägget', function () {
-                        return post('AdminHandle', { reportId: e.id, remove: 'true' }).then(function (x) { if (!x.success) return x.message; viewAdmin(); return null; });
-                    });
-                    var keep = h('button', { class: 'btn btn-outline-secondary me-auto kc-extra', type: 'button', text: 'Behåll' });
-                    keep.addEventListener('click', function () { post('AdminHandle', { reportId: e.id, remove: 'false' }).then(function () { modal('kcFormModal').hide(); viewAdmin(); }); });
-                    document.querySelector('#kcFormModal .modal-footer').insertBefore(keep, document.querySelector('#kcFormModal .modal-footer').firstChild);
-                }, 350);
-                return null;
-            });
-        });
-    }
-
     // ── Start ──────────────────────────────────────────────────────────────────────────────
     window.addEventListener('hashchange', function () { if (S.st) route(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden && S.cur) fetchLatest(false); });
     $('kcMobileBack').addEventListener('click', function (e) { e.preventDefault(); stopPoll(); history.replaceState(null, '', location.pathname + location.search); $('kcApp').classList.remove('kc-incanal'); renderRail(); });
 
-    load().then(function () {
-        // Sajtadmin får en plats i rälsen; ett nekat svar är det vanliga och ignoreras.
-        get('AdminState').then(function (a) { if (a && a.success) { S.admin = a; if (S.st) renderRail(); } });
-    });
+    load();
 })();

@@ -44,15 +44,18 @@ namespace HpskSite.Controllers
         private readonly ChatImageStorage _images;
         private readonly IConfiguration _config;
         private readonly ILogger<ClubChatController> _logger;
+        private readonly ClubService _clubs;
+        private readonly DpaAcceptanceService _dpa;
 
         public ClubChatController(IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory,
             ServiceContext services, AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
             IMemberManager members, IMemberService memberService, ChatStore store, ChatActors actors, ChatAlerts alerts, RateCounterService rate,
             SiteSettingService settings, ChatAvailabilityService availability, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
             ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService, WebPushService pushSubscriptions,
-            ChatImageStorage images, IConfiguration config, ILogger<ClubChatController> logger)
+            ChatImageStorage images, IConfiguration config, ILogger<ClubChatController> logger, ClubService clubs, DpaAcceptanceService dpa)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
+            _clubs = clubs; _dpa = dpa;
             _members = members; _memberService = memberService; _store = store; _actors = actors; _alerts = alerts; _rate = rate;
             _settings = settings; _availability = availability; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs; _pushService = pushService; _pushSubscriptions = pushSubscriptions;
             _images = images; _config = config; _logger = logger;
@@ -253,7 +256,7 @@ namespace HpskSite.Controllers
                 messages = _store.CountExpired(clubId, pendingRetention.Months).Messages,
             };
 
-            bool canOpenClub = v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard);
+            bool canOpenClub = v.IsBoardMember || v.IsClubAdmin;
             var moderator = canOpenClub;
             int reportsOpen = moderator ? _store.OpenReportsForClub(clubId).Count : 0;
             var pushOn = _prefs.IsEnabled(memberId, NotificationTopics.ClubChat);
@@ -286,7 +289,7 @@ namespace HpskSite.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [HpskSite.Services.Security.InCodeAuth("inloggad; styrelseledamot (eller klubbadmin när ingen styrelse finns) i klubben; ChatAccess")]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; styrelseledamot eller klubbadmin i klubben; ChatAccess")]
         public async Task<IActionResult> OpenChannel(int clubId, string kind, bool accepted)
         {
             var memberId = await CurrentMemberIdAsync();
@@ -296,8 +299,8 @@ namespace HpskSite.Controllers
             if (await AvailabilityAsync(clubId) != ChatAvailability.Available) return Fail("Klubbchatten är inte öppen.", "unavailable");
             var v = await _actors.ResolveAsync(memberId, clubId);
             if (v == null || v.Access != ChatAccessDecision.Allowed) return Fail("Du har inte tillgång till klubbchatten.", "denied");
-            bool may = kind == "Board" ? v.IsBoardMember : (v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard));
-            if (!may) return Fail("Bara klubbens styrelse (eller klubbadmin när ingen styrelse är inlagd) kan öppna kanalen.", "denied");
+            bool may = kind == "Board" ? v.IsBoardMember : (v.IsBoardMember || v.IsClubAdmin);
+            if (!may) return Fail("Bara klubbens styrelse eller klubbadmin kan öppna kanalen.", "denied");
             if (Throttled($"chat-open:{memberId}", 20, TimeSpan.FromDays(1))) return Fail("För många försök.", "rate");
 
             var ch = _store.EnsureClubKindChannel(clubId, kind, kind == "Board" ? "Styrelsen" : "Hela klubben", memberId);
@@ -678,24 +681,6 @@ namespace HpskSite.Controllers
             if (memberId == 0) return (Fail("Logga in.", "login"), 0);
             if (!await _admin.IsCurrentUserAdminAsync()) return (Fail("Bara sajtadministratörer.", "denied"), 0);
             return (null, memberId);
-        }
-
-        [HttpGet]
-        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync)")]
-        public async Task<IActionResult> AdminState()
-        {
-            var (err, _) = await SiteAdminAsync();
-            if (err != null) return err;
-            var escalated = _store.EscalatedReports().Select(r => new
-            {
-                id = r.Id, category = r.Category, clubId = _store.GetChannel(r.ChannelId)?.OwnerId ?? 0,
-                reportedDate = r.CreatedDate.ToString("yyyy-MM-dd HH:mm"),
-            }).ToList();
-            return Json(new
-            {
-                success = true,
-                escalated = escalated.Select(e => new { e.id, e.category, e.clubId, clubName = e.clubId > 0 ? ClubName(e.clubId) : "", e.reportedDate }),
-            });
         }
 
         /// <summary>Kör pushvarvet nu (prov och felsökning). Bara sajtadmin; svarar hur många push som skickades och om Web Push är konfigurerat.</summary>
