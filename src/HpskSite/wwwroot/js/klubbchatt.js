@@ -916,6 +916,7 @@
         if (ex.length) c.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: 'Du ser att kanalerna finns, hur många som är med och vem som ansvarar. Du ser inte vad som skrivs. Åtgärder: Ta över ansvaret, Stäng kanalen.' }));
         body.appendChild(c);
 
+        if (st.canSetWho) body.appendChild(retentionCard());
         if (st.canSetWho) {
             var card2 = h('div', { class: 'kc-card', id: 'kcWho' }, h('h2', { text: 'Vem får skapa egna kanaler?' }));
             [['Board', 'Styrelsen och klubbadmin', 'Förval.'], ['Members', 'Alla medlemmar', 'Varje skapare godkänner ansvaret. En vanlig medlem kan skapa högst ' + st.limits.maxPerDay + ' nya kanaler per dygn.']].forEach(function (o) {
@@ -931,6 +932,73 @@
             card2.appendChild(h('p', { class: 'kc-help mb-0', text: 'Högst ' + st.limits.maxChannels + ' öppna egna kanaler per klubb och ' + st.limits.maxMembers + ' medlemmar per kanal.' }));
             body.appendChild(card2);
         }
+    }
+
+    // Gallringstiden är klubbens val för ALLA kanaler (3, 6 eller 12 månader). Förlänger man gäller det direkt. Förkortar man visas först hur mycket som försvinner,
+    // och det tas bort först efter 3 dagar, så att man hinner ångra sig (tavla 9).
+    function monthsLabel(n) { return n + ' månader'; }
+    function retentionCard() {
+        var st = S.st, card = h('div', { class: 'kc-card', id: 'kcRetention' }, h('h2', { text: 'Hur länge sparas meddelanden?' }));
+        var slot = h('div', { id: 'kcRetentionBand' });
+        var radios = {};
+        function setRadios(value) { Object.keys(radios).forEach(function (k) { radios[k].checked = String(value) === k; }); }
+        function drawPending() {
+            clear(slot);
+            var p = st.retentionPending;
+            if (!p) return;
+            var undo = h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', id: 'kcRetentionUndo', text: 'Ångra förkortningen' });
+            undo.addEventListener('click', function () {
+                undo.disabled = true;
+                post('CancelRetentionChange', { clubId: st.clubId }).then(function (r) {
+                    if (!r.success) { showMsg(r.message); undo.disabled = false; return; }
+                    st.retentionPending = null; drawPending(); showMsg('Förkortningen är ångrad. Inget tas bort.', 'success');
+                });
+            });
+            slot.appendChild(h('div', { class: 'kc-band mt-2' },
+                h('span', null, h('b', { text: 'Förkortning till ' + monthsLabel(p.months) + ' väntar. ' }),
+                    plural(p.messages, 'meddelande', 'meddelanden') + ' äldre än så tas bort ' + shortDate(p.from) + '. Fram till dess kan du ångra dig.'), undo));
+        }
+        [3, 6, 12].forEach(function (m) {
+            var input = h('input', { type: 'radio', class: 'form-check-input mt-1', name: 'kcRetRadio', value: String(m), checked: st.retentionMonths === m });
+            radios[String(m)] = input;
+            input.addEventListener('change', function () {
+                get('RetentionPreview', { clubId: st.clubId, months: m }).then(function (r) {
+                    if (!r.success) { showMsg(r.message); setRadios(st.retentionMonths); return; }
+                    if (r.change !== 'Shorten') {
+                        post('SetRetention', { clubId: st.clubId, months: m, confirmed: 'false' }).then(function (x) {
+                            if (!x.success) { showMsg(x.message); setRadios(st.retentionMonths); return; }
+                            st.retentionMonths = m; st.retentionPending = null; drawPending(); showMsg('Sparat. Meddelanden sparas ' + m + ' månader.', 'success');
+                        });
+                        return;
+                    }
+                    // Förkortning: visa vad som försvinner och be om bekräftelse. Inget sparas förrän knappen trycks.
+                    clear(slot);
+                    var save = h('button', { class: 'btn btn-sm btn-danger', type: 'button', id: 'kcRetentionConfirm', text: 'Spara, ta bort om ' + r.graceDays + ' dagar' });
+                    var cancel = h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', id: 'kcRetentionAbort', text: 'Avbryt' });
+                    cancel.addEventListener('click', function () { setRadios(st.retentionMonths); drawPending(); });
+                    save.addEventListener('click', function () {
+                        save.disabled = true;
+                        post('SetRetention', { clubId: st.clubId, months: m, confirmed: 'true' }).then(function (x) {
+                            if (!x.success) { showMsg(x.message); save.disabled = false; return; }
+                            st.retentionPending = { months: m, from: x.effectiveFrom, messages: x.messages };
+                            setRadios(st.retentionMonths); drawPending();
+                            showMsg('Förkortningen är sparad. Det som är äldre än ' + monthsLabel(m) + ' tas bort ' + shortDate(x.effectiveFrom) + '. Du kan ångra dig fram till dess.', 'warning');
+                        });
+                    });
+                    var what = plural(r.messages, 'meddelande', 'meddelanden') + (r.images > 0 ? ' och ' + plural(r.images, 'bild', 'bilder') : '');
+                    slot.appendChild(h('div', { class: 'kc-band mt-2' },
+                        h('span', null, h('b', { text: 'Du förkortar från ' + st.retentionMonths + ' till ' + m + ' månader. ' }),
+                            what + ' är äldre än ' + monthsLabel(m) + ' och tas bort om ' + r.graceDays + ' dagar. Det går inte att få tillbaka. Under de dagarna kan du ångra dig.'),
+                        h('span', { class: 'd-flex gap-2' }, save, cancel)));
+                });
+            });
+            card.appendChild(h('label', { class: 'd-flex gap-2 align-items-start border rounded p-2 mb-2' }, input,
+                h('span', null, h('b', { text: monthsLabel(m) }), m === 12 ? h('small', { class: 'd-block kc-help', text: 'Förval. Gäller alla kanaler i klubben.' }) : null)));
+        });
+        card.appendChild(slot);
+        drawPending();
+        card.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: 'Tiden räknas från när meddelandet skrevs. Det som är äldre tas bort automatiskt varje natt, i alla klubbens kanaler.' }));
+        return card;
     }
 
     // Inbjudningar som kommer medan sidan är öppen syns annars aldrig: rälsen läses om var minut (inte flödet).

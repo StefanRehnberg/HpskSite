@@ -117,6 +117,58 @@ namespace HpskSite.Controllers
         }
 
         /// <summary>
+        /// <c>GET /health/chat</c> (klubbchatten 1b-2) — gallringens läge: senaste körning, om den hänger eller är för gammal, fel, och äldsta obehandlade rapport.
+        /// 503 (FAIL) när gallringen har ett fel, hänger eller inte körts på över 36 timmar; WARN när en rapport legat obehandlad över 90 dagar; INFO när chatten inte är migrerad
+        /// eller gallringen inte körts än. Anonym av samma skäl som <see cref="Db"/>; lämnar bara antal och tider, aldrig innehåll.
+        /// </summary>
+        [HttpGet("chat")]
+        [HpskSite.Services.Security.PublicEndpoint("Anonym med flit: övervakaren hos Simply kan inte logga in. Lämnar bara antal och tider, aldrig chattens innehåll")]
+        public IActionResult Chat([FromServices] HpskSite.Services.Chat.ChatStore store)
+        {
+            Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+            const string PlainText = "text/plain; charset=utf-8";
+            try
+            {
+                var missing = store.SchemaProblems();
+                if (missing.Count > 0)
+                    return Content($"INFO chat: inte migrerad ({missing.Count} objekt saknas). Kör Migrations/create-club-chat-tables.sql när chatten ska tas i bruk.\n", PlainText);
+
+                var last = store.LastRun();
+                var now = DateTime.Now;
+                var health = HpskSite.Services.Chat.ChatRetentionRules.Health(
+                    last == null ? null : new HpskSite.Services.Chat.ChatRetentionRunFacts(last.StoppedBy, last.StartedDate, last.FinishedDate), now);
+                var oldest = store.OldestUnhandledReportAgeDays();
+                var summary = last == null ? "ingen körning än"
+                    : $"senast {last.StartedDate:yyyy-MM-dd HH:mm} ({last.StoppedBy}), {last.MessagesRetired} gallrade, {last.MessagesPurged} skal raderade, {last.ReportsCleared} rapportrader, {last.Rounds} omgångar";
+                var reports = oldest.HasValue ? $"äldsta obehandlade rapport {oldest} dagar" : "inga obehandlade rapporter";
+
+                switch (health)
+                {
+                    case HpskSite.Services.Chat.ChatRetentionHealth.Error:
+                        Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                        return Content($"FAIL chat: gallringen fick ett fel: {last!.Error}. {summary}. {reports}\n", PlainText);
+                    case HpskSite.Services.Chat.ChatRetentionHealth.Stuck:
+                        Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                        return Content($"FAIL chat: gallringen hänger (körning {last!.Id} startade {last.StartedDate:yyyy-MM-dd HH:mm}). {reports}\n", PlainText);
+                    case HpskSite.Services.Chat.ChatRetentionHealth.Overdue:
+                        Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                        return Content($"FAIL chat: gallringen har inte körts på över 36 timmar. {summary}. {reports}\n", PlainText);
+                    case HpskSite.Services.Chat.ChatRetentionHealth.NeverRan:
+                        return Content($"INFO chat: gallringen har inte körts än. {reports}\n", PlainText);
+                }
+                if (oldest is int d && d >= HpskSite.Services.Chat.ChatRetentionRules.UnhandledReportAlarmDays)
+                    return Content($"WARN chat: en rapport har legat obehandlad i {d} dagar. {summary}\n", PlainText);
+                return Content($"OK chat: {summary}. {reports}\n", PlainText);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Hälsokontroll: chattens läge kunde inte läsas.");
+                Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return Content($"FAIL chat: kunde inte läsa läget: {ex.Message}\n", PlainText);
+            }
+        }
+
+        /// <summary>
         /// <c>GET /health/ledger</c> — verifikationsliggarens schema, på begäran.
         ///
         /// <para><b>⚠️⚠️ FINNS FÖR ATT STARTKONTROLLEN ÄR OSYNLIG PÅ PROD.</b>

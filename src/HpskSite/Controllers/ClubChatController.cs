@@ -227,6 +227,13 @@ namespace HpskSite.Controllers
             var createRefusal = ChatCustomChannelRules.CanCreate(v.ForChannel(false, false), who,
                 _store.CustomCreatedByMemberLast24h(clubId, memberId), _store.OpenCustomCount(clubId));
             bool canSetWho = v.IsClubAdmin || await _admin.IsCurrentUserAdminAsync();
+            // Väntande förkortning (3 dagars karens): klubbadmin ser den, med antalet som försvinner, och kan ångra.
+            var pendingRetention = canSetWho ? _store.GetPending(clubId) : null;
+            object? retentionPending = pendingRetention == null ? null : new
+            {
+                months = pendingRetention.Months, from = pendingRetention.FromDate.ToString("yyyy-MM-dd"),
+                messages = _store.CountExpired(clubId, pendingRetention.Months).Messages,
+            };
 
             bool canOpenClub = v.IsBoardMember || (v.IsClubAdmin && !v.ClubHasBoard);
             var moderator = canOpenClub;
@@ -239,7 +246,7 @@ namespace HpskSite.Controllers
                 me = new { id = memberId, name = v.DisplayName },
                 channels, invites, existence,
                 canCreate = createRefusal == ChatCreateRefusal.None, createRefusal = createRefusal.ToString(),
-                whoCanCreate = who.ToString(), canSetWho, retentionMonths = settings.RetentionMonths,
+                whoCanCreate = who.ToString(), canSetWho, retentionMonths = settings.RetentionMonths, retentionPending,
                 limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel, maxPerDay = ChatCustomChannelRules.MaxNewChannelsPerMemberPerDay },
                 clubChannelOpened = clubChannel != null,
                 canOpenClub, canOpenBoard = v.IsBoardMember && _store.GetClubKindChannel(clubId, "Board") == null,
@@ -663,6 +670,18 @@ namespace HpskSite.Controllers
             if (err != null) return err;
             var sent = await _pushService.RunOnceAsync(DateTime.Now);
             return Json(new { success = true, sent });
+        }
+
+        /// <summary>Kör gallringen nu (prov och felsökning): samma körning som det nattliga varvet, för ALLA klubbars kanaler. Svarar med vad som gallrades.</summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync)")]
+        public async Task<IActionResult> RunRetentionNow()
+        {
+            var (err, _) = await SiteAdminAsync();
+            if (err != null) return err;
+            var r = await Task.Run(() => _store.RunRetention(TimeSpan.FromMinutes(2)));
+            return Json(new { success = r.StoppedBy != "Error", r.StoppedBy, r.MessagesRetired, r.MessagesPurged, r.ReportsCleared, r.Error });
         }
 
         [HttpPost]
