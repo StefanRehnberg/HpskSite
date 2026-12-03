@@ -186,6 +186,16 @@
         return out;
     }
 
+    // Avatar: Hela klubben har klubbens logotyp, alla andra kanaler har sina initialer. Laddas bilden inte visas initialerna.
+    function avatar(label, logoUrl) {
+        var el = h('span', { class: 'kc-av', text: initials(label) });
+        if (!logoUrl) return el;
+        var img = h('img', { src: logoUrl, alt: '', loading: 'lazy' });
+        img.addEventListener('error', function () { el.className = 'kc-av'; el.textContent = initials(label); });
+        el.className = 'kc-av kc-av-logo'; el.textContent = ''; el.appendChild(img);
+        return el;
+    }
+
     function renderRail() {
         $('kcOrg').textContent = 'Klubbchatt'; $('kcRole').textContent = '';
         var rail = $('kcRailLinks'); clear(rail);
@@ -194,7 +204,7 @@
         function row(o) {
             var on = o.name && here.name === o.name && (o.id ? here.id === o.id : (here.club || 0) === (o.club || 0));
             return h('a', { class: 'kc-nav kc-conv' + (on ? ' on' : '') + (o.dim ? ' kc-dim' : ''), href: o.href },
-                h('span', { class: 'kc-av', text: initials(o.label) }),
+                avatar(o.label, o.logo),
                 h('span', { class: 'kc-conv-main' },
                     h('span', { class: 'kc-conv-name' + (o.unread ? ' kc-unread' : ''), text: o.label }),
                     o.sub ? h('span', { class: 'kc-conv-sub', text: o.sub }) : null),
@@ -223,14 +233,14 @@
         var convs = conversations();
         if (convs.length && (todo.length || notStarted().length)) rail.appendChild(h('div', { class: 'kc-h', text: 'Konversationer' }));
         convs.forEach(function (x) {
-            rail.appendChild(row({ label: x.c.name, sub: multi ? x.s.clubName : (isCustom(x.c) ? plural(x.c.memberCount, 'medlem', 'medlemmar') : ''), name: 'kanal', id: x.c.id, href: '#vy=kanal&id=' + x.c.id,
+            rail.appendChild(row({ label: x.c.name, logo: x.c.kind === 'Club' ? x.s.logoUrl : null, sub: multi ? x.s.clubName : (isCustom(x.c) ? plural(x.c.memberCount, 'medlem', 'medlemmar') : ''), name: 'kanal', id: x.c.id, href: '#vy=kanal&id=' + x.c.id,
                 badge: x.c.unreadLabel || null, unread: x.c.unread > 0 }));
         });
 
         var ns = notStarted();
         if (ns.length) {
             rail.appendChild(h('div', { class: 'kc-h', text: 'Inte startad än' }));
-            ns.forEach(function (o) { rail.appendChild(row({ label: o.label, sub: o.sub, note: o.note, dim: true, name: 'start', club: o.s.clubId, href: '#vy=start&club=' + o.s.clubId })); });
+            ns.forEach(function (o) { rail.appendChild(row({ label: o.label, logo: o.label === 'Styrelsen' ? null : o.s.logoUrl, sub: o.sub, note: o.note, dim: true, name: 'start', club: o.s.clubId, href: '#vy=start&club=' + o.s.clubId })); });
         }
         if (!convs.length && !todo.length && !ns.length) rail.appendChild(h('div', { class: 'kc-help px-3 py-2', text: 'Du är inte med i någon klubbchatt än.' }));
     }

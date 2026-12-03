@@ -155,6 +155,19 @@ namespace HpskSite.Controllers
 
         private string ChatUrl(int clubId) => Request.PublicBase() + "/klubbchatt?clubId=" + clubId;
 
+        /// <summary>Klubbens logotyp som en liten kvadratisk bild (avatar för kanalen Hela klubben). Tom sträng när klubben saknar logotyp.</summary>
+        private string ClubLogoUrl(int clubId)
+        {
+            try
+            {
+                if (clubId <= 0 || !UmbracoContextAccessor.TryGetUmbracoContext(out var ctx)) return "";
+                var logo = ctx.Content?.GetById(clubId)?.Value<Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent>("logo");
+                var url = logo?.Url();
+                return string.IsNullOrWhiteSpace(url) ? "" : url + "?width=80&height=80&rmode=pad";
+            }
+            catch { return ""; }
+        }
+
         /// <summary>Klubbens adminpanel (där PUB-avtalet godkänns). Tom sträng när klubbsidan inte finns.</summary>
         private string ClubAdminUrl(int clubId)
         {
@@ -191,7 +204,7 @@ namespace HpskSite.Controllers
                 {
                     success = true, available = false, reason = avail.ToString(), clubId, clubName, clubs = clubList,
                     isMember = member, isClubAdmin = member && closedViewer!.IsClubAdmin, isBoardMember = member && closedViewer!.IsBoardMember,
-                    clubAdminUrl = ClubAdminUrl(clubId),
+                    clubAdminUrl = ClubAdminUrl(clubId), logoUrl = ClubLogoUrl(clubId),
                 });
             }
 
@@ -298,7 +311,7 @@ namespace HpskSite.Controllers
                 limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel, maxPerDay = ChatCustomChannelRules.MaxNewChannelsPerMemberPerDay },
                 clubChannelOpened = clubChannel != null,
                 canOpenClub, canOpenBoard = v.IsBoardMember && _store.GetClubKindChannel(clubId, "Board") == null,
-                clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn, clubAdminUrl = ClubAdminUrl(clubId),
+                clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn, clubAdminUrl = ClubAdminUrl(clubId), logoUrl = ClubLogoUrl(clubId),
                 responsibleText = v.ClubHasBoard ? "Styrelsen" : "Klubbadmin (ingen styrelse är inlagd)",
                 textVersion = ChatStore.TextVersion,
             });
