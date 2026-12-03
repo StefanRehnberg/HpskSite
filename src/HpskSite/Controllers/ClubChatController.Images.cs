@@ -86,7 +86,7 @@ namespace HpskSite.Controllers
                 var row = _store.GetMessage(res.MessageId);
                 if (row == null) return Fail("Meddelandet kunde inte sparas.");
                 var images = _store.ImagesFor(channelId, new[] { res.MessageId });
-                return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(res.MessageId, out var im) ? im : null) });
+                return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(res.MessageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId })) });
             }
             finally { UploadsInFlight.TryRemove(g.MemberId, out _); }
         }

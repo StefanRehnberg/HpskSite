@@ -174,25 +174,25 @@
 
     // Klubbar där chatten inte är startad än (eller där något krävs av dig) visas som en dämpad rad längst ned, aldrig som ett val.
     function notStarted() {
-        var out = [], multi = allStates().length > 1;
+        var out = [];
         allStates().forEach(function (s) {
-            if (!s.available) out.push({ s: s, label: s.clubName, sub: 'Chatten är inte startad', note: s.isClubAdmin ? 'Starta' : null });
-            else if (s.access !== 'Allowed') out.push({ s: s, label: s.clubName, sub: 'Något krävs av dig', note: 'Öppna' });
+            if (!s.available) out.push({ s: s, label: 'Hela klubben', logo: s.logoUrl, sub: 'Chatten är inte startad', note: s.isClubAdmin ? 'Starta' : null });
+            else if (s.access !== 'Allowed') out.push({ s: s, label: 'Hela klubben', logo: s.logoUrl, sub: 'Något krävs av dig', note: 'Öppna' });
             else {
-                if (!s.clubChannelOpened) out.push({ s: s, label: 'Hela klubben', sub: multi ? s.clubName : 'Inte startad', note: s.canOpenClub ? 'Starta' : (multi ? 'Inte startad' : null) });
-                if (s.canOpenBoard) out.push({ s: s, label: 'Styrelsen', sub: multi ? s.clubName : 'Inte startad', note: 'Starta' });
+                if (!s.clubChannelOpened) out.push({ s: s, label: 'Hela klubben', logo: s.logoUrl, sub: 'Inte startad', note: s.canOpenClub ? 'Starta' : null });
+                if (s.canOpenBoard) out.push({ s: s, label: 'Styrelsen', logo: null, sub: 'Inte startad', note: 'Starta' });
             }
         });
         return out;
     }
 
     // Avatar: Hela klubben har klubbens logotyp, alla andra kanaler har sina initialer. Laddas bilden inte visas initialerna.
-    function avatar(label, logoUrl) {
+    function avatar(label, imageUrl, kind) {
         var el = h('span', { class: 'kc-av', text: initials(label) });
-        if (!logoUrl) return el;
-        var img = h('img', { src: logoUrl, alt: '', loading: 'lazy' });
+        if (!imageUrl) return el;
+        var img = h('img', { src: imageUrl, alt: '', loading: 'lazy' });
         img.addEventListener('error', function () { el.className = 'kc-av'; el.textContent = initials(label); });
-        el.className = 'kc-av kc-av-logo'; el.textContent = ''; el.appendChild(img);
+        el.className = 'kc-av ' + (kind === 'photo' ? 'kc-av-photo' : 'kc-av-logo'); el.textContent = ''; el.appendChild(img);
         return el;
     }
 
@@ -230,19 +230,27 @@
         });
         if (todo.length) { rail.appendChild(h('div', { class: 'kc-h', text: 'Att svara på' })); todo.forEach(function (o) { rail.appendChild(row(o)); }); }
 
-        var convs = conversations();
-        if (convs.length && (todo.length || notStarted().length)) rail.appendChild(h('div', { class: 'kc-h', text: 'Konversationer' }));
-        convs.forEach(function (x) {
-            rail.appendChild(row({ label: x.c.name, logo: x.c.kind === 'Club' ? x.s.logoUrl : null, sub: multi ? x.s.clubName : (isCustom(x.c) ? plural(x.c.memberCount, 'medlem', 'medlemmar') : ''), name: 'kanal', id: x.c.id, href: '#vy=kanal&id=' + x.c.id,
-                badge: x.c.unreadLabel || null, unread: x.c.unread > 0 }));
+        // Grupperat efter klubb (en rubrik per klubb när du är med i flera). Klubben där något skrevs senast står först; inom en klubb ligger senaste aktivitet överst,
+        // och det som inte är startat än ligger sist, dämpat.
+        var pendingAll = notStarted();
+        var groups = states.map(function (s) {
+            var chans = usable(s) ? (s.channels || []).slice().sort(function (a, b) { return (b.lastMessageId || 0) - (a.lastMessageId || 0) || (b.id - a.id); }) : [];
+            return { s: s, chans: chans, pending: pendingAll.filter(function (o) { return o.s === s; }), last: chans.reduce(function (m, c) { return Math.max(m, c.lastMessageId || 0); }, 0) };
         });
-
-        var ns = notStarted();
-        if (ns.length) {
-            rail.appendChild(h('div', { class: 'kc-h', text: 'Inte startad än' }));
-            ns.forEach(function (o) { rail.appendChild(row({ label: o.label, logo: o.label === 'Styrelsen' ? null : o.s.logoUrl, sub: o.sub, note: o.note, dim: true, name: 'start', club: o.s.clubId, href: '#vy=start&club=' + o.s.clubId })); });
-        }
-        if (!convs.length && !todo.length && !ns.length) rail.appendChild(h('div', { class: 'kc-help px-3 py-2', text: 'Du är inte med i någon klubbchatt än.' }));
+        groups.sort(function (a, b) { return (b.last - a.last) || String(a.s.clubName).localeCompare(String(b.s.clubName), 'sv'); });
+        var any = false;
+        if (!multi && todo.length && groups.some(function (g) { return g.chans.length; })) rail.appendChild(h('div', { class: 'kc-h', text: 'Konversationer' }));
+        groups.forEach(function (g) {
+            if (!g.chans.length && !g.pending.length) return;
+            any = true;
+            if (multi) rail.appendChild(h('div', { class: 'kc-h kc-club', 'data-club': g.s.clubId, text: g.s.clubName }));
+            g.chans.forEach(function (c) {
+                rail.appendChild(row({ label: c.name, logo: c.kind === 'Club' ? g.s.logoUrl : null, sub: isCustom(c) ? plural(c.memberCount, 'medlem', 'medlemmar') : '', name: 'kanal', id: c.id, href: '#vy=kanal&id=' + c.id,
+                    badge: c.unreadLabel || null, unread: c.unread > 0 }));
+            });
+            g.pending.forEach(function (o) { rail.appendChild(row({ label: o.label, logo: o.logo, sub: o.sub, note: o.note, dim: true, name: 'start', club: g.s.clubId, href: '#vy=start&club=' + g.s.clubId })); });
+        });
+        if (!any && !todo.length) rail.appendChild(h('div', { class: 'kc-help px-3 py-2', text: 'Du är inte med i någon klubbchatt än.' }));
     }
 
     function isCustom(c) { return !!c && c.kind === 'Custom'; }
@@ -546,7 +554,7 @@
             new bootstrap.Dropdown(toggle, { popperConfig: { strategy: 'fixed' } });
         }
         return h('div', { class: 'kc-msg' + (m.isOwn ? ' own' : '') + (m.isSystem ? ' sys' : ''), 'data-id': m.id },
-            h('div', { class: 'kc-av', 'aria-hidden': 'true', text: m.isOwn ? 'DU' : initials(m.authorName) }),
+            (function () { var a = avatar(m.authorName, m.authorPicture, 'photo'); a.setAttribute('aria-hidden', 'true'); return a; })(),
             h('div', { class: 'kc-body' },
                 h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time })),
                 m.body ? h('p', { class: 'kc-text', text: m.body }) : null,

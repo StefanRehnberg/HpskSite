@@ -358,12 +358,13 @@ namespace HpskSite.Controllers
             var hasOlder = rows.Count > 0 && _store.HasOlder(channelId, floor, rows[0].Id);
             var images = _store.ImagesFor(channelId, rows.Select(r => r.Id).ToList());
             var marker = g.View;
+            var pictures = PicturesOf(rows.Where(r => r.Kind != "System" && r.AuthorMemberId.HasValue && !left.Contains(r.AuthorMemberId.Value)).Select(r => r.AuthorMemberId!.Value));
             var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
 
             return Json(new
             {
                 success = true,
-                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null)),
+                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures)),
                 hasOlder,
                 lastMessageId = g.Channel.LastMessageId,
                 lastReadId = marker?.LastReadMessageId ?? 0,
@@ -387,16 +388,38 @@ namespace HpskSite.Controllers
             _ => stored,
         };
 
-        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null)
+        /// <summary>
+        /// Medlemmarnas profilbilder (egenskapen profilePictureUrl) för skribenterna i ett urval meddelanden, i EN fråga. Bara en adress på sajten (börjar med "/") eller https släpps igenom,
+        /// så att ett konstigt värde aldrig blir en länk i chatten. Samma bilder som klubbens medlemslista visar. Tomt = inga bilder (då visas initialerna).
+        /// </summary>
+        private Dictionary<int, string> PicturesOf(IEnumerable<int> memberIds)
         {
-            var name = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName;
-            return DtoOf(r, g, name, image);
+            var ids = memberIds.Distinct().ToList();
+            var result = new Dictionary<int, string>();
+            if (ids.Count == 0) return result;
+            try
+            {
+                foreach (var row in _props.Read(new[] { "profilePictureUrl" }, ids))
+                {
+                    var url = (row.Get("profilePictureUrl") ?? "").Trim();
+                    if ((url.StartsWith("/") && !url.StartsWith("//")) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) result[row.Id] = url;
+                }
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Profilbilder till chatten kunde inte läsas — initialerna visas i stället."); }
+            return result;
         }
 
-        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null) => new
+        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null)
+        {
+            var name = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName;
+            return DtoOf(r, g, name, image, pictures);
+        }
+
+        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null) => new
         {
             id = r.Id,
             authorName,
+            authorPicture = r.Kind != "System" && r.AuthorMemberId.HasValue && pictures != null && pictures.TryGetValue(r.AuthorMemberId.Value, out var pic) ? pic : null,
             isOwn = r.AuthorMemberId == g.MemberId && r.Kind != "System",
             isSystem = r.Kind == "System",
             // "Ansvarig" bredvid namnet i en egen kanal (tavla 7). Bara den som är ansvarig nu; ett äldre inlägg av en som lämnat över märks inte.
@@ -448,7 +471,7 @@ namespace HpskSite.Controllers
             _store.AdvanceMarker(channelId, g.MemberId, res.MessageId);
             var row = _store.GetMessage(res.MessageId);
             if (row == null) return Fail("Meddelandet kunde inte sparas.");
-            return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>()) });
+            return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), null, PicturesOf(new[] { g.MemberId })) });
         }
 
         [HttpPost]
