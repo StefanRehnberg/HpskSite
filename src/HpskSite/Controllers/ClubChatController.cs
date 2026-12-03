@@ -298,7 +298,7 @@ namespace HpskSite.Controllers
                 limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel, maxPerDay = ChatCustomChannelRules.MaxNewChannelsPerMemberPerDay },
                 clubChannelOpened = clubChannel != null,
                 canOpenClub, canOpenBoard = v.IsBoardMember && _store.GetClubKindChannel(clubId, "Board") == null,
-                clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn,
+                clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn, clubAdminUrl = ClubAdminUrl(clubId),
                 responsibleText = v.ClubHasBoard ? "Styrelsen" : "Klubbadmin (ingen styrelse är inlagd)",
                 textVersion = ChatStore.TextVersion,
             });

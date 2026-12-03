@@ -40,6 +40,7 @@ namespace HpskSite.Controllers
             var names = rows.Where(r => r.ResponsibleMemberId.HasValue).Select(r => r.ResponsibleMemberId!.Value).Distinct()
                 .ToDictionary(id => id, id => _memberService.GetById(id)?.Name ?? "en medlem");
 
+            bool manageRole = member && viewer!.Access == ChatAccessDecision.Allowed && (viewer.IsBoardMember || viewer.IsClubAdmin);
             var channels = rows.Select(r =>
             {
                 string who; bool hasResponsible;
@@ -57,9 +58,14 @@ namespace HpskSite.Controllers
                     members = r.MemberCount, invited = r.Invited, messages = r.Messages, messages30Days = r.Messages30Days,
                     lastMessage = r.LastMessage?.ToString("yyyy-MM-dd"), created = r.CreatedDate.ToString("yyyy-MM-dd"),
                     adminOnly = r.WriteMode == "AdminOnly",
+                    // Egna kanaler kan stängas eller tas över härifrån (samma regler som i chatten, prövas igen av TakeOver och CloseChannel).
+                    canClose = manageRole && r.Kind == "Custom" && r.ClosedDate == null,
+                    canTakeOver = manageRole && r.Kind == "Custom" && r.ClosedDate == null && !(r.ResponsibleKind == "Member" && r.ResponsibleMemberId == memberId),
                 };
             }).ToList();
 
+            var pend = admin ? _store.GetPending(clubId) : null;
+            object? pendingRetention = pend == null ? null : new { months = pend.Months, from = pend.FromDate.ToString("yyyy-MM-dd"), messages = _store.CountExpired(clubId, pend.Months).Messages };
             bool canStartRole = member && viewer!.Access == ChatAccessDecision.Allowed && (viewer.IsBoardMember || viewer.IsClubAdmin);
             bool needsPersonNumber = (viewer?.IsBoardMember == true || viewer?.IsClubAdmin == true) && member && viewer!.Access != ChatAccessDecision.Allowed;
             return Json(new
@@ -76,6 +82,9 @@ namespace HpskSite.Controllers
                 channels, reach,
                 reportsOpen = _store.OpenReportsForClub(clubId).Count,
                 retentionMonths = settings.RetentionMonths,
+                // Klubbens inställningar för chatten bor här, på klubbadminsidan (Stefan 2026-12-03), inte inne i chatten. Klubbadmin och webbplatsens administratör ändrar dem.
+                canSettings = admin, whoCanCreate = settings.WhoCanCreate, retentionPending = pendingRetention,
+                limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel, maxPerDay = ChatCustomChannelRules.MaxNewChannelsPerMemberPerDay },
                 imageUsage = new { usedMb = Math.Round(_store.ImageUsageBytes(clubId) / 1048576.0, 1), limitMb = ClubQuotaBytes(clubId) / 1048576 },
                 url = "/klubbchatt?clubId=" + clubId,
             });

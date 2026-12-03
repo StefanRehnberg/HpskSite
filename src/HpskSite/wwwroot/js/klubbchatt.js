@@ -1151,139 +1151,14 @@
             }, true);
     }
 
-    // "Ta över ansvaret": en synlig handling som alla i kanalen ser. Ledamoten blir medlem, ser bara det som skrivs därefter, och får ansvarsförbindelsen (tavla 9).
-    function takeOverDialog(e) {
-        var chk = h('input', { type: 'checkbox', class: 'form-check-input mt-1', id: 'kcTakeOk' });
-        var wrap = h('div', null,
-            h('ul', { class: 'ps-3' },
-                h('li', { text: 'Du blir medlem i kanalen och syns i medlemslistan.' }),
-                h('li', { text: 'Du ser bara meddelanden från i dag. Det som skrevs tidigare läser du inte.' }),
-                h('li', { text: 'Alla i kanalen ser raden "' + (S.st.me ? S.st.me.name : 'Du') + ' ur styrelsen har gått med för att ta över ansvaret."' }),
-                h('li', { text: 'Du blir ansvarig och får de tre punkterna i ansvarsförbindelsen:' })),
-            responsibilityList(),
-            h('label', { class: 'd-flex gap-2 align-items-start', for: 'kcTakeOk' }, chk, h('span', { text: 'Jag har läst och tar över ansvaret för kanalen.' })));
-        form('Ta över ansvaret för ' + e.name + '?', wrap, 'Ta över ansvaret', function () {
-            if (!chk.checked) return 'Kryssa i rutan för att ta över ansvaret.';
-            return post('TakeOver', { channelId: e.id, accepted: 'true' }).then(function (r) {
-                if (!r.success) return r.message || 'Det gick inte att ta över ansvaret.';
-                flash('Du är nu ansvarig för ' + e.name + '.');
-                load(false).then(function () { go('kanal', e.id); });
-                return null;
-            });
-        });
-    }
-
-    // Styrelsen ser att egna kanaler finns (namn, antal, ansvarig), aldrig vad som skrivs. Åtgärderna är Ta över ansvaret och Stäng kanalen (tavla 7).
+    // Klubbens inställningar för chatten (hur länge meddelanden sparas, vem som får skapa egna kanaler, egna kanaler att ta över eller stänga) hanteras på klubbens
+    // adminsida under Klubbchatt, inte här i chatten (Stefan 2026-12-03). Den gamla adressen visar bara en hänvisning dit.
     function viewClubChannels() {
         var st = S.st, body = $('kcBody'); clear(body);
-        $('kcTitle').textContent = 'Klubbens egna kanaler'; $('kcSub').textContent = st.clubName;
-        var ex = st.existence || [];
-        var c = h('div', { class: 'kc-card', id: 'kcExistence' }, h('h2', null, 'Egna kanaler ', h('span', { class: 'kc-badge', text: String(ex.length) })));
-        if (!ex.length) c.appendChild(h('p', { class: 'kc-help mb-0', text: 'Här syns klubbens egna kanaler som ni inte själva är med i: hur många som är med och vem som ansvarar, aldrig vad som skrivs. Just nu finns inga.' }));
-        ex.forEach(function (e) {
-            var items = [];
-            if (e.canTakeOver) items.push(h('li', null, h('button', { class: 'dropdown-item', type: 'button', 'data-takeover': e.id, text: 'Ta över ansvaret', onclick: function () { takeOverDialog(e); } })));
-            if (e.canClose) items.push(h('li', null, h('button', { class: 'dropdown-item text-danger', type: 'button', 'data-close': e.id, text: 'Stäng kanalen', onclick: function () { closeDialog(e.id, e.name, true); } })));
-            var menu = null;
-            if (items.length) {
-                var toggle = h('button', { class: 'btn btn-sm btn-outline-secondary dropdown-toggle', type: 'button', 'data-bs-toggle': 'dropdown', 'aria-expanded': 'false', text: 'Åtgärder' });
-                menu = h('div', { class: 'dropdown' }, toggle, h('ul', { class: 'dropdown-menu dropdown-menu-end' }, items));
-                new bootstrap.Dropdown(toggle, { popperConfig: { strategy: 'fixed' } });
-            }
-            c.appendChild(h('div', { class: 'kc-row', 'data-existence': e.id },
-                h('span', { style: 'min-width:0' }, h('b', { text: e.name }),
-                    h('span', { class: 'kc-help', text: ' · ' + plural(e.memberCount, 'medlem', 'medlemmar') + (e.hasResponsible && e.responsibleName ? ' · ansvarig ' + e.responsibleName : ' · ingen ansvarig') })),
-                h('span', { class: 'd-flex align-items-center gap-2' },
-                    h('span', { class: 'kc-state ' + (e.hasResponsible ? 'blue' : 'wait'), text: e.hasResponsible ? 'Har ansvarig' : 'Skrivskyddad' }), menu)));
-        });
-        if (ex.length) c.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: 'Du ser att kanalerna finns, hur många som är med och vem som ansvarar. Du ser inte vad som skrivs. Åtgärder: Ta över ansvaret, Stäng kanalen.' }));
-        body.appendChild(c);
-
-        if (st.canSetWho) body.appendChild(retentionCard());
-        if (st.canSetWho) {
-            var card2 = h('div', { class: 'kc-card', id: 'kcWho' }, h('h2', { text: 'Vem får skapa egna kanaler?' }));
-            [['Board', 'Styrelsen och klubbadmin', 'Förval.'], ['Members', 'Alla medlemmar', 'Varje skapare godkänner ansvaret. En vanlig medlem kan skapa högst ' + st.limits.maxPerDay + ' nya kanaler per dygn.']].forEach(function (o) {
-                var input = h('input', { type: 'radio', class: 'form-check-input mt-1', name: 'kcWhoRadio', value: o[0], checked: st.whoCanCreate === o[0] });
-                input.addEventListener('change', function () {
-                    post('SetWhoCanCreate', { clubId: st.clubId, who: o[0] }).then(function (r) {
-                        if (r.success) { st.whoCanCreate = o[0]; showMsg('Sparat.', 'success'); load(false); }
-                        else { showMsg(r.message); load(); }
-                    });
-                });
-                card2.appendChild(h('label', { class: 'd-flex gap-2 align-items-start border rounded p-2 mb-2' }, input, h('span', null, h('b', { text: o[1] }), h('small', { class: 'd-block kc-help', text: o[2] }))));
-            });
-            card2.appendChild(h('p', { class: 'kc-help mb-0', text: 'Högst ' + st.limits.maxChannels + ' öppna egna kanaler per klubb och ' + st.limits.maxMembers + ' medlemmar per kanal.' }));
-            body.appendChild(card2);
-        }
-    }
-
-    // Gallringstiden är klubbens val för ALLA kanaler (3, 6 eller 12 månader). Förlänger man gäller det direkt. Förkortar man visas först hur mycket som försvinner,
-    // och det tas bort först efter 3 dagar, så att man hinner ångra sig (tavla 9).
-    function monthsLabel(n) { return n + ' månader'; }
-    function retentionCard() {
-        var st = S.st, card = h('div', { class: 'kc-card', id: 'kcRetention' }, h('h2', { text: 'Hur länge sparas meddelanden?' }));
-        var slot = h('div', { id: 'kcRetentionBand' });
-        var radios = {};
-        function setRadios(value) { Object.keys(radios).forEach(function (k) { radios[k].checked = String(value) === k; }); }
-        function drawPending() {
-            clear(slot);
-            var p = st.retentionPending;
-            if (!p) return;
-            var undo = h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', id: 'kcRetentionUndo', text: 'Ångra förkortningen' });
-            undo.addEventListener('click', function () {
-                undo.disabled = true;
-                post('CancelRetentionChange', { clubId: st.clubId }).then(function (r) {
-                    if (!r.success) { showMsg(r.message); undo.disabled = false; return; }
-                    st.retentionPending = null; drawPending(); showMsg('Förkortningen är ångrad. Inget tas bort.', 'success');
-                });
-            });
-            slot.appendChild(h('div', { class: 'kc-band mt-2' },
-                h('span', null, h('b', { text: 'Förkortning till ' + monthsLabel(p.months) + ' väntar. ' }),
-                    plural(p.messages, 'meddelande', 'meddelanden') + ' äldre än så tas bort ' + shortDate(p.from) + '. Fram till dess kan du ångra dig.'), undo));
-        }
-        [3, 6, 12].forEach(function (m) {
-            var input = h('input', { type: 'radio', class: 'form-check-input mt-1', name: 'kcRetRadio', value: String(m), checked: st.retentionMonths === m });
-            radios[String(m)] = input;
-            input.addEventListener('change', function () {
-                get('RetentionPreview', { clubId: st.clubId, months: m }).then(function (r) {
-                    if (!r.success) { showMsg(r.message); setRadios(st.retentionMonths); return; }
-                    if (r.change !== 'Shorten') {
-                        post('SetRetention', { clubId: st.clubId, months: m, confirmed: 'false' }).then(function (x) {
-                            if (!x.success) { showMsg(x.message); setRadios(st.retentionMonths); return; }
-                            st.retentionMonths = m; st.retentionPending = null; drawPending(); showMsg('Sparat. Meddelanden sparas ' + m + ' månader.', 'success');
-                        });
-                        return;
-                    }
-                    // Förkortning: visa vad som försvinner och be om bekräftelse. Inget sparas förrän knappen trycks.
-                    clear(slot);
-                    var save = h('button', { class: 'btn btn-sm btn-danger', type: 'button', id: 'kcRetentionConfirm', text: 'Spara, ta bort om ' + r.graceDays + ' dagar' });
-                    var cancel = h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', id: 'kcRetentionAbort', text: 'Avbryt' });
-                    cancel.addEventListener('click', function () { setRadios(st.retentionMonths); drawPending(); });
-                    save.addEventListener('click', function () {
-                        save.disabled = true;
-                        post('SetRetention', { clubId: st.clubId, months: m, confirmed: 'true' }).then(function (x) {
-                            if (!x.success) { showMsg(x.message); save.disabled = false; return; }
-                            st.retentionPending = { months: m, from: x.effectiveFrom, messages: x.messages };
-                            setRadios(st.retentionMonths); drawPending();
-                            showMsg('Förkortningen är sparad. Det som är äldre än ' + monthsLabel(m) + ' tas bort ' + shortDate(x.effectiveFrom) + '. Du kan ångra dig fram till dess.', 'warning');
-                        });
-                    });
-                    var what = plural(r.messages, 'meddelande', 'meddelanden') + (r.images > 0 ? ' och ' + plural(r.images, 'bild', 'bilder') : '');
-                    slot.appendChild(h('div', { class: 'kc-band mt-2' },
-                        h('span', null, h('b', { text: 'Du förkortar från ' + st.retentionMonths + ' till ' + m + ' månader. ' }),
-                            what + ' är äldre än ' + monthsLabel(m) + ' och tas bort om ' + r.graceDays + ' dagar. Det går inte att få tillbaka. Under de dagarna kan du ångra dig.'),
-                        h('span', { class: 'd-flex gap-2' }, save, cancel)));
-                });
-            });
-            card.appendChild(h('label', { class: 'd-flex gap-2 align-items-start border rounded p-2 mb-2' }, input,
-                h('span', null, h('b', { text: monthsLabel(m) }), m === 12 ? h('small', { class: 'd-block kc-help', text: 'Förval. Gäller alla kanaler i klubben.' }) : null)));
-        });
-        card.appendChild(slot);
-        drawPending();
-        card.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: 'Tiden räknas från när meddelandet skrevs. Det som är äldre tas bort automatiskt varje natt, i alla klubbens kanaler. Bilderna tas bort tillsammans med sina meddelanden.' }));
-        if (st.imageUsage) card.appendChild(h('p', { class: 'kc-help mt-1 mb-0', id: 'kcImageUsage',
-            text: 'Bildutrymme: ' + st.imageUsage.usedMb + ' av ' + st.imageUsage.limitMb + ' MB används. Utrymme frigörs när meddelanden gallras eller tas bort. Behöver klubben mer kan pistol.nu höja gränsen.' }));
-        return card;
+        $('kcTitle').textContent = 'Inställningar för klubbens chatt'; $('kcSub').textContent = st.clubName;
+        var go2 = st.clubAdminUrl ? h('a', { class: 'btn btn-primary mt-3', href: st.clubAdminUrl.replace(/#.*$/, '') + '#clubAdmin/clubChat' }, 'Öppna klubbadmin → Klubbchatt') : null;
+        body.appendChild(card('Inställningarna finns på klubbens adminsida',
+            'Hur länge meddelanden sparas, vem som får skapa egna kanaler och klubbens egna kanaler hanteras under Klubbchatt i klubbadminpanelen, inte här i chatten.', go2));
     }
 
     // Inbjudningar, nya meddelanden och nystartade klubbar som kommer medan sidan är öppen syns annars aldrig: listan läses om var minut (inte flödet).

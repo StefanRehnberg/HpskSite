@@ -25,6 +25,27 @@
     <div id="ccoAttention"></div>
     <div id="ccoWho" class="mb-4"></div>
     <div id="ccoList"></div>
+    <div id="ccoSettings" class="mt-4"></div>
+
+    <div class="modal fade" id="ccoConfirmModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header"><h5 class="modal-title" id="ccoConfirmTitle"></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+                <div class="modal-body">
+                    <div id="ccoConfirmBody"></div>
+                    <div class="form-check mt-2" id="ccoConfirmCheckRow" style="display:none;">
+                        <input class="form-check-input" type="checkbox" id="ccoConfirmCheck">
+                        <label class="form-check-label" for="ccoConfirmCheck" id="ccoConfirmCheckLabel"></label>
+                    </div>
+                    <div id="ccoConfirmErr" class="text-danger small mt-2" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button>
+                    <button type="button" class="btn btn-primary" id="ccoConfirmOk">OK</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <div class="modal fade" id="ccoStartModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
@@ -86,7 +107,7 @@
             return;
         }
         $('ccoStatus').style.display = '';
-        renderStatus(d); renderMenu(d); renderAttention(d); renderWho(d); renderList(d);
+        renderStatus(d); renderMenu(d); renderAttention(d); renderWho(d); renderList(d); renderSettings(d);
     }
 
     // ── Ingressen: ETT besked om läget, i vanlig text ──
@@ -114,12 +135,9 @@
         if (d.started && !d.readOnly) members += item('invite', 'bi-envelope', 'Bjud in medlemmarna');
         if (d.started && d.canOpen && d.reach && d.reach.missingPersonNumber > 0) members += item('remind', 'bi-bell', 'Påminn dem som saknar personnummer');
         if (members) h += (h ? '<li><hr class="dropdown-divider"></li>' : '') + '<li><h6 class="dropdown-header">Medlemmar</h6></li>' + members;
-        var rules = '';
-        if (d.started && d.canOpen) {
-            rules += linkItem(d.url + '#vy=egna&club=' + clubId, 'bi-sliders', 'Inställningar i chatten: egna kanaler och hur länge meddelanden sparas…');
-            if (d.reportsOpen > 0) rules += linkItem(d.url + '#vy=rapporter&club=' + clubId, 'bi-flag', 'Anmälda inlägg (' + d.reportsOpen + ')…');
-        }
-        if (rules) h += (h ? '<li><hr class="dropdown-divider"></li>' : '') + '<li><h6 class="dropdown-header">Klubbens regler</h6></li>' + rules;
+        var reports = '';
+        if (d.started && d.canOpen && d.reportsOpen > 0) reports += linkItem(d.url + '#vy=rapporter&club=' + clubId, 'bi-flag', 'Anmälda inlägg (' + d.reportsOpen + ')…');
+        if (reports) h += (h ? '<li><hr class="dropdown-divider"></li>' : '') + '<li><h6 class="dropdown-header">Inlägg</h6></li>' + reports;
         $('ccoMenu').innerHTML = h;
         $('ccoMenuWrap').style.display = h ? '' : 'none';
     }
@@ -156,7 +174,8 @@
         var h = '';
         if (!d.canOpen || c.closed) return h;
         if (c.kind === 'Club') h += '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=kanal&id=' + c.id + '"><i class="bi bi-chat-dots me-2"></i>Öppna kanalen</a></li>';
-        if (c.kind === 'Custom') h += '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=egna&club=' + clubId + '" target="_blank" rel="noopener"><i class="bi bi-gear me-2"></i>' + (c.hasResponsible ? 'Hantera kanalen i chatten…' : 'Utse ansvarig eller stäng kanalen…') + '</a></li>';
+        if (c.canTakeOver) h += '<li><a class="dropdown-item" href="#" data-act="takeover" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-person-check me-2"></i>Ta över ansvaret…</a></li>';
+        if (c.canClose) h += '<li><a class="dropdown-item text-danger" href="#" data-act="close" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-x-circle me-2"></i>Stäng kanalen…</a></li>';
         return h;
     }
     function renderList(d) {
@@ -189,6 +208,109 @@
         var sc = $('ccoShowClosed'); if (sc) sc.addEventListener('change', function () { showClosed = sc.checked; renderList(data); });
     }
 
+    function getJson(action, params) {
+        return fetch(BASE + action + '?' + new URLSearchParams(params || {}).toString(), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (r) { return r.json(); });
+    }
+    function shortDate(iso) { var d = new Date(iso + 'T00:00:00'); return isNaN(d) ? iso : d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'long' }); }
+
+    // ── Inställningarna för klubbens chatt (alla bor här, inte inne i chatten) ──
+    function radioRow(name, value, label, help, checked) {
+        return '<label class="d-flex gap-2 align-items-start border rounded p-2 mb-2"><input type="radio" class="form-check-input mt-1" name="' + name + '" value="' + value + '"' + (checked ? ' checked' : '') + '>' +
+            '<span><strong>' + label + '</strong>' + (help ? '<small class="d-block text-muted">' + help + '</small>' : '') + '</span></label>';
+    }
+    function pendingBand(d) {
+        var p = d.retentionPending; if (!p) return '';
+        return '<div class="alert alert-warning py-2 mb-2 d-flex flex-wrap justify-content-between align-items-center gap-2"><span><strong>Förkortning till ' + p.months + ' månader väntar.</strong> ' +
+            plural(p.messages, 'meddelande', 'meddelanden') + ' äldre än så tas bort ' + shortDate(p.from) + '. Fram till dess kan du ångra dig.</span>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" id="ccoRetUndo">Ångra förkortningen</button></div>';
+    }
+    function renderSettings(d) {
+        var box = $('ccoSettings');
+        if (!d.available || !d.canSettings) { box.innerHTML = ''; return; }
+        var h = '<h6 class="mb-2">Inställningar för klubbens chatt</h6><div class="row g-4"><div class="col-lg-6"><p class="fw-semibold mb-1">Hur länge sparas meddelanden?</p>';
+        [3, 6, 12].forEach(function (m) { h += radioRow('ccoRet', m, m + ' månader', m === 12 ? 'Förval. Gäller alla kanaler i klubben.' : '', d.retentionMonths === m); });
+        h += '<div id="ccoRetBand">' + pendingBand(d) + '</div>' +
+            '<p class="small text-muted mb-0">Tiden räknas från när meddelandet skrevs. Det som är äldre tas bort automatiskt varje natt, i alla klubbens kanaler, och bilderna tas bort tillsammans med sina meddelanden. Väljer ni en längre tid gäller det direkt. Väljer ni en kortare tid visas först hur mycket som försvinner, och det tas bort först efter tre dagar.</p></div>' +
+            '<div class="col-lg-6"><p class="fw-semibold mb-1">Vem får skapa egna kanaler?</p>' +
+            radioRow('ccoWho', 'Board', 'Styrelsen och klubbadmin', 'Förval.', d.whoCanCreate !== 'Members') +
+            radioRow('ccoWho', 'Members', 'Alla medlemmar', 'Varje skapare godkänner ansvaret. En vanlig medlem kan skapa högst ' + d.limits.maxPerDay + ' nya kanaler per dygn.', d.whoCanCreate === 'Members') +
+            '<p class="small text-muted mb-0">Egna kanaler är till exempel en kanal för nybörjargruppen eller en kommitté. Klubben kan ha högst ' + d.limits.maxChannels + ' öppna egna kanaler, och en kanal högst ' + d.limits.maxMembers + ' medlemmar.</p></div></div>' +
+            '<p class="small text-muted mt-3 mb-0">Bilder: ' + d.imageUsage.usedMb + ' av ' + d.imageUsage.limitMb + ' MB används. Utrymmet frigörs när meddelanden gallras eller tas bort. Behöver klubben mer kan pistol.nu höja gränsen.</p>';
+        box.innerHTML = h;
+    }
+
+    function setRetention(m) {
+        var band = $('ccoRetBand');
+        getJson('RetentionPreview', { clubId: clubId, months: m }).then(function (r) {
+            if (!r.success) { msg(r.message || 'Det gick inte.', 'danger'); renderSettings(data); return; }
+            if (r.change !== 'Shorten') {
+                post('SetRetention', { clubId: clubId, months: m, confirmed: 'false' }).then(function (x) {
+                    if (!x.success) { msg(x.message || 'Det gick inte att spara.', 'danger'); renderSettings(data); return; }
+                    data.retentionMonths = m; data.retentionPending = null; renderSettings(data); msg('Sparat. Meddelanden sparas ' + m + ' månader.');
+                });
+                return;
+            }
+            var what = plural(r.messages, 'meddelande', 'meddelanden') + (r.images > 0 ? ' och ' + plural(r.images, 'bild', 'bilder') : '');
+            band.innerHTML = '<div class="alert alert-warning py-2 mb-2"><div><strong>Du förkortar från ' + data.retentionMonths + ' till ' + m + ' månader.</strong> ' + what + ' är äldre än ' + m + ' månader och tas bort om ' + r.graceDays + ' dagar. Det går inte att få tillbaka. Under de dagarna kan du ångra dig.</div>' +
+                '<div class="mt-2 d-flex gap-2"><button type="button" class="btn btn-sm btn-danger" id="ccoRetSave" data-months="' + m + '">Spara, ta bort om ' + r.graceDays + ' dagar</button><button type="button" class="btn btn-sm btn-outline-secondary" id="ccoRetAbort">Avbryt</button></div></div>';
+        });
+    }
+
+    root.addEventListener('change', function (ev) {
+        var t = ev.target; if (!t || t.type !== 'radio') return;
+        if (t.name === 'ccoRet') setRetention(parseInt(t.value, 10));
+        else if (t.name === 'ccoWho') post('SetWhoCanCreate', { clubId: clubId, who: t.value }).then(function (r) {
+            if (r.success) { data.whoCanCreate = t.value; msg('Sparat.'); } else { msg(r.message || 'Det gick inte att spara.', 'danger'); renderSettings(data); }
+        });
+    });
+    root.addEventListener('click', function (ev) {
+        var b = ev.target.closest('button'); if (!b) return;
+        if (b.id === 'ccoRetAbort') renderSettings(data);
+        else if (b.id === 'ccoRetSave') {
+            var m = parseInt(b.getAttribute('data-months'), 10); b.disabled = true;
+            post('SetRetention', { clubId: clubId, months: m, confirmed: 'true' }).then(function (x) {
+                if (!x.success) { msg(x.message || 'Det gick inte att spara.', 'danger'); b.disabled = false; return; }
+                data.retentionPending = { months: m, from: x.effectiveFrom, messages: x.messages }; renderSettings(data);
+                msg('Förkortningen är sparad. Det som är äldre än ' + m + ' månader tas bort ' + shortDate(x.effectiveFrom) + '. Du kan ångra dig fram till dess.', 'warning');
+            });
+        } else if (b.id === 'ccoRetUndo') {
+            b.disabled = true;
+            post('CancelRetentionChange', { clubId: clubId }).then(function (r) {
+                if (!r.success) { msg(r.message || 'Det gick inte.', 'danger'); b.disabled = false; return; }
+                data.retentionPending = null; renderSettings(data); msg('Förkortningen är ångrad. Inget tas bort.');
+            });
+        }
+    });
+
+    // ── Bekräftelsedialog (ta över, stäng) ──
+    var confirmEl = $('ccoConfirmModal'), confirmFn = null;
+    function confirmDialog(title, bodyHtml, okLabel, danger, checkLabel, fn) {
+        $('ccoConfirmTitle').textContent = title; $('ccoConfirmBody').innerHTML = bodyHtml; $('ccoConfirmErr').textContent = '';
+        var row = $('ccoConfirmCheckRow'); row.style.display = checkLabel ? '' : 'none'; $('ccoConfirmCheck').checked = false; $('ccoConfirmCheckLabel').textContent = checkLabel || '';
+        var ok = $('ccoConfirmOk'); ok.textContent = okLabel; ok.className = 'btn ' + (danger ? 'btn-danger' : 'btn-primary'); ok.disabled = false;
+        confirmFn = fn; bootstrap.Modal.getOrCreateInstance(confirmEl).show();
+    }
+    $('ccoConfirmOk').addEventListener('click', function () {
+        if ($('ccoConfirmCheckRow').style.display !== 'none' && !$('ccoConfirmCheck').checked) { $('ccoConfirmErr').textContent = 'Kryssa i rutan för att gå vidare.'; return; }
+        var ok = $('ccoConfirmOk'); ok.disabled = true;
+        Promise.resolve(confirmFn()).then(function (err) {
+            if (err) { $('ccoConfirmErr').textContent = err; ok.disabled = false; } else bootstrap.Modal.getOrCreateInstance(confirmEl).hide();
+        }).catch(function () { $('ccoConfirmErr').textContent = 'Det gick inte. Försök igen.'; ok.disabled = false; });
+    });
+    function closeChannel(id, name) {
+        confirmDialog('Stäng kanalen ' + name + '?', '<p class="mb-0">Kanalen blir skrivskyddad och försvinner ur listan för medlemmarna. Innehållet tas bort enligt klubbens gallringstid. Den kan inte öppnas igen.</p>', 'Stäng kanalen', true, null, function () {
+            return post('CloseChannel', { channelId: id }).then(function (r) { if (!r.success) return r.message || 'Det gick inte att stänga kanalen.'; load('Kanalen ' + name + ' är stängd.'); return null; });
+        });
+    }
+    function takeOver(id, name) {
+        confirmDialog('Ta över ansvaret för ' + name + '?',
+            '<ul class="ps-3"><li>Du blir medlem i kanalen och syns i medlemslistan.</li><li>Du ser bara meddelanden från i dag. Det som skrevs tidigare läser du inte.</li>' +
+            '<li>Alla i kanalen ser en rad om att du har gått med för att ta över ansvaret.</li><li>Du blir ansvarig och godkänner de tre punkterna: ansvarig tar bort inlägg som bryter mot klubbens regler, alla ansvariga får rapporter om inlägg och svarar inom sju dagar, och byter styrelsen vid årsmötet går ansvaret till den nya styrelsen.</li></ul>',
+            'Ta över ansvaret', false, 'Jag har läst och tar över ansvaret för kanalen.', function () {
+                return post('TakeOver', { channelId: id, accepted: 'true' }).then(function (r) { if (!r.success) return r.message || 'Det gick inte att ta över ansvaret.'; load('Du är nu ansvarig för ' + name + '.'); return null; });
+            });
+    }
+
     // ── Startdialogen ──
     var modalEl = $('ccoStartModal');
     function openStart() {
@@ -211,6 +333,8 @@
         ev.preventDefault();
         var act = a.getAttribute('data-act');
         if (act === 'start') openStart();
+        else if (act === 'takeover') takeOver(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
+        else if (act === 'close') closeChannel(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
         else if (act === 'invite') {
             if (typeof window.showClubEmailModal === 'function') window.showClubEmailModal(null, { clubId: clubId, template: 'chatInvite' });
             else msg('Utskicket gick inte att öppna. Ladda om sidan.', 'danger');
