@@ -1023,22 +1023,51 @@
         var name = h('input', { class: 'form-control', id: 'kcNewName', type: 'text', maxlength: '60', placeholder: 'Till exempel Nybörjargrupp 2027' });
         var desc = h('textarea', { class: 'form-control', id: 'kcNewDesc', rows: '2', maxlength: '300', placeholder: 'Vad är kanalen till för? (frivilligt)' });
         var chooser = inviteChooser(0);
+        // Urval (styrelse och klubbadmin): grupper som läggs till direkt när kanalen skapas. Hela klubben och träningsgrupper följer med över tid.
+        var pickedAud = {};
+        var audBox = h('div', { id: 'kcAudiences' });
+        if (st.canAddGroups) {
+            audBox.appendChild(spinner());
+            get('AudienceOptions', { clubId: st.clubId }).then(function (r) {
+                clear(audBox);
+                if (!r.success || !r.options.length) return;
+                audBox.appendChild(h('div', { class: 'fw-semibold mb-1', text: 'Vilka ska vara med från start?' }));
+                var groups = {};
+                r.options.forEach(function (o) { (groups[o.group] = groups[o.group] || []).push(o); });
+                Object.keys(groups).forEach(function (g) {
+                    audBox.appendChild(h('div', { class: 'kc-help mt-2', text: g }));
+                    groups[g].forEach(function (o) {
+                        var cb = h('input', { type: 'checkbox', class: 'form-check-input mt-1', id: 'kcAud_' + o.key.replace(/[^a-z0-9]/gi, '_'), 'data-aud': o.key });
+                        cb.addEventListener('change', function () { if (cb.checked) pickedAud[o.key] = true; else delete pickedAud[o.key]; });
+                        audBox.appendChild(h('label', { class: 'd-flex gap-2 align-items-start', for: cb.id }, cb,
+                            h('span', null, o.label + ' ', h('span', { class: 'kc-help', text: '(' + plural(o.count, 'medlem', 'medlemmar') + (o.follows ? ', nya i urvalet följer med' : '') + ')' }))));
+                    });
+                });
+                if (r.cannotAdd > 0) audBox.appendChild(h('p', { class: 'kc-help mt-2 mb-0', text: plural(r.cannotAdd, 'medlem', 'medlemmar') + ' kan inte läggas till än (saknar personnummer, är under 18 eller har inget godkänt konto).' }));
+                audBox.appendChild(h('p', { class: 'kc-help mt-2', text: 'De som läggs till får kanalen i sin lista och kan lämna den när de vill. De ser meddelanden från den dag de läggs till.' }));
+            });
+        }
         var chk = h('input', { type: 'checkbox', id: 'kcNewOk', class: 'form-check-input mt-1' });
         var btn = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcNewCreate', disabled: true, text: 'Skapa kanalen' });
         chk.addEventListener('change', function () { btn.disabled = !chk.checked; });
         btn.addEventListener('click', function () {
             var ids = chooser.ids(); btn.disabled = true;
-            post('CreateChannel', { clubId: st.clubId, name: name.value, description: desc.value, accepted: 'true' }).then(function (r) {
+            post('CreateChannel', { clubId: st.clubId, name: name.value, description: desc.value, accepted: 'true', audiences: Object.keys(pickedAud).join(';') }).then(function (r) {
                 if (!r.success) { showMsg(r.message || 'Kanalen gick inte att skapa.'); btn.disabled = !chk.checked; return; }
                 function done(f) { if (f) flash(f.text, f.kind); load(false).then(function () { go('kanal', r.channelId); }); }
-                if (!ids.length) { done({ text: 'Kanalen är skapad. Bjud in medlemmar under Om kanalen.' }); return; }
-                post('Invite', { channelId: r.channelId, memberIds: ids.join(',') }).then(function (x) { var s = inviteSummary(x); done({ text: 'Kanalen är skapad. ' + s.text, kind: s.kind }); });
+                var lead = 'Kanalen är skapad.';
+                if (r.added > 0) lead += ' ' + plural(r.added, 'medlem', 'medlemmar') + ' lades till.';
+                if (r.notAdded > 0) lead += ' ' + plural(r.notAdded, 'fick', 'fick') + ' inte plats (högst ' + st.limits.maxMembers + ' per kanal).';
+                if (r.notAdded < 0) lead += ' Urvalet kunde inte läggas till. Försök igen under Om kanalen.';
+                if (!ids.length) { done({ text: lead + (r.added > 0 ? '' : ' Bjud in medlemmar under Om kanalen.') }); return; }
+                post('Invite', { channelId: r.channelId, memberIds: ids.join(',') }).then(function (x) { var s = inviteSummary(x); done({ text: lead + ' ' + s.text, kind: s.kind }); });
             });
         });
         body.appendChild(h('div', { class: 'kc-card', id: 'kcNew' },
             h('h2', { text: 'Ny kanal' }),
             h('label', { class: 'form-label', for: 'kcNewName', text: 'Namn' }), name,
             h('label', { class: 'form-label mt-3', for: 'kcNewDesc', text: 'Syfte' }), desc,
+            st.canAddGroups ? h('div', { class: 'mt-3' }, audBox) : null,
             h('div', { class: 'mt-3' }, chooser.el),
             h('p', { class: 'kc-help mt-3', text: 'De du bjuder in får ett mejl och en rad i chatten. De ser meddelanden från den dag de går med. Den som lämnar klubben lämnar också kanalen.' }),
             h('div', { class: 'fw-semibold mb-1', text: 'Innan kanalen öppnas' }),

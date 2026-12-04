@@ -46,16 +46,17 @@ namespace HpskSite.Controllers
         private readonly ILogger<ClubChatController> _logger;
         private readonly ClubService _clubs;
         private readonly DpaAcceptanceService _dpa;
+        private readonly ChatAudiences _audiences;
 
         public ClubChatController(IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory,
             ServiceContext services, AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
             IMemberManager members, IMemberService memberService, ChatStore store, ChatActors actors, ChatAlerts alerts, RateCounterService rate,
             SiteSettingService settings, ChatAvailabilityService availability, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
             ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService, WebPushService pushSubscriptions,
-            ChatImageStorage images, IConfiguration config, ILogger<ClubChatController> logger, ClubService clubs, DpaAcceptanceService dpa)
+            ChatImageStorage images, IConfiguration config, ILogger<ClubChatController> logger, ClubService clubs, DpaAcceptanceService dpa, ChatAudiences audiences)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
-            _clubs = clubs; _dpa = dpa;
+            _clubs = clubs; _dpa = dpa; _audiences = audiences;
             _members = members; _memberService = memberService; _store = store; _actors = actors; _alerts = alerts; _rate = rate;
             _settings = settings; _availability = availability; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs; _pushService = pushService; _pushSubscriptions = pushSubscriptions;
             _images = images; _config = config; _logger = logger;
@@ -305,6 +306,7 @@ namespace HpskSite.Controllers
                     expires = d.ExpiresDate.ToString("yyyy-MM-dd"),
                 }),
                 canCreate = createRefusal == ChatCreateRefusal.None, createRefusal = createRefusal.ToString(),
+                canAddGroups = ChatAudienceRules.CanAddGroups(v.ForChannel(false, false)),
                 whoCanCreate = who.ToString(), canSetWho, retentionMonths = settings.RetentionMonths, retentionPending,
                 // Bildutrymmet: klubbadmin ser hur mycket som används av kvoten (klubben kan inte köpa mer själv; sajtadmin kan höja gränsen).
                 imageUsage = canSetWho ? new { usedMb = Math.Round(_store.ImageUsageBytes(clubId) / 1048576.0, 1), limitMb = ClubQuotaBytes(clubId) / 1048576 } : null,
@@ -386,6 +388,8 @@ namespace HpskSite.Controllers
             "takeover-admin" => $"{name}, klubbens administratör, har gått med för att ta över ansvaret.",
             "takeover-member" => $"{name} har tagit över ansvaret för kanalen.",
             "delegated" => $"{name} har tagit över ansvaret för kanalen efter en överlämning.",
+            "added-follow" => $"{(int.TryParse(stored, out var nf) ? nf : 0)} nya medlemmar lades till kanalen. De hör till urvalet kanalen skapades med och kan lämna den när de vill.",
+            "added-group" => $"{name} la till {(int.TryParse(stored, out var n) ? n : 0)} medlemmar i kanalen. Alla kan lämna den när de vill.",
             _ => stored,
         };
 

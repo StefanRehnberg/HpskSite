@@ -16,6 +16,7 @@ namespace HpskSite.Services.Chat
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<ChatSweepHostedService> _logger;
         private DateTime _lastEscalationCheck = DateTime.MinValue;
+        private DateTime _lastAudienceSync = DateTime.MinValue;
 
         public ChatSweepHostedService(IServiceScopeFactory scopeFactory, ILogger<ChatSweepHostedService> logger)
         {
@@ -52,6 +53,13 @@ namespace HpskSite.Services.Chat
             // av ChatAccess (aktivt klubbmedlemskap) och av att antal och listor bara räknar aktiva klubbmedlemmar.
             var left = sp.GetRequiredService<ChatStore>().RemoveFormerMembers();
             if (left > 0) _logger.LogInformation("Klubbchatten: {Left} medlemsrader avslutade (lämnat klubben).", left);
+            // Urval som följer med (Hela klubben, träningsgrupper): nya i urvalet läggs till kanalen. Bara tillägg. Var femte minut räcker.
+            if (now - _lastAudienceSync >= TimeSpan.FromMinutes(5))
+            {
+                _lastAudienceSync = now;
+                var synced = sp.GetRequiredService<ChatAudiences>().SyncFollowed();
+                if (synced.Count > 0) _logger.LogInformation("Klubbchatten: {Count} kanaler fick nya medlemmar ur sina urval.", synced.Count);
+            }
             // Obesvarade överlämningar vars frist (14 dagar) gått ut förfaller; den som lämnade över får veta (hen är fortfarande ansvarig).
             var chatStore = sp.GetRequiredService<ChatStore>();
             var expiredDelegations = chatStore.ExpireDueDelegations();

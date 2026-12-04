@@ -60,12 +60,18 @@
     .kc-scroll { max-height: calc(100vh - 590px); min-height: 240px; overflow-y: auto; }
     .kc-day { display: flex; align-items: center; gap: .75rem; color: var(--bs-secondary-color); font-size: .8rem; font-weight: 600; padding: .7rem 1rem 0; }
     .kc-day::before, .kc-day::after { content: ""; height: 1px; background: var(--bs-border-color); flex: 1; }
-    .kc-msg { display: flex; gap: .7rem; padding: .65rem 1rem; position: relative; }
-    .kc-msg.own { background: var(--bs-primary-bg-subtle); }
+    /* Meddelanden som kort, som i Signal och WhatsApp: andras till vänster med avatar, egna till höger i primärfärg utan avatar. */
+    .kc-msg { display: flex; gap: .6rem; padding: .25rem 1rem; position: relative; align-items: flex-start; }
+    .kc-msg:first-of-type { padding-top: .6rem; }
+    .kc-msg.own { justify-content: flex-end; }
+    .kc-msg.own .kc-av { order: 2; }
+    .kc-msg.own .kc-more { order: -1; }
     .kc-msg.sys { color: var(--bs-secondary-color); font-style: italic; }
     .kc-av { width: 36px; height: 36px; border-radius: 50%; background: var(--bs-secondary-bg); color: var(--bs-body-color); display: grid; place-items: center;
         font-weight: 700; font-size: .82rem; flex: 0 0 36px; }
-    .kc-msg .kc-body { min-width: 0; flex: 1; }
+    .kc-msg .kc-body { min-width: 0; flex: 0 1 auto; max-width: min(36rem, 82%); padding: .45rem .8rem .5rem; border: 1px solid var(--bs-border-color); background: var(--bs-secondary-bg);
+        border-radius: .25rem 1rem 1rem 1rem; }
+    .kc-msg.own .kc-body { background: var(--bs-primary-bg-subtle); border-color: var(--bs-primary-border-subtle); border-radius: 1rem .25rem 1rem 1rem; }
     .kc-msg .kc-meta { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
     .kc-msg .kc-meta span { color: var(--bs-secondary-color); font-size: .8rem; }
     .kc-msg .kc-text { margin: .1rem 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -82,7 +88,7 @@
     .kc-lock .kc-ic { width: 44px; height: 44px; border-radius: 50%; background: var(--bs-secondary-bg); display: grid; place-items: center; font-size: 1.1rem; font-weight: 700; flex: 0 0 44px; }
     .kc-quote { border-left: 3px solid var(--bs-border-color); padding: .3rem .7rem; color: var(--bs-secondary-color); margin: .4rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
     /* Bilder (1b-3): bilden i bubblan, platshållare när den saknas, och förhandsvisningen före skick. */
-    .kc-photo { margin-top: .4rem; width: min(320px, 100%); }
+    .kc-photo { margin-top: .4rem; width: 320px; max-width: 100%; }
     .kc-photo-btn { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: .4rem; overflow: hidden; }
     .kc-photo-img { display: block; width: 100%; height: auto; background: var(--bs-secondary-bg); border-radius: .4rem; }
     .kc-photo-gone { padding: 1.4rem .75rem; text-align: center; color: var(--bs-secondary-color); background: var(--bs-secondary-bg); border-radius: .4rem; font-size: .88rem; }

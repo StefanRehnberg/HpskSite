@@ -264,6 +264,7 @@ namespace HpskSite.Services
             // Klubbchatten 1b: bildens uppladdare släpps; raden och filen städas av gallringen via meddelandet. Den som föreslog en överlämning släpps (förslaget står kvar tills det avgjorts).
             ("ClubChatImage",                        "UploadedByMemberId", "UploadedDate = UploadedDate"),
             ("ClubChannelDelegation",                "FromMemberId",      "ProposedDate = ProposedDate"),
+            ("ClubChannelAudience",                  "AddedByMemberId",   "CreatedDate = CreatedDate"),
             // Kretsutlysningen F2 (2026-11-20). Tävlingsansökans kontaktperson är en uppgift om personen (namn, e-post, telefon): släpps vid gallring, ansökan står kvar
             // (den hör till klubben och kretsens beslut). Rättning av en lucka som fanns sedan fas 4 — ansökans händelserader (ByName) har ByMemberId NOT NULL och kan inte släppas utan en
             // schemaändring i prod; den är en egen fråga.

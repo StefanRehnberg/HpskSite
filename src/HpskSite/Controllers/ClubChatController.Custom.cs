@@ -28,7 +28,7 @@ namespace HpskSite.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HpskSite.Services.Security.InCodeAuth("inloggad; ChatAccess i klubben i anropet; ChatCustomChannelRules.CanCreate (klubbens val, tak, 3 per dygn för vanliga medlemmar); ansvaret godkänt")]
-        public async Task<IActionResult> CreateChannel(int clubId, string? name, string? description, bool accepted)
+        public async Task<IActionResult> CreateChannel(int clubId, string? name, string? description, bool accepted, string? audiences = null)
         {
             var memberId = await CurrentMemberIdAsync();
             if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
@@ -50,10 +50,48 @@ namespace HpskSite.Controllers
             if (check == ChatNameCheck.TooLong) return Fail($"Namnet får vara högst {ChatCustomChannelRules.MaxNameLength} tecken.", "name");
             if (check == ChatNameCheck.Reserved) return Fail("Det namnet är reserverat för klubbens egna kanaler. Välj ett annat.", "name");
 
+            // Grupper läggs till direkt: bara styrelsen och klubbadmin, oavsett klubbens val om vem som får skapa kanaler. Prövas FÖRE att kanalen skapas.
+            var specs = ChatAudienceRules.ParseMany(audiences);
+            if (specs.Count > 0 && !ChatAudienceRules.CanAddGroups(v.ForChannel(false, false)))
+                return Fail("Bara styrelsen och klubbens administratör kan lägga till grupper direkt. Du bjuder in enskilda medlemmar efter att kanalen är skapad.", "denied");
+
             var (outcome, channelId) = _store.CreateCustomChannel(clubId, clean, ChatCustomChannelRules.CleanDescription(description), memberId, v.DisplayName);
             if (outcome == ChatStore.CreateOutcome.NameTaken) return Fail("Det finns redan en öppen kanal med det namnet i klubben.", "name");
             if (outcome == ChatStore.CreateOutcome.ClubFull) return Fail($"Klubben har redan {ChatCustomChannelRules.MaxOpenChannelsPerClub} öppna egna kanaler.", "full");
-            return Json(new { success = true, channelId });
+
+            int added = 0, notAdded = 0;
+            if (specs.Count > 0)
+            {
+                try
+                {
+                    var wanted = _audiences.Members(clubId, specs, memberId);
+                    var done = _store.AddMembersDirect(channelId, wanted, memberId, v.DisplayName, "added-group");
+                    _store.SaveFollowedAudiences(channelId, specs.Select(s => (s.Kind, s.RefId)), memberId);
+                    added = done.Count; notAdded = Math.Max(0, wanted.Count - done.Count);
+                }
+                catch (Exception ex) { _logger.LogError(ex, "Urvalet till kanal {ChannelId} kunde inte läggas till.", channelId); notAdded = -1; }
+            }
+            return Json(new { success = true, channelId, added, notAdded });
+        }
+
+        /// <summary>Urvalen en ny kanal kan starta med, med antal som går att lägga till. Bara den som får lägga till grupper (styrelsen, klubbadmin).</summary>
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; ChatAccess i klubben i anropet; ChatAudienceRules.CanAddGroups (styrelse eller klubbadmin)")]
+        public async Task<IActionResult> AudienceOptions(int clubId)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
+            var v = await _actors.ResolveAsync(memberId, clubId);
+            if (v == null || v.Access != ChatAccessDecision.Allowed) return Fail("Du har inte tillgång till klubbchatten.", "denied");
+            if (await AvailabilityAsync(clubId) != ChatAvailability.Available) return Fail("Klubbchatten är inte öppen.", "unavailable");
+            if (!ChatAudienceRules.CanAddGroups(v.ForChannel(false, false))) return Fail("Du får inte lägga till grupper.", "denied");
+            if (Throttled($"chat-audiences:{memberId}", 30, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+            var (options, cannotAdd) = _audiences.Options(clubId);
+            return Json(new
+            {
+                success = true, cannotAdd,
+                options = options.Select(o => new { key = o.Key, label = o.Label, group = o.Group, count = o.Count, follows = o.Follows }),
+            });
         }
 
         // ── Vilka kan bjudas in ──

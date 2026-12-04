@@ -343,6 +343,7 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatStore>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatImageStorage>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatActors>();
+            builder.Services.AddScoped<HpskSite.Services.Chat.ChatAudiences>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAlerts>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAvailabilityService>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatPushService>();
