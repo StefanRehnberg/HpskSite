@@ -281,6 +281,12 @@ else
 
     <!-- quick actions: create/go verbs (cards already cover the Min Sida deep-links; navbar has full Min Sida) -->
     <div class="d-flex gap-2 flex-wrap align-items-center mb-4">
+        @* Klubbchatten först i raden. Samma villkor som länken i menyn: bara för den som har en klubb
+           (sidan prövar själv om klubben har chatten på). *@
+        @if (!string.IsNullOrEmpty(clubName) || !string.IsNullOrEmpty(clubUrl))
+        {
+            <a class="btn btn-lg btn-outline-primary" href="/klubbchatt"><i class="bi bi-chat-dots me-1"></i>Klubbchatt</a>
+        }
         <a class="btn btn-lg btn-primary" href="@(minSidaUrl)#logga"><i class="bi bi-plus-lg me-1"></i>Logga pass</a>
         <a class="btn btn-lg btn-warning fw-bold" href="@(minSidaUrl)#marken"><i class="bi bi-bullseye"></i> Jag har skjutit en GULDSERIE!</a>
         <a class="btn btn-lg btn-outline-secondary" href="@traningsmatchUrl"><i class="bi bi-bullseye me-1"></i>Träningsmatcher</a>
