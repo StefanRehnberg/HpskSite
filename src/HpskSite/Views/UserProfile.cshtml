@@ -1855,6 +1855,18 @@ document.addEventListener('DOMContentLoaded', function() {
             setTimeout(() => document.getElementById('notiser-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
             return;
         }
+        // #personnummer = Profil-fliken, fältet Personnummer i fokus (klubbchattens "Lägg in personnummer" och påminnelsemejlet). Med ?return=/sida skickas man tillbaka dit efter sparandet.
+        if (window.location.hash === '#personnummer') {
+            switchToTab('profile-tab');
+            setTimeout(() => {
+                const pn = document.getElementById('personNumber');
+                if (!pn) return;
+                pn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                pn.focus({ preventScroll: true });
+                pn.classList.add('border-primary');
+            }, 250);
+            return;
+        }
         const tabByHash = {
             '#tavlingar': 'competitions-tab',
             '#resultat': 'results-tab',
@@ -2234,6 +2246,9 @@ function saveProfile() {
     .then(data => {
         if (data.success) {
             alert('Profil uppdaterad framgångsrikt!');
+            // Kom man hit från en annan sida som behövde en uppgift (?return=/klubbchatt) går man tillbaka dit. Bara en adress på sajten (börjar med ett enda snedstreck).
+            const back = new URLSearchParams(window.location.search).get('return');
+            if (back && /^\/(?![\/\\])/.test(back)) { window.location.href = back; return; }
             // Reload page to reflect changes in navigation
             window.location.reload();
         } else {
