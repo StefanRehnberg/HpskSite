@@ -360,6 +360,7 @@ namespace HpskSite.Controllers
             var hasOlder = rows.Count > 0 && _store.HasOlder(channelId, floor, rows[0].Id);
             var images = _store.ImagesFor(channelId, rows.Select(r => r.Id).ToList());
             var marker = g.View;
+            var reactions = _store.ReactionsFor(channelId, rows.Where(r => r.Kind != "System").Select(r => r.Id).ToList(), g.MemberId);
             var reported = _store.ReportedMessageIds(rows.Where(r => r.AuthorMemberId == g.MemberId).Select(r => r.Id));
             var pictures = PicturesOf(rows.Where(r => r.Kind != "System" && r.AuthorMemberId.HasValue && !left.Contains(r.AuthorMemberId.Value)).Select(r => r.AuthorMemberId!.Value));
             var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
@@ -367,7 +368,7 @@ namespace HpskSite.Controllers
             return Json(new
             {
                 success = true,
-                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures, reported)),
+                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures, reported, reactions.TryGetValue(r.Id, out var rx) ? rx : null)),
                 hasOlder,
                 lastMessageId = g.Channel.LastMessageId,
                 lastReadId = marker?.LastReadMessageId ?? 0,
@@ -414,13 +415,13 @@ namespace HpskSite.Controllers
             return result;
         }
 
-        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null)
+        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null)
         {
             var name = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName;
-            return DtoOf(r, g, name, image, pictures, reported);
+            return DtoOf(r, g, name, image, pictures, reported, reactions);
         }
 
-        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null) => new
+        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null) => new
         {
             id = r.Id,
             authorName,
@@ -441,6 +442,10 @@ namespace HpskSite.Controllers
             edited = r.EditedDate != null,
             editedDate = r.EditedDate?.ToString("yyyy-MM-dd HH:mm"),
             canReport = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
+            // Reaktioner (samma fem som nyheterna): bara antal, aldrig namn. Man reagerar på andras meddelanden, inte sina egna.
+            canReact = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
+            reactions = reactions == null ? new Dictionary<string, int>() : reactions.ByKind,
+            myReaction = reactions?.Mine,
         };
 
         /// <summary>Får anroparen skriva i kanalen? Null = ja, annars svaret med skälet. EN regel för Send och SendImage.</summary>
@@ -512,7 +517,7 @@ namespace HpskSite.Controllers
                 var row = _store.GetMessage(messageId);
                 if (row == null) return Fail("Meddelandet finns inte.", "notfound");
                 var images = _store.ImagesFor(channelId, new List<int> { messageId });
-                return Json(new { success = true, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(messageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), _store.ReportedMessageIds(new[] { messageId })) });
+                return Json(new { success = true, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(messageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), _store.ReportedMessageIds(new[] { messageId }), _store.ReactionsFor(channelId, new List<int> { messageId }, g.MemberId).GetValueOrDefault(messageId)) });
             }
             return res switch
             {
@@ -575,6 +580,45 @@ namespace HpskSite.Controllers
             return Json(new { success = true });
         }
 
+        // ── Åldern: personnummer eller intyg (de två vägarna in på låskortet) ──
+
+        private string? PersonNumberOf(int memberId) => _props.Read(new[] { "personNumber" }, new[] { memberId }).FirstOrDefault()?.Get("personNumber");
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; bara medlemmen själv; vägras när personnumret visar under 18 (intyget ersätter bara ett saknat eller oläsligt personnummer)")]
+        public async Task<IActionResult> AttestAdult()
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in.", "login");
+            if (Throttled($"chat-age:{memberId}", 10, TimeSpan.FromHours(1))) return Fail("För många försök. Vänta en stund.", "rate");
+            var status = ChatAge.Evaluate(PersonNumberOf(memberId), DateOnly.FromDateTime(DateTime.Now)).Status;
+            if (status == ChatAgeStatus.Minor) return Fail("Ditt personnummer visar att du är under 18 år, så klubbchatten är inte öppen för dig än.", "minor");
+            if (status == ChatAgeStatus.Missing || status == ChatAgeStatus.Invalid) _store.Attest(memberId);
+            return Json(new { success = true });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; bara medlemmen själv; bara när personnumret saknas eller är oläsligt (ett giltigt ändras i profilen); numret valideras och sparas på profilen, loggas aldrig")]
+        public async Task<IActionResult> SavePersonNumber(string? personNumber)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in.", "login");
+            if (Throttled($"chat-age:{memberId}", 10, TimeSpan.FromHours(1))) return Fail("För många försök. Vänta en stund.", "rate");
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var current = ChatAge.Evaluate(PersonNumberOf(memberId), today).Status;
+            if (current == ChatAgeStatus.Adult || current == ChatAgeStatus.Minor) return Fail("Du har redan ett personnummer i din profil. Ändra det där.", "exists");
+            var normalized = ChatAge.Normalize(personNumber, today);
+            if (normalized == null) return Fail("Det går inte att läsa som ett personnummer. Skriv det som ÅÅÅÅMMDD-XXXX.", "invalid");
+            var member = _memberService.GetById(memberId);
+            if (member == null) return Fail("Medlemmen hittades inte.", "notfound");
+            member.SetValue("personNumber", normalized);
+            _memberService.Save(member);
+            var minor = ChatAge.Evaluate(normalized, today).Status == ChatAgeStatus.Minor;
+            return Json(new { success = true, minor });
+        }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate; bara medlemmen själv (ämnesinställning för push)")]
@@ -597,6 +641,39 @@ namespace HpskSite.Controllers
             if (mode != "All" && mode != "AdminOnly") return Fail("Okänt läge.");
             _store.SetWriteMode(channelId, mode == "AdminOnly" ? ChatWriteMode.AdminOnly : ChatWriteMode.All);
             return Json(new { success = true });
+        }
+
+        // ── Reaktioner (gilla) ──
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); bara andras meddelanden som medlemmen ser (historikgolvet, inte dolt/borttaget/system) — villkoret ligger i SetReaction")]
+        public async Task<IActionResult> React(int channelId, int messageId, string kind)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            if (!HpskSite.Services.SitePages.SitePostReactionKinds.IsValid(kind)) return Fail("Okänd reaktion.");
+            if (Throttled($"chat-react:{g.MemberId}", 60, TimeSpan.FromMinutes(1))) return Fail("Du reagerar för snabbt. Vänta en stund.", "rate");
+            if (!_store.SetReaction(channelId, messageId, g.MemberId, kind, FloorFor(g.Viewer!, g.View!))) return Fail("Du kan inte reagera på det här meddelandet.", "notfound");
+            return Json(ReactionState(channelId, messageId, g.MemberId));
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); tar bara bort medlemmens EGEN reaktion (raden nycklas på medlemmen)")]
+        public async Task<IActionResult> ClearReaction(int channelId, int messageId)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            if (Throttled($"chat-react:{g.MemberId}", 60, TimeSpan.FromMinutes(1))) return Fail("Du reagerar för snabbt. Vänta en stund.", "rate");
+            _store.ClearReaction(channelId, messageId, g.MemberId);
+            return Json(ReactionState(channelId, messageId, g.MemberId));
+        }
+
+        private object ReactionState(int channelId, int messageId, int memberId)
+        {
+            var s = _store.ReactionsFor(channelId, new List<int> { messageId }, memberId).GetValueOrDefault(messageId);
+            return new { success = true, id = messageId, reactions = s?.ByKind ?? new Dictionary<string, int>(), myReaction = s?.Mine };
         }
 
         // ── Rapporter ──
@@ -753,7 +830,7 @@ namespace HpskSite.Controllers
                 return Fail("Medlemmen behöver ingen påminnelse.", "notfound");
             var m = _memberService.GetById(targetMemberId);
             var outcome = m == null ? ChatAlerts.ReminderOutcome.NoRecipients
-                : await _alerts.PersonNumberReminderAsync(clubId, ClubName(clubId), targetMemberId, m.Name ?? "", m.Email ?? "", Request.PublicBase() + "/user-profile-page");
+                : await _alerts.PersonNumberReminderAsync(clubId, ClubName(clubId), targetMemberId, m.Name ?? "", m.Email ?? "", ChatUrl(clubId));
             return outcome switch
             {
                 ChatAlerts.ReminderOutcome.AlreadySentRecently => Fail("Medlemmen har redan fått en påminnelse den senaste veckan.", "already"),

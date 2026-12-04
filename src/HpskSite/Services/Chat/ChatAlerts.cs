@@ -115,12 +115,12 @@ namespace HpskSite.Services.Chat
         {
             if (string.IsNullOrWhiteSpace(email)) return ReminderOutcome.NoRecipients;
             if (!_rate.TryClaimOnce($"chat-pn-remind:{clubId}:{memberId}", TimeSpan.FromDays(7))) return ReminderOutcome.AlreadySentRecently;
-            await DeliverAsync(new List<(string, string)> { (name, email) }, clubId, "Lägg in ditt personnummer för att komma in i klubbchatten",
+            await DeliverAsync(new List<(string, string)> { (name, email) }, clubId, "Bekräfta att du är 18 år för att komma in i klubbchatten",
                 new List<string>
                 {
-                    $"Klubben <strong>{H(clubName)}</strong> har klubbchatt på pistol.nu. Den är för medlemmar från 18 år, och åldern läses ur personnumret i din profil. Personnumret saknas eller är inte giltigt just nu.",
-                    "Lägg in det i din profil så öppnas klubbchatten direkt. Personnumret visas aldrig för andra medlemmar.",
-                }, profileUrl, "Öppna min profil", clubReply: true);
+                    $"Klubben <strong>{H(clubName)}</strong> har klubbchatt på pistol.nu. Den är för medlemmar från 18 år, och vi vet inte din ålder än: personnumret saknas eller är inte giltigt i din profil.",
+                    "Öppna klubbchatten och välj: skriv in ditt personnummer (rekommenderas, det används också till Föreningsintyg och åldersavdrag för guldserier) eller intyga att du är minst 18 år. Personnumret visas aldrig för andra medlemmar.",
+                }, profileUrl, "Öppna klubbchatten", clubReply: true);
             return ReminderOutcome.Sent;
         }
 

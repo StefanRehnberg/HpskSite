@@ -203,9 +203,15 @@ SELECT COUNT(*) FROM ClubChatImage i JOIN ClubChatMessage m ON m.ChannelId = i.C
                         foreach (var ch in list)
                         {
                             if (stopped != "Done") break;
+                            // Reaktionerna på de skal som snart hårdraderas går först (FK mot meddelandet); samma villkor som skalets, så en reaktion på ett rapporterat meddelande står kvar.
+                            Loop($@"DELETE TOP ({RetentionBatch}) x FROM ClubChatReaction x JOIN ClubChatMessage m ON m.ChannelId = x.ChannelId AND m.Id = x.MessageId
+ WHERE m.ChannelId = @0 AND m.DeletedDate IS NOT NULL AND m.DeletedDate < DATEADD(DAY, -@1, SYSDATETIME())
+   AND NOT EXISTS (SELECT 1 FROM ClubChatReport r WHERE r.MessageId = m.Id)
+   AND NOT EXISTS (SELECT 1 FROM ClubChatImage i WHERE i.ChannelId = m.ChannelId AND i.MessageId = m.Id)", ch.Id, ChatRetentionRules.ShellDays);
                             purged += Loop($@"DELETE TOP ({RetentionBatch}) m FROM ClubChatMessage m
  WHERE m.ChannelId = @0 AND m.DeletedDate IS NOT NULL AND m.DeletedDate < DATEADD(DAY, -@1, SYSDATETIME())
    AND NOT EXISTS (SELECT 1 FROM ClubChatReport r WHERE r.MessageId = m.Id)
+   AND NOT EXISTS (SELECT 1 FROM ClubChatReaction x WHERE x.ChannelId = m.ChannelId AND x.MessageId = m.Id)
    AND NOT EXISTS (SELECT 1 FROM ClubChatImage i WHERE i.ChannelId = m.ChannelId AND i.MessageId = m.Id)", ch.Id, ChatRetentionRules.ShellDays);
                         }
                     }

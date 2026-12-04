@@ -137,7 +137,7 @@ namespace HpskSite.Services.Chat
         public static readonly string[] RequiredTables =
         {
             "ClubChatSetting", "ClubChannel", "ClubChannelResponsibility", "ClubChannelMember", "ClubChannelDelegation",
-            "ClubChatMessage", "ClubChatImage", "ChannelReadMarker", "ClubChatReport", "ClubChatRetentionRun", "ClubChannelAudience",
+            "ClubChatMessage", "ClubChatImage", "ChannelReadMarker", "ClubChatReport", "ClubChatRetentionRun", "ClubChannelAudience", "ClubChatReaction", "ClubChatAgeAttestation",
         };
 
         /// <summary>Kolumner som lades till efter första versionen: en tabell som finns men saknar dem är en halv migrering.</summary>
@@ -153,7 +153,7 @@ namespace HpskSite.Services.Chat
         public static readonly string[] RequiredIndexes =
         {
             "UX_ClubChannel_OwnerKind", "UX_ClubChannel_CustomName", "UX_ClubChannelResponsibility_Current", "UX_ClubChannelMember_ChannelMember",
-            "UX_ClubChannelDelegation_Pending", "UX_ClubChatMessage_Nonce", "UX_ClubChatImage_Message", "UX_ClubChatReport_MessageReporter", "UX_ClubChannelAudience",
+            "UX_ClubChannelDelegation_Pending", "UX_ClubChatMessage_Nonce", "UX_ClubChatImage_Message", "UX_ClubChatReport_MessageReporter", "UX_ClubChannelAudience", "UX_ClubChatReaction", "UX_ClubChatAgeAttestation",
         };
 
         /// <summary>Det som saknas i databasen (tom lista = allt finns). Kastar om frågan inte går att ställa — anroparen får inte tolka det som "saknas".</summary>

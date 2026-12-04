@@ -26,6 +26,29 @@ namespace HpskSite.Services.Chat
     {
         public const int AdultAge = 18;
 
+        /// <summary>
+        /// Åldern med medlemmens eget intyg (Stefan 2026-12-04: "jag intygar att jag är minst 18" som alternativ till personnumret). Intyget ersätter BARA ett saknat eller oläsligt
+        /// personnummer: ett giltigt personnummer som visar under 18 (eller 18+) gäller alltid före intyget — det faller stängt åt rätt håll och kan inte överstyras.
+        /// </summary>
+        public static ChatAgeResult Evaluate(string? personNumber, DateOnly today, bool attestedAdult)
+        {
+            var r = Evaluate(personNumber, today);
+            return attestedAdult && r.Status is ChatAgeStatus.Missing or ChatAgeStatus.Invalid ? new(ChatAgeStatus.Adult, null) : r;
+        }
+
+        /// <summary>
+        /// Personnumret på den form profilen visar (ÅÅÅÅMMDD-NNNK), eller null när det inte är ett giltigt personnummer. Samma kontroller som <see cref="Evaluate(string?, DateOnly)"/>:
+        /// ett tiosiffrigt nummer får sekelsiffrorna ur födelsedatumet. Ett samordningsnummer behåller sin dagsiffra (+60).
+        /// </summary>
+        public static string? Normalize(string? personNumber, DateOnly today)
+        {
+            var r = Evaluate(personNumber, today);
+            if (r.Status is not (ChatAgeStatus.Adult or ChatAgeStatus.Minor) || r.BirthDate is not DateOnly birth) return null;
+            var digits = new string(personNumber!.Where(char.IsAsciiDigit).ToArray());
+            var yy10 = digits.Length == 12 ? digits.Substring(2) : digits;
+            return $"{birth.Year / 100:00}{yy10.Substring(0, 6)}-{yy10.Substring(6, 4)}";
+        }
+
         public static ChatAgeResult Evaluate(string? personNumber, DateOnly today)
         {
             if (string.IsNullOrWhiteSpace(personNumber)) return new(ChatAgeStatus.Missing, null);

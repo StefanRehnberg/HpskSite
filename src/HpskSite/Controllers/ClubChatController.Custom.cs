@@ -172,7 +172,7 @@ namespace HpskSite.Controllers
             {
                 var m = _memberService.GetById(t.MemberId);
                 if (m == null || string.IsNullOrWhiteSpace(m.Email)) continue;
-                var outcome = await _alerts.PersonNumberReminderAsync(clubId, ClubName(clubId), t.MemberId, m.Name ?? "", m.Email, Request.PublicBase() + "/user-profile-page");
+                var outcome = await _alerts.PersonNumberReminderAsync(clubId, ClubName(clubId), t.MemberId, m.Name ?? "", m.Email, ChatUrl(clubId));
                 if (outcome == ChatAlerts.ReminderOutcome.Sent) sent++;
             }
             return Json(new { success = true, sent });

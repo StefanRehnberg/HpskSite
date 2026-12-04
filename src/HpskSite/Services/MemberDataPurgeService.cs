@@ -66,6 +66,10 @@ namespace HpskSite.Services
             // Klubbchatten: läsmarkör/tystning och medlemskap i egna kanaler är uppgifter om personen och har inget värde utan den → hård radering (surrogat-Id + unikt index: sammanslagningen tar krockar rad för rad).
             ("ChannelReadMarker",            "MemberId"),
             ("ClubChannelMember",            "MemberId"),
+            // Klubbchatten: en reaktion (gilla) är en uppgift om personen och har inget värde utan den → hård radering (unikt (MessageId, MemberId): sammanslagningen tar krockar rad för rad).
+            ("ClubChatReaction",             "MemberId"),
+            // Klubbchatten: åldersintyget är en uppgift om personen → hård radering (unikt MemberId: sammanslagningen tar krockar rad för rad).
+            ("ClubChatAgeAttestation",       "MemberId"),
             // Klubbchatten 1b: ett förslag om att lämna över ansvaret TILL en person har inget värde utan personen → hård radering (surrogat-Id, inget unikt index på medlem).
             ("ClubChannelDelegation",        "ToMemberId"),
             ("MemberCertificateIssue",       "MemberId"),

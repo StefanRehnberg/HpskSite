@@ -367,18 +367,51 @@
             ic = '18'; title = 'Klubbchatten är för medlemmar från 18 år';
             text = 'Du får fortfarande utskick, påminnelser och nyheter från klubben. Klubbchatten öppnar vi för yngre medlemmar senare.';
             extra = h('a', { class: 'btn btn-outline-secondary', href: '/' }, 'Till startsidan');
-        } else if (a === 'AgeInvalid') {
-            ic = '?'; title = 'Kontrollera ditt personnummer';
-            text = 'Klubbchatten kräver att du är 18 år eller äldre. Vi läser åldern ur ditt personnummer, men det du lagt in går inte att läsa som ett giltigt personnummer. Rätta det så öppnas chatten direkt.';
-            extra = h('a', { class: 'btn btn-primary', href: '/user-profile-page' }, 'Gå till din profil');
         } else {
-            ic = '?'; title = 'Lägg in ditt personnummer för att komma in';
-            text = 'Klubbchatten kräver att du är 18 år eller äldre. Vi läser åldern ur ditt personnummer, och det saknas i din profil. Lägg in det så öppnas chatten direkt.';
-            extra = h('a', { class: 'btn btn-primary', href: '/user-profile-page' }, 'Lägg in personnummer');
+            viewAgeChoice(a === 'AgeInvalid');
+            return;
         }
         body.appendChild(h('div', { class: 'kc-card' }, h('div', { class: 'kc-lock' },
             h('div', { class: 'kc-ic', text: ic }),
             h('div', null, h('h2', { class: 'h5', text: title }), h('p', { class: 'kc-help', text: text }), extra))));
+    }
+
+    // Klubbchatten är för medlemmar från 18 år. Två vägar in, direkt i kortet (ingen jakt i profilen): skriv in personnumret (rekommenderas, och förklaras) eller intyga att man är minst 18.
+    // Ett giltigt personnummer som visar under 18 gäller alltid före ett intyg (servern prövar det). Fel visas i kortet, aldrig i en dialog.
+    function viewAgeChoice(invalid) {
+        var body = $('kcBody');
+        var err = h('div', { class: 'text-danger small mt-2', id: 'kcAgeErr', role: 'alert' });
+        var pn = h('input', { type: 'text', class: 'form-control', id: 'kcPersonNumber', placeholder: 'ÅÅÅÅMMDD-XXXX', inputmode: 'numeric', autocomplete: 'off', maxlength: '16', 'aria-label': 'Personnummer' });
+        var save = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcSavePn', text: 'Spara och öppna chatten' });
+        var attest = h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcAttest', text: 'Jag intygar att jag är minst 18 år' });
+        function busy(on) { save.disabled = on; attest.disabled = on; }
+        function done(r, minorText) {
+            busy(false);
+            if (!r.success) { err.textContent = r.message || 'Det gick inte att spara.'; return; }
+            if (r.minor) { flash('Ditt personnummer visar att du är under 18 år, så klubbchatten öppnas inte för dig än.', 'info'); }
+            load();
+        }
+        save.addEventListener('click', function () {
+            err.textContent = '';
+            if (!pn.value.trim()) { err.textContent = 'Skriv ditt personnummer, eller intyga att du är minst 18 år.'; pn.focus(); return; }
+            busy(true); post('SavePersonNumber', { personNumber: pn.value.trim() }).then(done);
+        });
+        pn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); save.click(); } });
+        attest.addEventListener('click', function () { err.textContent = ''; busy(true); post('AttestAdult', {}).then(done); });
+
+        body.appendChild(h('div', { class: 'kc-card' },
+            h('h2', { class: 'h5', text: 'Bekräfta att du är 18 år för att komma in' }),
+            h('p', { class: 'kc-help', text: 'Klubbchatten är för medlemmar från 18 år. Välj ett av alternativen nedan, så öppnas chatten direkt.' }),
+            invalid ? h('p', { class: 'kc-help', text: 'Personnumret som finns i din profil går inte att läsa som ett giltigt personnummer. Skriv in det igen här.' }) : null,
+            h('div', { class: 'kc-opt recommended' },
+                h('div', { class: 'd-flex align-items-center gap-2 mb-1' }, h('b', { text: 'Skriv in ditt personnummer' }), h('span', { class: 'kc-pill', text: 'Rekommenderas' })),
+                h('p', { class: 'kc-help', text: 'Du behöver bara göra det en gång. Personnumret sparas i din profil och används till Föreningsintyg, åldersavdrag för guldserier och annat där din ålder spelar roll, så du slipper fylla i det på flera ställen. Det visas aldrig för andra medlemmar.' }),
+                h('div', { class: 'd-flex gap-2 flex-wrap' }, h('div', { style: 'flex:1 1 12rem;min-width:0' }, pn), save)),
+            h('div', { class: 'kc-opt' },
+                h('div', { class: 'mb-1' }, h('b', { text: 'Eller intyga din ålder' })),
+                h('p', { class: 'kc-help', text: 'Du kan nöja dig med att intyga att du är minst 18 år. Då sparas inget personnummer, och intyget gäller bara klubbchatten. Du kan lägga in personnumret senare i din profil.' }),
+                attest),
+            err));
     }
 
     // ── Öppna kanalen: ansvarsförbindelsen ─────────────────────────────────────────────────
@@ -461,7 +494,7 @@
                 else if (r.code === 'notfound') { flash('Du har inte längre tillgång till kanalen.', 'info'); history.replaceState(null, '', location.pathname + location.search); load(); }   // borttagen, utträdd eller stängd medan den var öppen
                 return;
             }
-            var sig = r.messages.map(function (m) { return m.id + (m.edited ? 'e' + m.editedDate : ''); }).join(',') + '|' + r.canWrite + '|' + r.readOnlyReason;
+            var sig = r.messages.map(function (m) { return m.id + (m.edited ? 'e' + m.editedDate : '') + 'r' + JSON.stringify(m.reactions || {}) + (m.myReaction || ''); }).join(',') + '|' + r.canWrite + '|' + r.readOnlyReason;
             cur.canWrite = r.canWrite; cur.readOnlyReason = r.readOnlyReason; cur.canModerate = r.canModerate;
             cur.hasOlder = cur.older.length ? cur.hasOlder : r.hasOlder;
             cur.historyFrom = r.historyFrom; cur.bandDismissed = r.bandDismissed;
@@ -542,6 +575,16 @@
         // Systemraden (till exempel "Per Holm ur styrelsen har gått med för att ta över ansvaret.") är en rad för alla i kanalen, ingen bubbla.
         if (m.isSystem) return h('div', { class: 'kc-sysrow', 'data-id': m.id, role: 'status' }, h('span', { text: m.body }), h('span', { class: 'kc-help ms-2', text: m.time }));
         var menuItems = [];
+        // Reaktioner: samma fem som nyheterna och Träningsmatcherna (hjärtat = gilla) som en rad överst i menyn. Egen reaktion igen = ta bort. Bara andras meddelanden.
+        if (m.canReact) {
+            var row = h('div', { class: 'kc-emoji-row', role: 'group', 'aria-label': 'Reagera på meddelandet' });
+            REACTIONS.forEach(function (k) {
+                row.appendChild(h('button', { class: 'kc-emoji', type: 'button', 'data-react': k[0], 'aria-pressed': m.myReaction === k[0] ? 'true' : 'false', 'aria-label': k[2], title: k[2], text: k[1],
+                    onclick: function () { react(m, k[0]); } }));
+            });
+            menuItems.push(h('li', null, row));
+            if (m.canEdit || m.canReport || m.canDelete) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
+        }
         if (m.canEdit) menuItems.push(h('li', null, h('button', { class: 'dropdown-item', type: 'button', 'data-edit': m.id, text: 'Redigera', onclick: function () { editMessage(m); } })));
         if (m.canEdit && (m.canReport || m.canDelete)) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
         if (m.canReport) menuItems.push(h('li', null, h('button', { class: 'dropdown-item', type: 'button', text: 'Rapportera', onclick: function () { reportDialog(m); } })));
@@ -562,7 +605,36 @@
         return h('div', { class: 'kc-msg' + (m.isOwn ? ' own' : '') + (m.isSystem ? ' sys' : ''), 'data-id': m.id },
             h('div', { class: 'kc-body' }, head,
                 m.body ? h('p', { class: 'kc-text', text: m.body }) : null,
-                m.image ? imageEl(m) : null));
+                m.image ? imageEl(m) : null,
+                reactionPills(m)));
+    }
+
+    // Samma fem som nyheterna (SitePostReactionKinds) och Träningsmatcherna: [nyckel, emoji, namn]. Nycklar lagras, aldrig emojin.
+    var REACTIONS = [['heart', '❤️', 'Hjärta (gilla)'], ['thumbs', '👍', 'Tumme upp'], ['fire', '🔥', 'Eld'], ['sad', '😢', 'Ledsen'], ['target', '🎯', 'Prickskytt']];
+
+    // Antalen under meddelandet, som i nyheterna (runda märken, bara antal, aldrig namn). Ett tryck på en sort = reagera med den (eller ta bort sin egen).
+    function reactionPills(m) {
+        var pills = REACTIONS.filter(function (k) { return (m.reactions || {})[k[0]] > 0; });
+        if (!pills.length) return null;
+        return h('div', { class: 'kc-reacts', 'aria-live': 'polite' }, pills.map(function (k) {
+            var mine = m.myReaction === k[0], n = m.reactions[k[0]];
+            var attrs = { class: 'kc-react' + (mine ? ' mine' : ''), type: 'button', title: k[2], 'aria-pressed': mine ? 'true' : 'false', 'data-react-count': k[0] };
+            if (!m.canReact) { attrs.disabled = true; }
+            else attrs.onclick = function () { react(m, k[0]); };
+            return h('button', attrs, h('span', { 'aria-hidden': 'true', text: k[1] }), ' ' + n, h('span', { class: 'visually-hidden', text: ' ' + k[2] }));
+        }));
+    }
+
+    function react(m, kind) {
+        var same = m.myReaction === kind;
+        var params = { channelId: S.cur.id, messageId: m.id };
+        if (!same) params.kind = kind;
+        post(same ? 'ClearReaction' : 'React', params).then(function (r) {
+            if (!r.success) { showMsg(r.message || 'Det gick inte att spara din reaktion.'); return; }
+            m.reactions = r.reactions || {}; m.myReaction = r.myReaction || null;
+            var old = document.querySelector('#kcScroll .kc-msg[data-id="' + m.id + '"]') || document.querySelector('.kc-msg[data-id="' + m.id + '"]');
+            if (old) old.replaceWith(messageEl(m));
+        });
     }
 
     function renderCompose() {

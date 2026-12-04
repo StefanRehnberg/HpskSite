@@ -62,12 +62,16 @@ namespace HpskSite.Services.Chat
             var ok = new HashSet<int>();
             if (memberIds.Count == 0) return ok;
             var locked = new HashSet<int>();
+            HashSet<int> attested;
             using (var db = _factory.CreateDatabase())
+            {
                 foreach (var chunk in memberIds.Chunk(1000))
                     foreach (var id in db.Fetch<int>("SELECT nodeId FROM cmsMember WHERE nodeId IN (@0) AND isLockedOut = 1", chunk)) locked.Add(id);
+                attested = ChatStore.AttestedIn(db, memberIds);
+            }
             var today = DateOnly.FromDateTime(DateTime.Now);
             foreach (var row in _props.Read(new[] { "personNumber" }, memberIds, approvedOnly: true))
-                if (!locked.Contains(row.Id) && ChatAge.Evaluate(row.Get("personNumber"), today).Status == ChatAgeStatus.Adult) ok.Add(row.Id);
+                if (!locked.Contains(row.Id) && ChatAge.Evaluate(row.Get("personNumber"), today, attested.Contains(row.Id)).Status == ChatAgeStatus.Adult) ok.Add(row.Id);
             return ok;
         }
 
@@ -82,12 +86,16 @@ namespace HpskSite.Services.Chat
             var result = new List<ReachFact>();
             if (memberIds.Count == 0) return result;
             var locked = new HashSet<int>();
+            HashSet<int> attested;
             using (var db = _factory.CreateDatabase())
+            {
                 foreach (var chunk in memberIds.Chunk(1000))
                     foreach (var id in db.Fetch<int>("SELECT nodeId FROM cmsMember WHERE nodeId IN (@0) AND isLockedOut = 1", chunk)) locked.Add(id);
+                attested = ChatStore.AttestedIn(db, memberIds);
+            }
             var today = DateOnly.FromDateTime(DateTime.Now);
             foreach (var row in _props.Read(new[] { "personNumber" }, memberIds))
-                result.Add(new ReachFact(row.Id, row.Name, row.IsApproved, locked.Contains(row.Id), ChatAge.Evaluate(row.Get("personNumber"), today).Status));
+                result.Add(new ReachFact(row.Id, row.Name, row.IsApproved, locked.Contains(row.Id), ChatAge.Evaluate(row.Get("personNumber"), today, attested.Contains(row.Id)).Status));
             return result;
         }
 
@@ -97,12 +105,13 @@ namespace HpskSite.Services.Chat
             var row = _props.Read(new[] { "personNumber" }, new[] { memberId }).FirstOrDefault();
             if (row == null) return null;
 
-            bool locked, active;
+            bool locked, active, attested;
             MembershipFacts? ms;
             BoardFacts board;
             using (var db = _factory.CreateDatabase())
             {
                 locked = db.ExecuteScalar<int?>("SELECT CASE WHEN isLockedOut = 1 THEN 1 ELSE 0 END FROM cmsMember WHERE nodeId = @0", memberId) != 0;
+                attested = ChatStore.AttestedIn(db, new[] { memberId }).Contains(memberId);
                 // Okänd medlem (ingen cmsMember-rad) behandlas som låst: fail closed.
                 ms = db.FirstOrDefault<MembershipFacts>("SELECT MembershipStatus, MemberSince, CreatedDate FROM ClubMembership WHERE MemberId = @0 AND ClubId = @1", memberId, clubId);
                 active = ms != null && ms.MembershipStatus != "Utträdd" && ms.MembershipStatus != "Avliden";
@@ -113,7 +122,7 @@ SELECT COUNT(DISTINCT MemberId) AS Holders,
   FROM BoardRoles WHERE OwnerType = 0 AND OwnerId = @0 AND IsActive = 1 AND IsBoardMember = 1", clubId, memberId);
             }
 
-            var age = ChatAge.Evaluate(row.Get("personNumber"), DateOnly.FromDateTime(DateTime.Now));
+            var age = ChatAge.Evaluate(row.Get("personNumber"), DateOnly.FromDateTime(DateTime.Now), attested);
             var facts = new ChatMemberFacts(row.IsApproved, locked, active, age);
             bool isClubAdmin = await _admin.IsOwnClubAdmin(clubId);
 
