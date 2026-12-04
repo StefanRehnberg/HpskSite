@@ -61,21 +61,24 @@
     .kc-day { display: flex; align-items: center; gap: .75rem; color: var(--bs-secondary-color); font-size: .8rem; font-weight: 600; padding: .7rem 1rem 0; }
     .kc-day::before, .kc-day::after { content: ""; height: 1px; background: var(--bs-border-color); flex: 1; }
     /* Meddelanden som kort, som i Signal och WhatsApp: andras till vänster med avatar, egna till höger i primärfärg utan avatar. */
-    .kc-msg { display: flex; gap: .6rem; padding: .25rem 1rem; position: relative; align-items: flex-start; }
+    .kc-msg { display: flex; padding: .25rem .6rem; position: relative; }
     .kc-msg:first-of-type { padding-top: .6rem; }
     .kc-msg.own { justify-content: flex-end; }
-    .kc-msg.own .kc-av { order: 2; }
-    .kc-msg.own .kc-more { order: -1; }
+    .kc-msg .kc-head { display: flex; align-items: center; gap: .5rem; }
+    .kc-msg .kc-head .kc-meta { flex: 1; min-width: 0; }
+    .kc-msg .kc-head .kc-av { width: 28px; height: 28px; flex: 0 0 28px; font-size: .7rem; }
+    .kc-msg.own .kc-head .kc-av { margin-left: auto; }
+    .kc-msg.own .kc-head .kc-meta { flex: 0 1 auto; }
     .kc-msg.sys { color: var(--bs-secondary-color); font-style: italic; }
     .kc-av { width: 36px; height: 36px; border-radius: 50%; background: var(--bs-secondary-bg); color: var(--bs-body-color); display: grid; place-items: center;
         font-weight: 700; font-size: .82rem; flex: 0 0 36px; }
-    .kc-msg .kc-body { min-width: 0; flex: 0 1 auto; max-width: min(36rem, 82%); padding: .45rem .8rem .5rem; border: 1px solid var(--bs-border-color); background: var(--bs-secondary-bg);
+    .kc-msg .kc-body { min-width: 0; flex: 0 1 auto; width: fit-content; min-width: min(15rem, 94%); max-width: min(36rem, 94%); padding: .35rem .5rem .5rem .75rem; border: 1px solid var(--bs-border-color); background: var(--bs-secondary-bg);
         border-radius: .25rem 1rem 1rem 1rem; }
     .kc-msg.own .kc-body { background: var(--bs-primary-bg-subtle); border-color: var(--bs-primary-border-subtle); border-radius: 1rem .25rem 1rem 1rem; }
     .kc-msg .kc-meta { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
     .kc-msg .kc-meta span { color: var(--bs-secondary-color); font-size: .8rem; }
     .kc-msg .kc-text { margin: .1rem 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-    .kc-msg .kc-more { align-self: flex-start; }
+    .kc-msg .kc-more { flex: 0 0 auto; }
     .kc-msg .kc-more .btn { --bs-btn-padding-y: .05rem; --bs-btn-padding-x: .45rem; border: 0; color: var(--bs-secondary-color); font-size: 1.2rem; line-height: 1; }
     .kc-compose { border-top: 1px solid var(--bs-border-color); padding: .75rem 1rem; background: var(--bs-tertiary-bg); border-radius: 0 0 .5rem .5rem; }
     .kc-compose textarea { resize: vertical; min-height: 2.6rem; }

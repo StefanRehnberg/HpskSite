@@ -555,13 +555,14 @@
             more = h('div', { class: 'kc-more dropdown' }, toggle, h('ul', { class: 'dropdown-menu dropdown-menu-end' }, menuItems));
             new bootstrap.Dropdown(toggle, { popperConfig: { strategy: 'fixed' } });
         }
+        // Kortet tar hela bredden: avatar och meny ligger i kortets övre rad (andras: avatar först, egna: avatar och meny längst till höger), inte vid sidan om det.
+        var av = (function () { var a = avatar(m.authorName, m.authorPicture, 'photo'); a.setAttribute('aria-hidden', 'true'); return a; })();
+        var meta = h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time }), m.edited ? h('span', { class: 'kc-help', title: 'Ändrad ' + m.editedDate, text: '(redigerad)' }) : null);
+        var head = m.isOwn ? h('div', { class: 'kc-head' }, meta, av, more) : h('div', { class: 'kc-head' }, av, meta, more);
         return h('div', { class: 'kc-msg' + (m.isOwn ? ' own' : '') + (m.isSystem ? ' sys' : ''), 'data-id': m.id },
-            (function () { var a = avatar(m.authorName, m.authorPicture, 'photo'); a.setAttribute('aria-hidden', 'true'); return a; })(),
-            h('div', { class: 'kc-body' },
-                h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time }), m.edited ? h('span', { class: 'kc-help', title: 'Ändrad ' + m.editedDate, text: '(redigerad)' }) : null),
+            h('div', { class: 'kc-body' }, head,
                 m.body ? h('p', { class: 'kc-text', text: m.body }) : null,
-                m.image ? imageEl(m) : null),
-            more);
+                m.image ? imageEl(m) : null));
     }
 
     function renderCompose() {
