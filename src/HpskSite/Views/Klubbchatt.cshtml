@@ -56,8 +56,9 @@
 
     /* Flödet */
     .kc-feed { border: 1px solid var(--bs-border-color); border-radius: .5rem; background: var(--bs-body-bg); }
-    /* Dator: kanalen ryms på en skärm så att skrivrutan syns utan att sidan scrollas (sidhuvud + rubrik + två band + skrivrutan ≈ 590 px). */
-    .kc-scroll { max-height: calc(100vh - 590px); min-height: 240px; overflow-y: auto; }
+    /* Dator: flödet fyller resten av skärmen så att skrivrutan syns utan att sidan scrollas. Höjden MÄTS i klubbchatt.js (fitFeed): sidhuvudet, rubriken, banden och skrivrutan
+       varierar, och en fast gissning (förut 100vh − 590px) gav en liten ruta. Värdet här gäller bara tills mätningen gjorts. */
+    .kc-scroll { max-height: 70vh; min-height: 240px; overflow-y: auto; }
     .kc-day { display: flex; align-items: center; gap: .75rem; color: var(--bs-secondary-color); font-size: .8rem; font-weight: 600; padding: .7rem 1rem 0; }
     .kc-day::before, .kc-day::after { content: ""; height: 1px; background: var(--bs-border-color); flex: 1; }
     /* Meddelanden som kort, som i Signal och WhatsApp: andras till vänster med avatar, egna till höger i primärfärg utan avatar. */
@@ -131,7 +132,11 @@
         .kc-page .kc-mobile-back { display: inline-block; }
         /* På telefon scrollar SIDAN (inte en inre ruta): banden och rubriken tog annars det mesta av skärmen. Skrivrutan ligger fast nederst. */
         .kc-page .kc-scroll { max-height: none; overflow: visible; min-height: 0; }
-        .kc-page .kc-compose { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -4px 12px rgba(0,0,0,.08); }
+        .kc-page .kc-compose { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -4px 12px rgba(0,0,0,.08); padding: .5rem .75rem; }
+        /* Skrivrutan fast nederst tog för mycket av skärmen: en rad som växer med texten, och etiketten visas inte (textrutan har en aria-label). */
+        .kc-page .kc-compose > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+        .kc-page .kc-compose textarea { min-height: 5.25rem; max-height: 12.5rem; resize: none; }
+        .kc-page .kc-compose .kc-sendrow { margin-top: .4rem !important; }
         .kc-page { padding-bottom: 1rem; }
     }
     @@media (prefers-reduced-motion: reduce) { .kc-page * { scroll-behavior: auto !important; transition: none !important; } }
@@ -204,6 +209,12 @@
     @* Klubbens vanliga mejlruta, för "Mejla inbjudan" i Räckvidd (visas bara för klubbadmin; ändpunkterna prövar det själva). *@
     @{ ViewBag.clubId = clubId; }
     @await Html.PartialAsync("ClubEmailModal")
+
+    @* Notisbandet i chatten använder sajtens vanliga notiskontroll (window.HpskWebPush: prenumerationen i den här webbläsaren och "Slå på"). Kontrollen själv är dold; en ny
+       prenumeration härifrån tackar nej till träningsmatchernas utskick (förvalet "Off"), eftersom den bara gäller klubbchatten. *@
+    <div class="d-none">
+        @await Html.PartialAsync("_WebPushSetup", new ViewDataDictionary(ViewData) { { "WebPushShowMatchPrefs", false }, { "WebPushShowRankingPref", false }, { "WebPushShowSchedulePref", false }, { "WebPushMatchPrefDefault", "Off" } })
+    </div>
 
     <script>
         window.KC_CONFIG = { clubId: @clubId };

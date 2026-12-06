@@ -33,6 +33,21 @@ namespace HpskSite.Services.Chat
             return count <= 1 ? $"1 nytt i {channelName}" : count > ChatMessageRules.UnreadCap ? $"99+ nya i {channelName}" : $"{count} nya i {channelName}";
         }
 
+        /// <summary>Så många försök får ett meddelande till en medlem (ett varv i minuten): ett tillfälligt fel hos pushtjänsten ska inte tysta en notis, och ett bestående ska inte hamra på den.</summary>
+        public const int MaxAttempts = 3;
+
+        public enum SendJudgement { Delivered, Retry, GiveUp }
+
+        /// <summary>
+        /// Vad ett utskick betyder. Minst en enhet nådd = klart. Ingen nådd och minst ett misslyckat försök kvar att göra = försök igen nästa varv (meddelandet markeras INTE som aviserat).
+        /// Annars (alla enheter borttagna, eller försöken slut) ger vi upp och markerar det som aviserat, som förut: annars skulle samma meddelande försökas för evigt.
+        /// </summary>
+        public static SendJudgement Judge(int delivered, int failed, int attempt)
+        {
+            if (delivered > 0) return SendJudgement.Delivered;
+            return failed > 0 && attempt < MaxAttempts ? SendJudgement.Retry : SendJudgement.GiveUp;
+        }
+
         /// <summary>En notis per kanal: nästa ersätter den förra (sw-push.js: tag + renotify).</summary>
         public static string Tag(int channelId) => $"chat:{channelId}";
 

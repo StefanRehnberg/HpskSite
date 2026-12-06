@@ -65,14 +65,28 @@ namespace HpskSite.Services.Chat
                     decisions.Add(d);
                     if (d != ChatPushDecision.Send) continue;
                     if (sent >= ChatPushRules.MaxPerRound) { decisions[^1] = ChatPushDecision.Throttled; continue; }
-                    // Spärren FÖRE utskicket: samma kanal, medlem och senaste meddelande aviseras aldrig två gånger, ens vid en omstart mitt i varvet.
-                    if (!_rate.TryClaimOnce($"chat-push:{ch.Id}:{id}:{ch.LastMessageId}", TimeSpan.FromDays(1))) continue;
+                    // Spärren FÖRE utskicket: samma kanal, medlem och senaste meddelande får högst MaxAttempts försök (en räknare, inte "en gång"), ens vid en omstart mitt i varvet.
+                    // Ett lyckat utskick markeras som aviserat och då försöks det inte mer; ett som inte nådde någon enhet får ett nytt försök nästa varv.
+                    var attempt = _rate.Increment($"chat-push:{ch.Id}:{id}:{ch.LastMessageId}", TimeSpan.FromDays(1));
+                    if (attempt > ChatPushRules.MaxAttempts) continue;
                     try
                     {
-                        var n = await _push.SendToMemberAsync(id, "Klubbchatt", ChatPushRules.Text(channelLabel, fresh),
+                        var res = await _push.SendToMemberDetailedAsync(id, "Klubbchatt", ChatPushRules.Text(channelLabel, fresh),
                             $"/klubbchatt?clubId={ch.OwnerId}#vy=kanal&id={ch.Id}", ChatPushRules.Tag(ch.Id));
+                        var judgement = ChatPushRules.Judge(res.Delivered, res.Failed, attempt);
+                        // En rad per medlem och utskick: hur många enheter som nåddes. Utan den syns inte om en push försvann på vägen (tidigare räknades ett misslyckat utskick som skickat).
+                        if (judgement == ChatPushRules.SendJudgement.Delivered && res.Failed == 0 && res.Expired == 0)
+                            _logger.LogInformation("Chattpush till medlem {MemberId} i kanal {ChannelId}: {Delivered} av {Attempted} enheter nådda.", id, ch.Id, res.Delivered, res.Attempted);
+                        else
+                            _logger.LogWarning("Chattpush till medlem {MemberId} i kanal {ChannelId}: {Delivered} av {Attempted} enheter nådda, {Failed} misslyckade, {Expired} borttagna (försök {Attempt} av {Max}, {Judgement}).",
+                                id, ch.Id, res.Delivered, res.Attempted, res.Failed, res.Expired, attempt, ChatPushRules.MaxAttempts, judgement);
+                        if (judgement == ChatPushRules.SendJudgement.Retry)
+                        {
+                            decisions[^1] = ChatPushDecision.Throttled;   // kanalen står kvar som "inte avslutad", så nästa varv tar den igen
+                            continue;
+                        }
                         _store.MarkNotified(ch.Id, id, ch.LastMessageId);
-                        if (n > 0) sent++;
+                        if (res.Delivered > 0) sent++;
                     }
                     catch (Exception ex) { _logger.LogWarning(ex, "Chattpush till medlem {MemberId} i kanal {ChannelId} misslyckades.", id, ch.Id); }
                 }

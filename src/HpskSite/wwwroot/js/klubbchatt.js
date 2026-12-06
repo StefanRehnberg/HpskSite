@@ -479,6 +479,12 @@
         var compose = h('div', { class: 'kc-compose', id: 'kcCompose' });
         feed.appendChild(compose);
         body.appendChild(bands); body.appendChild(feed);
+        if (window.ResizeObserver) {
+            // Mät om flödets höjd när något ovanför eller under det ändrar storlek (banden, rubriken, skrivrutan med förhandsvisning).
+            var ro = new ResizeObserver(fitFeed);
+            [bands, compose, $('kcMsg'), body.parentNode && body.parentNode.querySelector('.kc-head')].forEach(function (el) { if (el) ro.observe(el); });
+        }
+        fitFeed();
 
         S.cur = { id: ch.id, latest: [], older: [], hasOlder: false, lastReadSent: ch.unread ? 0 : (ch.lastMessageId || 0), canWrite: ch.canWrite, sig: '' };
         fetchLatest(true);
@@ -519,12 +525,63 @@
                 h('button', { class: 'btn btn-sm btn-outline-primary', type: 'button', text: 'Uppfattat',
                     onclick: function () { post('DismissBand', { channelId: cur.id }).then(function () { cur.bandDismissed = true; renderBands(); }); } })));
         }
-        var notifOff = (typeof Notification === 'undefined') || Notification.permission !== 'granted' || !S.st.pushOn;
-        if (notifOff && ch && !ch.muted) {
-            box.appendChild(h('div', { class: 'kc-band' },
-                h('span', { text: 'Du får inga notiser från ' + ch.name + '. Slå på så märker du när något händer.' }),
-                h('a', { class: 'btn btn-sm btn-outline-secondary', href: '/user-profile-page#notiser', text: 'Slå på' })));
+        notifBand(box, ch);
+    }
+
+    // Notisbandet: bygger på vad DEN HÄR ENHETEN faktiskt har (webbläsarens riktiga prenumeration via HpskWebPush, samma kontroll som Min sida), inte bara på tillståndet och ämnet.
+    // Notiser är kopplade till enhet och webbläsare, så en ny telefon är tyst fast kontot ser påslaget ut. Knappen slår på dem direkt, utan omväg via profilen.
+    function notifBand(box, ch) {
+        if (!ch || ch.muted) return;
+        var cur = S.cur, wp = window.HpskWebPush;
+        var holder = h('div', { id: 'kcNotifBand' }); box.appendChild(holder);   // platsen hålls medan webbläsaren svarar
+        function show(text, action, kind) {
+            if (S.cur !== cur) return;
+            clear(holder);
+            holder.appendChild(h('div', { class: 'kc-band' + (kind ? ' ' + kind : '') }, h('span', { text: text }), action));
         }
+        function hide() { if (S.cur === cur) clear(holder); }
+        if (!wp || !wp.isSupported || typeof Notification === 'undefined') {
+            // Webbläsare utan push (till exempel iPhone som inte lagt sajten på hemskärmen): förklaringen och iPhone-guiden finns på Min sida.
+            show('Du får inga notiser från ' + ch.name + ' i den här webbläsaren. På iPhone måste du först lägga till pistol.nu på hemskärmen.',
+                h('a', { class: 'btn btn-sm btn-outline-secondary', href: '/user-profile-page#notiser', text: 'Så gör du' }));
+            return;
+        }
+        if (Notification.permission === 'denied') {
+            show('Notiser är blockerade för pistol.nu i den här webbläsaren. Tillåt dem i webbläsarens inställningar för sajten så märker du när något händer.', null);
+            return;
+        }
+        var perm = Notification.permission;
+        wp.getSubscription().then(function (sub) {
+            if (S.cur !== cur) return;
+            if (!sub || perm !== 'granted') {
+                var on = h('button', { class: 'btn btn-sm btn-primary', type: 'button', id: 'kcEnablePush', text: 'Slå på notiser' });
+                on.addEventListener('click', function () {
+                    on.disabled = true; on.textContent = 'Slår på…';
+                    wp.subscribe().then(function (ok) {
+                        if (!ok) {
+                            on.disabled = false; on.textContent = 'Slå på notiser';
+                            show(Notification.permission === 'denied'
+                                ? 'Notiser blockerades. Tillåt dem för pistol.nu i webbläsarens inställningar och försök igen.'
+                                : 'Det gick inte att slå på notiser här. Försök igen, eller tillåt dem i webbläsarens inställningar.', on, 'warn');
+                            return;
+                        }
+                        // Enheten är prenumererad. Står ämnet "Klubbchatt" av på kontot slås det på här, annars vore knappen en halv åtgärd.
+                        var topic = S.st.pushOn ? Promise.resolve() : post('SetPush', { enabled: 'true' }).then(function (r) { if (r.success) S.st.pushOn = true; });
+                        topic.then(function () { show('Klart! Den här enheten får nu notiser när det finns nytt i klubbchatten.', null, 'info'); });
+                    });
+                });
+                show('Den här enheten får inga notiser från ' + ch.name + ' än. Slå på dem här så märker du när något händer.', on);
+            } else if (!S.st.pushOn) {
+                var topicOn = h('button', { class: 'btn btn-sm btn-primary', type: 'button', id: 'kcEnableTopic', text: 'Slå på' });
+                topicOn.addEventListener('click', function () {
+                    topicOn.disabled = true;
+                    post('SetPush', { enabled: 'true' }).then(function (r) {
+                        if (r.success) { S.st.pushOn = true; hide(); } else { topicOn.disabled = false; showMsg(r.message); }
+                    });
+                });
+                show('Du har stängt av notiser från klubbchatten. Slå på dem så märker du när något händer.', topicOn);
+            } else hide();
+        }, hide);
     }
 
     function customBandText(ch, cur) {
@@ -536,6 +593,18 @@
     }
 
     function allMessages() { return S.cur.older.concat(S.cur.latest); }
+
+    // Dator: flödet fyller resten av skärmen. Höjden mäts (rutans överkant, skrivrutans höjd) i stället för att gissas i CSS, och mäts om när något ovanför eller under ändras
+    // (banden stängs, en bildförhandsvisning visas, fönstret ändras). Telefon: sidan scrollar och rutan har ingen egen höjd.
+    function fitFeed() {
+        var sc = $('kcScroll'); if (!sc) return;
+        if (isMobile()) { sc.style.maxHeight = ''; return; }
+        var compose = $('kcCompose');
+        var top = sc.getBoundingClientRect().top + (window.pageYOffset || 0);
+        var room = window.innerHeight - top - (compose ? compose.offsetHeight : 0) - 28;
+        sc.style.maxHeight = Math.max(320, Math.round(room)) + 'px';
+    }
+    window.addEventListener('resize', fitFeed);
 
     // Dator: flödet har en egen scrollruta. Telefon: SIDAN scrollar (skrivrutan är fast nederst), så mätningen görs på dokumentet.
     function scroller() { return isMobile() ? (document.scrollingElement || document.documentElement) : $('kcScroll'); }
@@ -653,11 +722,14 @@
             return;
         }
         var writeTo = custom ? chn.name : 'klubben';
-        var ta = h('textarea', { class: 'form-control', id: 'kcText', rows: '2', maxlength: '2000',
+        var ta = h('textarea', { class: 'form-control', id: 'kcText', rows: isMobile() ? '3' : '2', maxlength: '2000',
             placeholder: custom ? 'Skriv ett meddelande' : 'Skriv till klubben, till exempel: Är någon på banan i kväll?', 'aria-label': 'Skriv till ' + writeTo });
         var btn = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcSend', text: 'Skicka' });
         var counter = h('span', { class: 'kc-help', text: '' });
-        ta.addEventListener('input', function () { counter.textContent = ta.value.length > 1800 ? (2000 - ta.value.length) + ' tecken kvar' : ''; });
+        ta.addEventListener('input', function () {
+            counter.textContent = ta.value.length > 1800 ? (2000 - ta.value.length) + ' tecken kvar' : '';
+            if (isMobile()) { ta.style.height = 'auto'; ta.style.height = Math.max(Math.min(ta.scrollHeight + 2, 200), 84) + 'px'; }   // minst tre rader, växer med texten
+        });
         ta.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); btn.click(); } });
         var pendingNonce = nonce();
 

@@ -10,6 +10,9 @@ namespace HpskSite.Services.Notifications
     /// encrypted notifications via the WebPush library. Separate from the MAUI FCM pipe; this is
     /// the channel that reaches users on the web app.
     /// </summary>
+    /// <summary>Utfallet av ett utskick till en medlems enheter: försökta, levererade, misslyckade (värda ett nytt försök) och borttagna (Google svarade 404/410).</summary>
+    public sealed record PushSendResult(int Attempted, int Delivered, int Failed, int Expired);
+
     public class WebPushService
     {
         private readonly IScopeProvider _scopeProvider;
@@ -249,12 +252,31 @@ namespace HpskSite.Services.Notifications
         }
 
         private async Task<int> SendToSubscriptionsAsync(List<WebPushSubscriptionRow> subs, string title, string body, string url, string? tag)
+            => (await SendDetailedAsync(subs, title, body, url, tag)).Delivered;
+
+        /// <summary>
+        /// Som <see cref="SendToMemberAsync"/> men säger vad som hände per enhet: levererade, misslyckade (ett tillfälligt eller okänt fel, värt ett nytt försök) och borttagna
+        /// (Google svarade 404/410: enheten finns inte längre och prenumerationen raderas). Klubbchatten behöver skillnaden: ett utskick där INGEN enhet nåtts ska inte räknas som skickat.
+        /// </summary>
+        public async Task<PushSendResult> SendToMemberDetailedAsync(int memberId, string title, string body, string url, string? tag = null)
+        {
+            List<WebPushSubscriptionRow> subs;
+            using (var scope = _scopeProvider.CreateScope())
+            {
+                subs = scope.Database.Fetch<WebPushSubscriptionRow>("SELECT * FROM WebPushSubscription WHERE MemberId = @0", memberId);
+                scope.Complete();
+            }
+            return await SendDetailedAsync(subs, title, body, url, tag);
+        }
+
+        private async Task<PushSendResult> SendDetailedAsync(List<WebPushSubscriptionRow> subs, string title, string body, string url, string? tag)
         {
             var vapid = Vapid();
-            if (vapid == null || subs == null || subs.Count == 0) return 0;
+            if (vapid == null || subs == null || subs.Count == 0) return new PushSendResult(subs?.Count ?? 0, 0, 0, 0);
 
             var payload = System.Text.Json.JsonSerializer.Serialize(new { title, body, url, tag });
             var sent = 0;
+            var failed = 0;
             var expired = new List<string>();
 
             foreach (var s in subs)
@@ -269,10 +291,14 @@ namespace HpskSite.Services.Notifications
                     if ((int)ex.StatusCode == 404 || (int)ex.StatusCode == 410)
                         expired.Add(s.Endpoint); // gone / unsubscribed
                     else
+                    {
+                        failed++;
                         _logger.LogWarning(ex, "WebPush send failed ({Status})", ex.StatusCode);
+                    }
                 }
                 catch (Exception ex)
                 {
+                    failed++;
                     _logger.LogWarning(ex, "WebPush send error");
                 }
             }
@@ -284,7 +310,7 @@ namespace HpskSite.Services.Notifications
                 scope.Complete();
             }
 
-            return sent;
+            return new PushSendResult(subs.Count, sent, failed, expired.Count);
         }
 
         public (string MatchPref, bool RankingEnabled, bool ScheduleRemindersEnabled)? GetPreferences(string endpoint)
