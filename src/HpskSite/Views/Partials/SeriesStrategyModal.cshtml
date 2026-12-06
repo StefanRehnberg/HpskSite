@@ -103,12 +103,12 @@ const strategyMeta = {
     IndividualSumAll: {
         icon: 'bi-calculator',
         category: 'individual',
-        detailedDescription: 'Summerar alla deltävlingsresultat för varje skytt. Alla tävlingar räknas — ingen stryks. ' +
+        detailedDescription: 'Summerar resultaten från alla omgångar för varje skytt. Alla tävlingar räknas — ingen stryks. ' +
             'Kan kombineras med placeringspoäng (fasta eller dynamiska) istället för råresultat.',
-        example: 'Exempel: 5 deltävlingar med resultat 245, 238, 251, 240, 247\n' +
+        example: 'Exempel: 5 omgångar med resultat 245, 238, 251, 240, 247\n' +
             'Totalsumma: 245 + 238 + 251 + 240 + 247 = 1221 poäng',
         paramHelp: {
-            placementPoints: 'Bestämmer hur varje deltävlingsresultat omvandlas till seriepoäng:\n' +
+            placementPoints: 'Bestämmer hur varje resultat i en omgång omvandlas till seriepoäng:\n' +
                 '• Av — skyttens råpoäng (t.ex. 245) summeras direkt.\n' +
                 '• Dynamisk — skytten får poäng efter placering: 1:a = antal deltagare i klassen, 2:a = antal minus 1, osv. Rättvisare vid varierande deltagarantal.\n' +
                 '• Fast poängtabell — skytten får fasta poäng beroende på placering (t.ex. 25, 20, 16...). Välj en fördefinierad tabell eller ange en egen.',
@@ -120,13 +120,13 @@ const strategyMeta = {
         icon: 'bi-trophy',
         category: 'individual',
         detailedDescription: 'Väljer de N bästa resultaten per skytt — resterande visas genomstrukna i resultatlistan. ' +
-            'Bra för serier där inte alla kan delta i varje deltävling.',
-        example: 'Exempel: 6 deltävlingar, bästa 4 räknas\n' +
+            'Bra för serier där inte alla kan delta i varje omgång.',
+        example: 'Exempel: 6 omgångar, bästa 4 räknas\n' +
             'Resultat: 245, 238, 251, 240, 247, 230\n' +
             'Bästa 4: 251 + 247 + 245 + 240 = 983 (238, 230 strykresultat)',
         paramHelp: {
             bestOf: 'Antal bästa resultat som räknas per skytt.',
-            placementPoints: 'Bestämmer hur varje deltävlingsresultat omvandlas till seriepoäng:\n' +
+            placementPoints: 'Bestämmer hur varje resultat i en omgång omvandlas till seriepoäng:\n' +
                 '• Av — skyttens råpoäng (t.ex. 245) summeras direkt.\n' +
                 '• Dynamisk — skytten får poäng efter placering: 1:a = antal deltagare i klassen, 2:a = antal minus 1, osv. Rättvisare vid varierande deltagarantal.\n' +
                 '• Fast poängtabell — skytten får fasta poäng beroende på placering (t.ex. 25, 20, 16...). Välj en fördefinierad tabell eller ange en egen.',
@@ -139,7 +139,7 @@ const strategyMeta = {
         category: 'individual',
         detailedDescription: 'Räknar antal 1:a-platser per skytt i varje skytteklass. ' +
             'Den skytt med flest segrar vinner serien. Vid lika avgör totala poäng.',
-        example: 'Exempel: 5 deltävlingar\n' +
+        example: 'Exempel: 5 omgångar\n' +
             'Skytt A: 1:a, 3:e, 1:a, 2:a, 1:a → 3 segrar\n' +
             'Skytt B: 2:a, 1:a, 2:a, 1:a, 2:a → 2 segrar\n' +
             'Skytt A vinner serien.',
@@ -148,7 +148,7 @@ const strategyMeta = {
     IndividualFixedPoints: {
         icon: 'bi-list-ol',
         category: 'individual',
-        detailedDescription: 'Tilldelar fasta poäng baserat på placering i varje deltävling — samma poängskala oavsett antal deltagare. ' +
+        detailedDescription: 'Tilldelar fasta poäng baserat på placering i varje omgång — samma poängskala oavsett antal deltagare. ' +
             'Liknande Formel 1-poäng. Välj en fördefinierad tabell eller skapa en egen.',
         example: 'Exempel med tabell 25-20-16-13-11-10:\n' +
             'Skytt A: 1:a(25p) + 3:e(16p) + 2:a(20p) = 61p\n' +
@@ -173,18 +173,18 @@ const strategyMeta = {
     ClubTeamBestOf: {
         icon: 'bi-people-fill',
         category: 'club',
-        detailedDescription: 'Klubblagstävling där varje klubbs bästa X skyttar räknas per deltävling. ' +
+        detailedDescription: 'Klubblagstävling där varje klubbs bästa X skyttar räknas per omgång. ' +
             'Lagets poäng är summan av de bästa skyttarnas resultat. ' +
-            'Kan kombineras med att räkna bästa N deltävlingar för laget.',
+            'Kan kombineras med att räkna bästa N omgångar för laget.',
         example: 'Exempel: 3 bästa skyttar per klubb\n' +
             'Klubb A: Skytt1(251) + Skytt2(247) + Skytt3(245) = 743\n' +
             'Klubb B: Skytt1(248) + Skytt2(246) + Skytt3(242) = 736\n' +
-            'Klubb A vinner deltävlingen.',
+            'Klubb A vinner omgången.',
         paramHelp: {
-            bestOf: 'Antal bästa deltävlingar som räknas för lagets total (0 = alla räknas).',
-            maxShootersPerClub: 'Antal bästa skyttar per klubb som räknas i varje deltävling.',
+            bestOf: 'Antal bästa omgångar som räknas för lagets total (0 = alla räknas).',
+            maxShootersPerClub: 'Antal bästa skyttar per klubb som räknas i varje omgång.',
             groupByClass: 'Om aktiverat skapas separata lagresultat per skytteklass. Annars tävlar alla klasser tillsammans.',
-            clubSeriesScoring: 'Bestämmer hur varje klubbs deltävlingsresultat omvandlas till seriepoäng:\n' +
+            clubSeriesScoring: 'Bestämmer hur varje klubbs resultat i en omgång omvandlas till seriepoäng:\n' +
                 '• Summa — lagets råpoäng (summan av skyttarnas resultat) summeras direkt.\n' +
                 '• Dynamisk — laget får poäng efter placering: 1:a = antal lag, 2:a = antal lag minus 1, osv. Rättvisare vid varierande antal lag.\n' +
                 '• Fast poängtabell — laget får fasta poäng beroende på placering (t.ex. 10, 8, 6, 5...). Välj en fördefinierad tabell eller ange en egen.',

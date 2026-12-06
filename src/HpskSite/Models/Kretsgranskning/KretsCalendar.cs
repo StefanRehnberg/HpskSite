@@ -33,7 +33,7 @@ namespace HpskSite.Models.Kretsgranskning
         public bool IsSm { get; set; }
         /// <summary>
         /// En PERIODTÄVLING — hemmabanetävlingar som kan skjutas vilken dag som helst under en längre
-        /// period (Hallandsseriens deltävlingar löper en månad). Sätts av <see cref="KretsCalendarConflicts.IsPeriod"/>.
+        /// period (Hallandsseriens omgångar löper en månad). Sätts av <see cref="KretsCalendarConflicts.IsPeriod"/>.
         /// </summary>
         public bool IsPeriod { get; set; }
         /// <summary>Krockvarningar med skäl — aldrig stopp.</summary>

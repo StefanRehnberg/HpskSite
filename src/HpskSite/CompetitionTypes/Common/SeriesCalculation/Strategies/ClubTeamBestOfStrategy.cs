@@ -12,14 +12,14 @@ namespace HpskSite.CompetitionTypes.Common.SeriesCalculation.Strategies
     {
         public string Id => "ClubTeamBestOf";
         public string Name => "Klubblag bästa X";
-        public string Description => "Klubblagstävling. Väljer de N bästa skyttarna per klubb och tävling. Kan räkna bästa X deltävlingar.";
+        public string Description => "Klubblagstävling. Väljer de N bästa skyttarna per klubb och tävling. Kan räkna bästa X omgångar.";
 
         public List<StrategyParameter> GetParameters() => new()
         {
             new StrategyParameter
             {
                 Key = "bestOf",
-                Label = "Antal bästa deltävlingar (0 = alla)",
+                Label = "Antal bästa omgångar (0 = alla)",
                 Type = "int",
                 DefaultValue = 0
             },

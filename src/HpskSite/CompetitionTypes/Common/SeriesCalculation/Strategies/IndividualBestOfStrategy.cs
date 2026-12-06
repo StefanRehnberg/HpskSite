@@ -6,7 +6,7 @@ namespace HpskSite.CompetitionTypes.Common.SeriesCalculation.Strategies
     {
         public string Id => "IndividualBestOf";
         public string Name => "Individuellt bästa N";
-        public string Description => "Räknar de N bästa deltävlingsresultaten per skytt. Övriga visas genomstrukna.";
+        public string Description => "Räknar de N bästa resultaten per skytt. Övriga visas genomstrukna.";
 
         public List<StrategyParameter> GetParameters() => new()
         {

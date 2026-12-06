@@ -12,7 +12,7 @@ namespace HpskSite.CompetitionTypes.Common.SeriesCalculation.Strategies
     {
         public string Id => "IndividualFixedPoints";
         public string Name => "Individuellt fasta poäng";
-        public string Description => "Tilldelar poäng baserat på placering per deltävling (t.ex. 25, 20, 16, 13...). Konfigurerbar poängtabell.";
+        public string Description => "Tilldelar poäng baserat på placering per omgång (t.ex. 25, 20, 16, 13...). Konfigurerbar poängtabell.";
 
         public List<StrategyParameter> GetParameters() => new()
         {

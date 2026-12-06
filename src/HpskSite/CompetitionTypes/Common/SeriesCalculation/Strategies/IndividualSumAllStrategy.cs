@@ -7,7 +7,7 @@ namespace HpskSite.CompetitionTypes.Common.SeriesCalculation.Strategies
     {
         public string Id => "IndividualSumAll";
         public string Name => "Individuellt totalsumma";
-        public string Description => "Summerar alla tävlingsresultat per skytt. Alla deltävlingar räknas.";
+        public string Description => "Summerar alla tävlingsresultat per skytt. Alla omgångar räknas.";
 
         public List<StrategyParameter> GetParameters() => new()
         {
