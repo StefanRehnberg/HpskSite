@@ -281,8 +281,8 @@ window.currentClubId = clubId;
 
 <!-- Bootstrap Icons -->
 
-<!-- CKEditor for rich text editing -->
-<script src="https://cdn.ckeditor.com/ckeditor5/41.0.0/classic/ckeditor.js"></script>
+<!-- Textredigeraren (Tiptap) för formaterad text -->
+@await Html.PartialAsync("_HpskEditorAssets")
 
 <!-- Anti-forgery token for AJAX requests -->
 @Html.AntiForgeryToken()

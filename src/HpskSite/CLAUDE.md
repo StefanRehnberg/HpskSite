@@ -1451,6 +1451,26 @@ Plan: `notes/krets-utlysning-byggplan-2026-11-18.md`, läge: `notes/krets-utlysn
   - **Ytor:** `Partials/_ClubManagersCard.cshtml` (adminlistan i klubbens Tävlingar-flik, med gula *Behöver åtgärd*), `Partials/_ManagerSeekingBox.cshtml` (medlemsrutan: modellen = klubbens id, 0 = alla; på klubbsidans hem-flik för `isClubMember` och som eget kort på startsidan; fem rader + *Visa alla*). `@{ … }` i en `else { }`-kodmiss i en vy ger RZ1010 utan detaljer i loggen — skicka värden som partialens modell. *Kopiera förra årets program* byggs INTE (Stefan 2026-11-20).
   - Test: `CompetitionManagerRulesTests` (18), `CompetitionManagerLinkServiceTests` (6). Svit `hpsk-verify/krets-utlysning-f7-verify.mjs` 54/54 (fixtur "ZZF …" i Haaplinge GoAss 2604; A/B: klubbprövningen bort + ett antal i `Mine` → 6 röda). ⚠️ Tacka nej-LÄNKENS GET/POST i webbläsare är oprovad (token går inte att mynta utanför appen).
 
+## ⚠️⚠️ Textredigeraren är `HpskEditor` (Tiptap), inte CKEditor (2026-12-06)
+
+CKEditor 5 kräver licensnyckel från version 44 (gratisnivån har en gräns på 1 000 laddningar i månaden) och repot ligger under
+FSL, så GPL-nyckeln går inte. Dessutom fördubblades ord på Android (SwiftKey) i 41.x. **Ladda aldrig CKEditor eller `ClassicEditor` igen.**
+- **Källa:** `tools/hpsk-editor/` (`src/index.js`, `npm run build`) → en fil, `wwwroot/js/hpsk-editor.js` (committad, minifierad), plus
+  `wwwroot/css/hpsk-editor.css`. Ingen CDN, ingen licensnyckel. Höj versionen i `Views/Partials/_HpskEditorAssets.cshtml` när filerna ändras.
+- **Ladda med `@await Html.PartialAsync("_HpskEditorAssets")`** (en gång per sida, även om flera delar ber om den).
+- **API:** `HpskEditor.create(div|textarea, { toolbar, data, label, headings, minHeight, placeholder, signature, uploadImage })` → `getData()`,
+  `setData()`, `onChange()`, `focus()`, `destroy()` (svarar med ett löfte), `insertImage()`, `selectedImage()`, `setImageWidth()`, `setImageAlign()`,
+  `insertSignature()`. En textarea döljs och hålls i takt automatiskt. Rutan når man ur sidan med `.hpsk-ed-content`.hpskEditor.
+  Verktygsnamnen är CKEditors (`heading bold italic underline strikethrough link bulletedList numberedList blockQuote codeBlock insertTable uploadImage undo redo`).
+- **Formatet är detsamma som CKEditor skrev** (gamla texter öppnas oförändrade och `SiteHtmlSanitizer`/`HpskHtmlSanitizer` rörs inte): bild =
+  `<figure class="image [image_resized] [image-style-align-…]" style="width:N%"><img></figure>`, signatur = `<hpsk-signatur member="N">`,
+  listpunkter och tabellceller utan `<p>` inuti. Rubriker: `headings: [2,3]` för nyheter/Hemsidan, `[2,3,4]` för tävlings-/serie-/blocktexter (servern släpper igenom h2–h4).
+- **Signaturen** (`site-signature.js`) ger `sig.editorOptions` (till `create`) och `sig.controls(h).bind(ed, html)`; knappen är avstängd för den som inte är
+  medlem i föreningen (produktens regel, inget fel).
+- **Verifiering:** `hpsk-verify/hpsk-editor-news-verify.mjs` (22), `hpsk-editor-surfaces-verify.mjs` (21, alla andra ytor), `hpsk-editor-hemsidan-verify.mjs` (15).
+  ⚠️ Testet av "composing text" (Android-felet) kan INTE skilja de två editorerna åt i desktop-Chrome (A/B mot CKEditor 41.4.2 gav också rätt svar) —
+  felet går bara att bekräfta som löst på en riktig Android-telefon med SwiftKey.
+
 ## Common Pitfalls to Avoid
 1. ❌ Don't use file system for persistent data
 2. ❌ Don't bypass Umbraco's content management patterns

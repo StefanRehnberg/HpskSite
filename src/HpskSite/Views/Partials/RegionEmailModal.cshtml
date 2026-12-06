@@ -8,27 +8,12 @@
     var emailRegionId = ViewBag.regionContentId as int? ?? 0;
 }
 
+@await Html.PartialAsync("_HpskEditorAssets")
 <style>
-/* CKEditor dark mode */
-[data-bs-theme="dark"] #regionEmailModal .ck.ck-editor__main > .ck-editor__editable {
-    background-color: var(--bs-body-bg);
-    color: var(--bs-body-color);
-    border-color: var(--bs-border-color);
-}
-[data-bs-theme="dark"] #regionEmailModal .ck.ck-toolbar {
-    background-color: var(--bs-tertiary-bg);
-    border-color: var(--bs-border-color);
-}
-[data-bs-theme="dark"] #regionEmailModal .ck.ck-toolbar .ck-button {
-    color: var(--bs-body-color);
-}
-[data-bs-theme="dark"] #regionEmailModal .ck.ck-toolbar .ck-button:hover {
-    background-color: var(--bs-secondary-bg);
-}
-#regionEmailModal .ck-editor__editable {
+#regionEmailModal .hpsk-ed-content {
     min-height: 150px;
 }
-#regionEmailModal .ck-editor__editable img {
+#regionEmailModal .hpsk-ed-content img {
     max-width: 100%;
     height: auto;
 }
@@ -117,47 +102,36 @@
         const el = document.getElementById('regionEmailBodyEditor');
         if (!el) return;
 
-        function RegionEmailImageUploadAdapter(editor) {
-            editor.plugins.get('FileRepository').createUploadAdapter = (loader) => {
-                return {
-                    upload() {
-                        return loader.file.then(file => {
-                            return new Promise((resolve, reject) => {
-                                const formData = new FormData();
-                                formData.append('upload', file);
-                                const token = document.querySelector('input[name="__RequestVerificationToken"]');
-                                fetch('/umbraco/surface/ImageUpload/Upload', {
-                                    method: 'POST',
-                                    headers: token ? { 'RequestVerificationToken': token.value } : {},
-                                    body: formData
-                                })
-                                .then(r => r.json())
-                                .then(data => {
-                                    if (data.error) reject(data.error.message);
-                                    else resolve({ default: data.url });
-                                })
-                                .catch(err => reject(err.message || 'Uppladdning misslyckades'));
-                            });
-                        });
-                    },
-                    abort() {}
-                };
-            };
+        // Bilder laddas upp till sajten och infogas med sin adress (knappen Infoga bild, eller klistra in/släpp en bildfil).
+        function uploadRegionEmailImage(file) {
+            const formData = new FormData();
+            formData.append('upload', file);
+            const token = document.querySelector('input[name="__RequestVerificationToken"]');
+            return fetch('/umbraco/surface/ImageUpload/Upload', {
+                method: 'POST',
+                headers: token ? { 'RequestVerificationToken': token.value } : {},
+                body: formData
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.error) throw new Error(data.error.message);
+                return { url: data.url };
+            });
         }
 
-        ClassicEditor.create(el, {
-            extraPlugins: [RegionEmailImageUploadAdapter],
+        HpskEditor.create(el, {
+            uploadImage: uploadRegionEmailImage,
+            label: 'Mejlets text',
             toolbar: [
                 'heading', '|',
                 'bold', 'italic', 'underline', '|',
                 'link', 'uploadImage', 'blockQuote', '|',
                 'bulletedList', 'numberedList', '|',
                 'undo', 'redo'
-            ],
-            language: 'sv'
+            ]
         })
         .then(editor => { reEditor = editor; })
-        .catch(err => console.error('CKEditor init error:', err));
+        .catch(err => console.error('Textredigeraren kunde inte startas:', err));
     }
 
     function getRegionEditorHtml() {

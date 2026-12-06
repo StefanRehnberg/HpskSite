@@ -3389,19 +3389,14 @@ function setMarkenGuldNumber(badgeId, memberId, name) {
 document.getElementById('settings-tab').addEventListener('shown.bs.tab', function () {
     loadClubSettings();
 
-    // Initialize CKEditor for About Club field if not already initialized
-    if (!aboutClubEditor) {
-        ClassicEditor
-            .create(document.querySelector('#aboutClub'), {
-                toolbar: ['heading', '|', 'bold', 'italic', 'link', 'bulletedList', 'numberedList', '|', 'blockQuote', 'undo', 'redo']
-            })
-            .then(editor => {
-                aboutClubEditor = editor;
-                console.log('CKEditor initialized for About Club field');
-            })
-            .catch(error => {
-                console.error('Error initializing CKEditor:', error);
-            });
+    // Starta textredigeraren för "Om klubben" om den inte redan är startad
+    if (!aboutClubEditor && window.HpskEditor) {
+        HpskEditor.create(document.querySelector('#aboutClub'), {
+            toolbar: ['heading', '|', 'bold', 'italic', 'link', 'bulletedList', 'numberedList', '|', 'blockQuote', 'undo', 'redo'],
+            label: 'Om klubben'
+        })
+            .then(editor => { aboutClubEditor = editor; })
+            .catch(error => { console.error('Textredigeraren kunde inte startas:', error); });
     }
 });
 
@@ -6830,30 +6825,6 @@ document.addEventListener('DOMContentLoaded', loadDpaGate);
     display: flex;
     align-items: center;
     gap: 10px;
-}
-
-/* CKEditor dark mode support */
-[data-bs-theme="dark"] .club-admin-panel .ck.ck-editor__main > .ck-editor__editable {
-    background-color: var(--bs-body-bg);
-    color: var(--bs-body-color);
-    border-color: var(--bs-border-color);
-}
-
-[data-bs-theme="dark"] .club-admin-panel .ck.ck-toolbar {
-    background-color: var(--bs-tertiary-bg);
-    border-color: var(--bs-border-color);
-}
-
-[data-bs-theme="dark"] .club-admin-panel .ck.ck-toolbar .ck-button {
-    color: var(--bs-body-color);
-}
-
-[data-bs-theme="dark"] .club-admin-panel .ck.ck-toolbar .ck-button:hover {
-    background-color: var(--bs-secondary-bg);
-}
-
-[data-bs-theme="dark"] .club-admin-panel .ck.ck-editor__editable.ck-focused {
-    border-color: var(--bs-primary);
 }
 
 /* Members table: clickable sort headers + the search box on the heading row */

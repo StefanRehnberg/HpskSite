@@ -118,3 +118,6 @@ appsettings.Development.json
 
 # PQT: lokalt arbetsmaterial (pistolprovet), committas inte
 /PQT/
+
+# Textredigerarens byggverktyg (Tiptap): bara källan och den byggda filen committas
+/tools/hpsk-editor/node_modules/

@@ -321,18 +321,15 @@
         <link rel="stylesheet" href="/css/hemsidan.css?v=9" />   @* bildväljarens rutnät (hs-imggrid, hs-imgtile): samma som Hemsidans *@
         <style>
             /* Textrutan går att dra större eller mindre med handtaget nere till höger (och att scrolla när texten är längre än rutan). */
-            #newsEditor .ck-editor__main > .ck-editor__editable { min-height: 320px; resize: vertical; overflow: auto; }
-            /* Samma som Hemsidan: mörk text på vit yta i editorn, även i mörkt läge (annars ärver texten sidans ljusa färg och syns knappt). */
-            #newsEditor .ck.ck-editor__editable:not(.ck-focused), #newsEditor .ck.ck-editor__editable.ck-focused { color: #212529; background: #fff; }
-            #newsEditor .ck-editor__editable.ck-content a { color: #0d6efd; }
+            #newsEditor .hpsk-ed-content { min-height: 320px; resize: vertical; overflow: auto; }
         </style>
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
-        <script src="https://cdn.ckeditor.com/ckeditor5/41.4.2/classic/ckeditor.js"></script>
+        @await Html.PartialAsync("_HpskEditorAssets")
         <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13"></script>
         <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/sv.js"></script>
         <script src="/js/planering-dates.js?v=1"></script>
-        <script src="/js/site-signature.js?v=2"></script>
-        <script src="/js/site-news-edit.js?v=10"></script>
+        <script src="/js/site-signature.js?v=3"></script>
+        <script src="/js/site-news-edit.js?v=11"></script>
     }
 
     @if (ok)

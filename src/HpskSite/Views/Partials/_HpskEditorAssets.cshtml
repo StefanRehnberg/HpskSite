@@ -1,0 +1,15 @@
+@*
+    Sajtens textredigerare (Tiptap): stilarna och den byggda filen, en gång per sida även om flera delar på sidan ber om den.
+    Källan finns i tools/hpsk-editor (bygg med npm run build). Höj versionen här när filerna ändras, så hämtar webbläsarna om dem.
+    Används av alla ytor som förut laddade CKEditor.
+*@
+@{
+    const string key = "HpskEditorAssetsWritten";
+    var first = Context.Items[key] == null;
+    if (first) { Context.Items[key] = true; }
+}
+@if (first)
+{
+    <link rel="stylesheet" href="/css/hpsk-editor.css?v=3" />
+    <script src="/js/hpsk-editor.js?v=3"></script>
+}

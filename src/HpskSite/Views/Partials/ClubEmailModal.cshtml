@@ -8,27 +8,12 @@
     var emailClubId = ViewBag.clubId as int? ?? 0;
 }
 
+@await Html.PartialAsync("_HpskEditorAssets")
 <style>
-/* CKEditor dark mode */
-[data-bs-theme="dark"] #clubEmailModal .ck.ck-editor__main > .ck-editor__editable {
-    background-color: var(--bs-body-bg);
-    color: var(--bs-body-color);
-    border-color: var(--bs-border-color);
-}
-[data-bs-theme="dark"] #clubEmailModal .ck.ck-toolbar {
-    background-color: var(--bs-tertiary-bg);
-    border-color: var(--bs-border-color);
-}
-[data-bs-theme="dark"] #clubEmailModal .ck.ck-toolbar .ck-button {
-    color: var(--bs-body-color);
-}
-[data-bs-theme="dark"] #clubEmailModal .ck.ck-toolbar .ck-button:hover {
-    background-color: var(--bs-secondary-bg);
-}
-#clubEmailModal .ck-editor__editable {
+#clubEmailModal .hpsk-ed-content {
     min-height: 150px;
 }
-#clubEmailModal .ck-editor__editable img {
+#clubEmailModal .hpsk-ed-content img {
     max-width: 100%;
     height: auto;
 }
@@ -146,47 +131,36 @@
         const el = document.getElementById('clubEmailBodyEditor');
         if (!el) return;
 
-        function EmailImageUploadAdapter(editor) {
-            editor.plugins.get('FileRepository').createUploadAdapter = (loader) => {
-                return {
-                    upload() {
-                        return loader.file.then(file => {
-                            return new Promise((resolve, reject) => {
-                                const formData = new FormData();
-                                formData.append('upload', file);
-                                const token = document.querySelector('input[name="__RequestVerificationToken"]');
-                                fetch('/umbraco/surface/ImageUpload/Upload', {
-                                    method: 'POST',
-                                    headers: token ? { 'RequestVerificationToken': token.value } : {},
-                                    body: formData
-                                })
-                                .then(r => r.json())
-                                .then(data => {
-                                    if (data.error) reject(data.error.message);
-                                    else resolve({ default: data.url });
-                                })
-                                .catch(err => reject(err.message || 'Uppladdning misslyckades'));
-                            });
-                        });
-                    },
-                    abort() {}
-                };
-            };
+        // Bilder laddas upp till sajten och infogas med sin adress (knappen Infoga bild, eller klistra in/släpp en bildfil).
+        function uploadEmailImage(file) {
+            const formData = new FormData();
+            formData.append('upload', file);
+            const token = document.querySelector('input[name="__RequestVerificationToken"]');
+            return fetch('/umbraco/surface/ImageUpload/Upload', {
+                method: 'POST',
+                headers: token ? { 'RequestVerificationToken': token.value } : {},
+                body: formData
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.error) throw new Error(data.error.message);
+                return { url: data.url };
+            });
         }
 
-        ClassicEditor.create(el, {
-            extraPlugins: [EmailImageUploadAdapter],
+        HpskEditor.create(el, {
+            uploadImage: uploadEmailImage,
+            label: 'Mejlets text',
             toolbar: [
                 'heading', '|',
                 'bold', 'italic', 'underline', '|',
                 'link', 'uploadImage', 'blockQuote', '|',
                 'bulletedList', 'numberedList', '|',
                 'undo', 'redo'
-            ],
-            language: 'sv'
+            ]
         })
         .then(editor => { ceEditor = editor; })
-        .catch(err => console.error('CKEditor init error:', err));
+        .catch(err => console.error('Textredigeraren kunde inte startas:', err));
     }
 
     function getEditorHtml() {

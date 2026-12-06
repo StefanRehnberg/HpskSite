@@ -1403,9 +1403,12 @@
             if (typeof window.showClubEmailModal !== 'function') { showMsg('Mejlrutan kunde inte öppnas.', 'danger'); return; }
             window.showClubEmailModal(null, { clubId: S.st.clubId, template: 'chatInvite' });
         }
-        if (window.ClassicEditor) { open(); return; }
+        if (window.HpskEditor) { open(); return; }
+        if (!document.querySelector('link[href^="/css/hpsk-editor.css"]')) {
+            var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/css/hpsk-editor.css?v=3'; document.head.appendChild(css);
+        }
         var s = document.createElement('script');
-        s.src = 'https://cdn.ckeditor.com/ckeditor5/41.0.0/classic/ckeditor.js';
+        s.src = '/js/hpsk-editor.js?v=3';
         s.onload = open;
         s.onerror = function () { showMsg('Textredigeraren kunde inte laddas. Försök igen.', 'danger'); };
         document.head.appendChild(s);

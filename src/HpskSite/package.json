@@ -18,7 +18,6 @@
   },
   "homepage": "https://github.com/StefanRehnberg/HpskSite#readme",
   "dependencies": {
-    "@ckeditor/ckeditor5-build-classic": "^41.4.2",
     "chart.js": "^4.5.1"
   }
 }

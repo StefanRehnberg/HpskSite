@@ -2220,35 +2220,15 @@
       cardHead(b, i, { icon: 'bi-grid-1x2', name: c.name, summary: (c.description || '') + (c.mustKeep ? ' Kan flyttas men inte tas bort.' : ''), marks, menu }));
   }
 
-  // Bildens bredd i procent: ett eget attribut på bildblocket som skrivs som style="width:N%" på bildens ram (figure) och läses tillbaka därifrån.
-  // Servern släpper bara igenom just det (SiteHtmlSanitizer), så ingen annan storlek eller stil kan sparas.
-  class SiteImageWidth {
-    constructor(editor) { this.editor = editor; }
-    init() {
-      const ed = this.editor;
-      ed.model.schema.extend('imageBlock', { allowAttributes: 'siteWidth' });
-      ed.conversion.for('upcast').attributeToAttribute({
-        view: { name: 'figure', styles: { width: /^\d{1,3}(\.\d+)?%$/ } },
-        model: { key: 'siteWidth', value: el => el.getStyle('width') },
-      });
-      ed.conversion.for('downcast').add(dispatcher => dispatcher.on('attribute:siteWidth:imageBlock', (evt, data, api) => {
-        if (!api.consumable.consume(data.item, evt.name)) return;
-        const fig = api.mapper.toViewElement(data.item);
-        if (!fig) return;
-        if (data.attributeNewValue) api.writer.setStyle('width', data.attributeNewValue, fig); else api.writer.removeStyle('width', fig);
-      }));
-    }
-  }
-
-  // Storleksknapparna ovanför textrutan. Verkar på den markerade bilden; ingen markerad bild ger en hjälptext.
+  // Storleksknapparna ovanför textrutan. Verkar på den markerade bilden (bredden sparas som style="width:N%" på bildens ram, det enda servern släpper igenom,
+  // se SiteHtmlSanitizer); ingen markerad bild ger en hjälptext.
   function widthBar(getEd) {
     const hint = h('span', { class: 'small text-muted ms-2', role: 'status' });
     const set = (value, label) => h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', 'data-img-width': value || 'full', onclick: () => {
-      const ed = getEd(); const el = ed && ed.model.document.selection.getSelectedElement();
-      if (!el || el.name !== 'imageBlock') { hint.textContent = 'Klicka först på bilden du vill ändra.'; return; }
+      const ed = getEd();
+      if (!ed || !ed.selectedImage()) { hint.textContent = 'Klicka först på bilden du vill ändra.'; return; }
       hint.textContent = '';
-      ed.model.change(w => { if (value) w.setAttribute('siteWidth', value, el); else w.removeAttribute('siteWidth', el); });
-      ed.editing.view.focus();
+      ed.setImageWidth(value);
     } }, label);
     return h('span', { class: 'd-inline-flex align-items-center gap-1 ms-2', role: 'group', 'aria-label': 'Bildens storlek' },
       h('span', { class: 'small text-muted' }, 'Bildens storlek:'), set('25%', '25 %'), set('50%', '50 %'), set('75%', '75 %'), set(null, 'Hela bredden'), hint);
@@ -2258,32 +2238,25 @@
   const SIG = window.HpskSignature ? window.HpskSignature.create({ get: ids => api('GET', 'Signatures', { ids: ids.join(',') }) }) : null;
 
   function initRte(node, block) {
-    if (!window.ClassicEditor || !block) { node.append(h('p', { class: 'text-danger' }, 'Textredigeraren kunde inte laddas. Ladda om sidan.')); return; }
-    ClassicEditor.create(node, {
+    if (!window.HpskEditor || !block) { node.append(h('p', { class: 'text-danger' }, 'Textredigeraren kunde inte laddas. Ladda om sidan.')); return; }
+    // Bilder: bara ur föreningens egna bilder (knappen Infoga bild nedan). Ingen uppladdning direkt i texten (saneraren släpper bara igenom en bild med
+    // sajtens egen adress och en beskrivning). Klick på en bild ger placering (vänster med text runt, mitten, höger) och beskrivningen under verktygsraden;
+    // storleken (procent av textbredden) sätts med knapparna ovanför textrutan.
+    HpskEditor.create(node, {
       toolbar: ['heading', '|', 'bold', 'italic', 'link', 'bulletedList', 'numberedList', 'blockQuote', 'insertTable', '|', 'undo', 'redo'],
-      heading: { options: [{ model: 'paragraph', title: 'Vanlig text', class: 'ck-heading_paragraph' }, { model: 'heading2', view: 'h2', title: 'Rubrik', class: 'ck-heading_heading2' },
-                           { model: 'heading3', view: 'h3', title: 'Underrubrik', class: 'ck-heading_heading3' }] },
-      // Bilder: bara ur föreningens egna bilder (knappen Infoga bild nedan). Ingen uppladdning direkt i texten, ingen bildtext eller storleksändring
-      // (saneraren släpper bara igenom en bild med sajtens egen adress och en beskrivning). Klick på en bild ger knappen för beskrivningen.
-      removePlugins: ['ImageCaption', 'ImageUpload', 'EasyImage', 'CKFinder', 'CKFinderUploadAdapter', 'CKBox', 'CKBoxUI', 'CKBoxEditing', 'CKBoxUtils', 'CKBoxImageEdit', 'MediaEmbed'],
-      // Klick på en bild: placering (vänster med text runt, mitten, höger med text runt), storlek i procent av textbredden, och beskrivningen.
-      // Storleken (procent av textbredden) sätts med knapparna ovanför textrutan, se SiteImageWidth: det färdiga CKEditor-bygget har ingen storleksändring.
-      image: {
-        toolbar: ['imageStyle:alignLeft', 'imageStyle:alignCenter', 'imageStyle:alignRight', '|', 'imageTextAlternative'],
-        styles: { options: ['alignLeft', 'alignCenter', 'alignRight'] },
-      },
-      extraPlugins: SIG ? [SiteImageWidth, SIG.plugin] : [SiteImageWidth],
+      headings: [2, 3], label: 'Textblockets text', data: block.data.html || '',
+      signature: SIG ? SIG.editorOptions : null,
     }).then(ed => {
-      ed.setData(block.data.html || '');
       const sigUi = SIG ? SIG.controls(h) : null;
-      node.parentNode.insertBefore(h('div', { class: 'mb-2 d-flex flex-wrap align-items-center gap-1' }, h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', onclick: () => insertImage(ed) },
-        h('i', { class: 'bi bi-image me-1', 'aria-hidden': 'true' }), 'Infoga bild'), sigUi && sigUi.node, widthBar(() => ed)), node);
+      const host = node.querySelector('.hpsk-ed') || node;
+      node.insertBefore(h('div', { class: 'mb-2 d-flex flex-wrap align-items-center gap-1' }, h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', onclick: () => insertImage(ed) },
+        h('i', { class: 'bi bi-image me-1', 'aria-hidden': 'true' }), 'Infoga bild'), sigUi && sigUi.node, widthBar(() => ed)), host);
       if (sigUi) sigUi.bind(ed, block.data.html || '');
-      ed.model.document.on('change:data', () => { block.data.html = ed.getData(); markDirty(); });
+      ed.onChange(() => { block.data.html = ed.getData(); markDirty(); });
       ed._blockId = block.id;   // pruneEditors behåller det öppna blockets textredigerare när listan ritas om
       S.editors.push(ed);
-      if (S.focusAfterRte === block.id) { S.focusAfterRte = null; ed.editing.view.focus(); }   // ett nytt eller öppnat textblock får fokus först när textredigeraren är klar
-    }).catch(err => { console.error('CKEditor kunde inte startas:', err && (err.message || err)); node.append(h('p', { class: 'text-danger' }, 'Textredigeraren kunde inte startas.')); });
+      if (S.focusAfterRte === block.id) { S.focusAfterRte = null; ed.focus(); }   // ett nytt eller öppnat textblock får fokus först när textredigeraren är klar
+    }).catch(err => { console.error('Textredigeraren kunde inte startas:', err && (err.message || err)); node.append(h('p', { class: 'text-danger' }, 'Textredigeraren kunde inte startas.')); });
   }
 
   // Infoga en av föreningens bilder i texten. Beskrivningen (eller "bara dekoration") krävs, som för bildblocket.
@@ -2302,8 +2275,7 @@
       if (r !== true) return;
       const text = alt.value.trim();
       if (!deco.checked && !text) { err = 'Beskriv bilden, eller välj att den bara är dekoration.'; continue; }
-      ed.model.change(w => { ed.model.insertContent(w.createElement('imageBlock', { src: imgUrl('file:' + f.id), alt: deco.checked ? '' : text })); });
-      ed.editing.view.focus();
+      ed.insertImage({ src: imgUrl('file:' + f.id), alt: deco.checked ? '' : text });
       return;
     }
   }

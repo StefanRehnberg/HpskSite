@@ -13,8 +13,8 @@
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/sv.js"></script>
 
-<!-- CKEditor 5 Rich Text Editor -->
-<script src="https://cdn.ckeditor.com/ckeditor5/41.0.0/classic/ckeditor.js"></script>
+<!-- Textredigeraren (Tiptap) -->
+@await Html.PartialAsync("_HpskEditorAssets")
 
 <!-- Region Event Create/Edit Modal -->
 <div class="modal fade" id="regionEventModal" tabindex="-1">
@@ -1278,31 +1278,33 @@
     document.getElementById('regionSettings-tab').addEventListener('shown.bs.tab', function () {
         loadRegionInfo();
 
-        // Initialize CKEditor for welcomeText
-        if (!welcomeTextEditor) {
-            ClassicEditor
+        // Starta textredigeraren för välkomsttexten
+        if (!welcomeTextEditor && window.HpskEditor) {
+            HpskEditor
                 .create(document.querySelector('#regionWelcomeText'), {
-                    toolbar: ['bold', 'italic', 'link', '|', 'undo', 'redo']
+                    toolbar: ['bold', 'italic', 'link', '|', 'undo', 'redo'],
+                    label: 'Välkomsttext'
                 })
                 .then(function(editor) {
                     welcomeTextEditor = editor;
                 })
                 .catch(function(error) {
-                    console.error('Error initializing CKEditor for welcomeText:', error);
+                    console.error('Textredigeraren för välkomsttexten kunde inte startas:', error);
                 });
         }
 
-        // Initialize CKEditor for aboutRegion
-        if (!aboutRegionEditor) {
-            ClassicEditor
+        // Starta textredigeraren för "Om kretsen"
+        if (!aboutRegionEditor && window.HpskEditor) {
+            HpskEditor
                 .create(document.querySelector('#regionAboutRegion'), {
-                    toolbar: ['heading', '|', 'bold', 'italic', 'link', 'bulletedList', 'numberedList', '|', 'blockQuote', 'undo', 'redo']
+                    toolbar: ['heading', '|', 'bold', 'italic', 'link', 'bulletedList', 'numberedList', '|', 'blockQuote', 'undo', 'redo'],
+                    label: 'Om kretsen'
                 })
                 .then(function(editor) {
                     aboutRegionEditor = editor;
                 })
                 .catch(function(error) {
-                    console.error('Error initializing CKEditor for aboutRegion:', error);
+                    console.error('Textredigeraren för "Om kretsen" kunde inte startas:', error);
                 });
         }
     });
@@ -1904,29 +1906,6 @@
     background-color: transparent;
 }
 
-/* CKEditor dark mode support */
-[data-bs-theme="dark"] .regional-admin-panel .ck.ck-editor__main > .ck-editor__editable {
-    background-color: var(--bs-body-bg);
-    color: var(--bs-body-color);
-    border-color: var(--bs-border-color);
-}
-
-[data-bs-theme="dark"] .regional-admin-panel .ck.ck-toolbar {
-    background-color: var(--bs-tertiary-bg);
-    border-color: var(--bs-border-color);
-}
-
-[data-bs-theme="dark"] .regional-admin-panel .ck.ck-toolbar .ck-button {
-    color: var(--bs-body-color);
-}
-
-[data-bs-theme="dark"] .regional-admin-panel .ck.ck-toolbar .ck-button:hover {
-    background-color: var(--bs-secondary-bg);
-}
-
-[data-bs-theme="dark"] .regional-admin-panel .ck.ck-editor__editable.ck-focused {
-    border-color: var(--bs-primary);
-}
 </style>
 
 @* ===== Serier (kretsserier) =====

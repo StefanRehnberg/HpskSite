@@ -10,7 +10,7 @@
  * Hides: allowDualCClass, allowSelfReporting, numberOfFinalSeries
  *@
 
-<script src="https://cdn.ckeditor.com/ckeditor5/41.0.0/classic/ckeditor.js"></script>
+@await Html.PartialAsync("_HpskEditorAssets")
 
 <style>
     #springEditModal input[type="text"].date-input { font-family: monospace; }
@@ -527,22 +527,7 @@
 </div>
 
 <style>
-[data-bs-theme="dark"] #springEditModal .ck.ck-editor__main > .ck-editor__editable {
-    background-color: var(--bs-body-bg);
-    color: var(--bs-body-color);
-    border-color: var(--bs-border-color);
-}
-[data-bs-theme="dark"] #springEditModal .ck.ck-toolbar {
-    background-color: var(--bs-tertiary-bg);
-    border-color: var(--bs-border-color);
-}
-[data-bs-theme="dark"] #springEditModal .ck.ck-toolbar .ck-button {
-    color: var(--bs-body-color);
-}
-[data-bs-theme="dark"] #springEditModal .ck.ck-toolbar .ck-button:hover {
-    background-color: var(--bs-secondary-bg);
-}
-#springEditModal .ck-editor__editable {
+#springEditModal .hpsk-ed-content {
     min-height: 120px;
 }
 </style>
@@ -563,13 +548,14 @@ springEditModalEl.addEventListener('show.bs.modal', function() {
         } catch (e) { console.error('Flatpickr init error:', e); }
 
         if (!springEditDescEditor) {
-            ClassicEditor
+            HpskEditor
                 .create(document.getElementById('springEdit_description'), {
                     toolbar: ['heading', '|', 'bold', 'italic', 'underline', '|', 'link', 'blockQuote', '|', 'bulletedList', 'numberedList', '|', 'undo', 'redo'],
-                    language: 'sv'
+                    headings: [2, 3, 4],
+                    label: 'Tävlingens beskrivning'
                 })
                 .then(editor => { springEditDescEditor = editor; })
-                .catch(err => console.error('CKEditor init error:', err));
+                .catch(err => console.error('Textredigeraren kunde inte startas:', err));
         }
 
         springEditLoadClubs();

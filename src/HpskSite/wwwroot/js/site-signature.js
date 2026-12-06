@@ -4,9 +4,10 @@
    servern), så de följer med när personen byter bild eller får en ny roll. Här i redigeraren visas signaturen som en ruta (avatar, namn, roll) som går att
    markera och ta bort men inte skriva i. Man kan bara skriva under som sig själv: servern tar bort andras nummer vid sparning.
 
-   Användning:
+   Användning (textrutan är HpskEditor, se hpsk-editor.js):
      const sig = HpskSignature.create({ get: ids => Promise<{ success, me, reason, items }> });
-     ClassicEditor.create(node, { extraPlugins: [sig.plugin] }).then(ed => { ...; const c = sig.controls(h); c.bind(ed, html); });
+     const c = sig.controls(h);
+     HpskEditor.create(node, { signature: sig.editorOptions }).then(ed => { ...; c.bind(ed, html); });
    c.node är knappen Infoga signatur med en hjälprad. Inga prompt/confirm/alert. */
 (function (global) {
   'use strict';
@@ -42,20 +43,6 @@
     el.append(wrap);
   }
 
-  /**
-   * Gör ett element till en markerbar ruta för CKEditors Widget-tillägg. Det färdiga bygget (CDN) exponerar inte toWidget(), så de egenskaper den sätter
-   * sätts här: "widget", etiketten (en lista som tillägget fyller på), inget fyllnadstecken, och hur markeringen ritas. Utan dem kastar tillägget fel vid inläsning.
-   */
-  function asWidget(writer, el, label) {
-    writer.setCustomProperty('widget', true, el);
-    writer.setCustomProperty('widgetLabel', label ? [label] : [], el);
-    writer.setCustomProperty('addHighlight', (element, descriptor, w) => w.addClass(descriptor.classes, element), el);
-    writer.setCustomProperty('removeHighlight', (element, descriptor, w) => w.removeClass(descriptor.classes, element), el);
-    el.getFillerOffset = () => null;
-    writer.addClass('ck-widget', el);
-    writer.setAttribute('contenteditable', 'false', el);
-  }
-
   function create(opts) {
     const cache = new Map();   // medlemsnummer -> info, eller null när medlemmen inte får visas
     const state = { me: null, reason: '', loaded: false, editors: new Set() };
@@ -72,8 +59,9 @@
       return true;
     }
 
+    // Ritar om alla signaturrutor i en redigerare när uppgifterna kommit (rutorna ritades först som "Hämtar signaturen …").
     function repaint(ed) {
-      const root = ed.editing.view.getDomRoot();
+      const root = ed.editable;
       if (!root) return;
       root.querySelectorAll('.hs-sig-edit').forEach(box => {
         const body = box.querySelector('.hs-sig-edit-body');
@@ -82,40 +70,8 @@
       });
     }
 
-    class SiteSignature {
-      constructor(editor) { this.editor = editor; }
-      init() {
-        const ed = this.editor;
-        ed.model.schema.register('siteSignature', { inheritAllFrom: '$blockObject', allowAttributes: ['memberId'] });
-        // Texten → modellen: bara ett giltigt nummer blir en signatur.
-        ed.conversion.for('upcast').elementToElement({
-          view: { name: TAG },
-          model: (view, { writer }) => { const id = parseInt(view.getAttribute('member'), 10); return id > 0 ? writer.createElement('siteSignature', { memberId: id }) : null; },
-        });
-        // Modellen → sparad HTML: bara elementet och numret.
-        ed.conversion.for('dataDowncast').elementToElement({
-          model: 'siteSignature',
-          // Ett tomt element (inget fyllnadstecken inuti): <hpsk-signatur member="123"></hpsk-signatur>.
-          view: (m, { writer }) => writer.createEmptyElement(TAG, { member: String(m.getAttribute('memberId')) }),
-        });
-        // Modellen → rutan i redigeraren: en markerbar, ej skrivbar ruta (samma markering som en bild: Widget-tillägget känner igen egenskapen "widget").
-        ed.conversion.for('editingDowncast').elementToElement({
-          model: 'siteSignature',
-          view: (m, { writer }) => {
-            const id = m.getAttribute('memberId');
-            const box = writer.createContainerElement('div', { class: 'hs-sig-edit', 'data-sig-member': String(id) });
-            const ui = writer.createUIElement('div', { class: 'hs-sig-edit-body' }, function (domDocument) {
-              const el = this.toDomElement(domDocument);
-              fill(el, cache.has(id) ? cache.get(id) : undefined);
-              return el;
-            });
-            writer.insert(writer.createPositionAt(box, 0), ui);
-            asWidget(writer, box, 'Signatur');
-            return box;
-          },
-        });
-      }
-    }
+    // Skickas som alternativ till HpskEditor.create: editorn ritar själv rutan (noden hpsk-signatur) och ber den här funktionen fylla den.
+    const editorOptions = { render: (el, id) => fill(el, cache.has(id) ? cache.get(id) : undefined) };
 
     /** Knappen Infoga signatur med sin hjälprad. `h` är sidans egen elementbyggare. bind() kopplar den till textrutan och hämtar vem man är. */
     function controls(h) {
@@ -135,14 +91,13 @@
         btn.addEventListener('click', () => {
           if (!state.me) return;
           cache.set(state.me.memberId, state.me);
-          ed.model.change(w => { ed.model.insertObject(w.createElement('siteSignature', { memberId: state.me.memberId }), null, null, { setSelection: 'after' }); });
-          ed.editing.view.focus();
+          ed.insertSignature(state.me.memberId);
         });
       }
       return { node, bind };
     }
 
-    return { plugin: SiteSignature, controls, _fill: fill };
+    return { editorOptions, controls, _fill: fill };
   }
 
   global.HpskSignature = { create, idsIn };

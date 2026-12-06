@@ -16,29 +16,11 @@
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/sv.js"></script>
 
-<!-- CKEditor 5 Rich Text Editor -->
-<script src="https://cdn.ckeditor.com/ckeditor5/41.0.0/classic/ckeditor.js"></script>
-
-<!-- CKEditor dark mode support -->
+<!-- Textredigeraren (Tiptap) -->
+@await Html.PartialAsync("_HpskEditorAssets")
 <style>
-[data-bs-theme="dark"] #seriesEditModal .ck.ck-editor__main > .ck-editor__editable {
-    background-color: var(--bs-body-bg);
-    color: var(--bs-body-color);
-    border-color: var(--bs-border-color);
-}
-[data-bs-theme="dark"] #seriesEditModal .ck.ck-toolbar {
-    background-color: var(--bs-tertiary-bg);
-    border-color: var(--bs-border-color);
-}
-[data-bs-theme="dark"] #seriesEditModal .ck.ck-toolbar .ck-button {
-    color: var(--bs-body-color);
-}
-[data-bs-theme="dark"] #seriesEditModal .ck.ck-toolbar .ck-button:hover {
-    background-color: var(--bs-secondary-bg);
-}
-[data-bs-theme="dark"] #seriesEditModal .ck.ck-editor__editable.ck-focused {
-    border-color: var(--bs-primary);
-}
+#seriesEditModal .hpsk-ed-content { min-height: 300px; }
+#seriesEditModal .hpsk-ed-content pre { background: #f1f3f5; padding: .5rem .75rem; border-radius: .375rem; white-space: pre-wrap; }
 </style>
 
 <div class="modal fade" id="seriesEditModal" tabindex="-1" role="dialog">
@@ -278,60 +260,43 @@ document.addEventListener('DOMContentLoaded', function() {
     loadRegionsForSeries();
     loadSeriesStrategies();
 
-    // Custom upload adapter for CKEditor image uploads
-    function SeriesImageUploadAdapterPlugin(editor) {
-        editor.plugins.get('FileRepository').createUploadAdapter = (loader) => {
-            return {
-                upload() {
-                    return loader.file.then(file => {
-                        return new Promise((resolve, reject) => {
-                            const formData = new FormData();
-                            formData.append('upload', file);
-                            const token = document.querySelector('input[name="__RequestVerificationToken"]');
-                            fetch('/umbraco/surface/ImageUpload/Upload', {
-                                method: 'POST',
-                                headers: token ? { 'RequestVerificationToken': token.value } : {},
-                                body: formData
-                            })
-                            .then(response => response.json())
-                            .then(data => {
-                                if (data.error) {
-                                    reject(data.error.message);
-                                } else {
-                                    resolve({ default: data.url });
-                                }
-                            })
-                            .catch(err => reject(err.message || 'Uppladdning misslyckades'));
-                        });
-                    });
-                },
-                abort() {}
-            };
-        };
+    // Bilder laddas upp till sajten och infogas med sin adress (knappen Infoga bild, eller klistra in/släpp en bildfil)
+    function uploadSeriesImage(file) {
+        const formData = new FormData();
+        formData.append('upload', file);
+        const token = document.querySelector('input[name="__RequestVerificationToken"]');
+        return fetch('/umbraco/surface/ImageUpload/Upload', {
+            method: 'POST',
+            headers: token ? { 'RequestVerificationToken': token.value } : {},
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.error) throw new Error(data.error.message);
+            return { url: data.url };
+        });
     }
 
-    // Initialize CKEditor 5
-    ClassicEditor
+    // Starta textredigeraren för seriens beskrivning
+    HpskEditor
         .create(document.getElementById('seriesDescription'), {
-            extraPlugins: [SeriesImageUploadAdapterPlugin],
-            height: '300px',
+            uploadImage: uploadSeriesImage,
+            label: 'Seriens beskrivning',
+            headings: [2, 3, 4],
+            minHeight: 300,
             toolbar: [
                 'heading', '|',
                 'bold', 'italic', 'underline', 'strikethrough', '|',
                 'link', 'uploadImage', 'blockQuote', 'codeBlock', '|',
                 'bulletedList', 'numberedList', '|',
                 'undo', 'redo'
-            ],
-            language: 'sv',
-            codeBlock: {
-                indentSequence: '    '
-            }
+            ]
         })
         .then(editor => {
             editorInstance = editor;
         })
         .catch(error => {
-            console.error('CKEditor initialization error:', error);
+            console.error('Textredigeraren kunde inte startas:', error);
         });
 
     // Initialize Flatpickr for dates
