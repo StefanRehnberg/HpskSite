@@ -15,6 +15,13 @@ namespace HpskSite.CompetitionTypes.Precision.Models
     {
         public string Format { get; set; } = "";
         public int MaxShootersPerTeam { get; set; } = 30;
+
+        /// <summary>
+        /// Första banan i listan (per startlista). Skjutlagets banor är FirstLane till
+        /// FirstLane + MaxShootersPerTeam − 1; en lista utan värdet (äldre lagrad data) börjar på 1.
+        /// </summary>
+        public int FirstLane { get; set; } = 1;
+
         public string StartInterval { get; set; } = "1:45";
         public string FirstStartTime { get; set; } = "09:00";
         public DateTime Generated { get; set; } = DateTime.Now;
@@ -76,14 +83,15 @@ namespace HpskSite.CompetitionTypes.Precision.Models
         /// "Antal + 1" går inte längre att använda som ny plats: med en lucka kan den platsen
         /// redan vara upptagen.
         /// </summary>
-        public void PlaceInFirstFreePosition(StartListShooter shooter, int maxPerTeam, ISet<int>? brokenLanes = null)
+        public void PlaceInFirstFreePosition(StartListShooter shooter, int maxPerTeam, ISet<int>? brokenLanes = null, int firstLane = 1)
         {
             Shooters ??= new List<StartListShooter>();
+            firstLane = Math.Max(1, firstLane);
             var taken = Shooters.Select(s => s.Position).ToHashSet();
 
             var position = 0;
-            var limit = maxPerTeam > 0 ? maxPerTeam : int.MaxValue;
-            for (var p = 1; p <= limit; p++)
+            var last = maxPerTeam > 0 ? firstLane + maxPerTeam - 1 : int.MaxValue;
+            for (var p = firstLane; p <= last; p++)
             {
                 if (!taken.Contains(p) && brokenLanes?.Contains(p) != true) { position = p; break; }
             }
@@ -91,7 +99,7 @@ namespace HpskSite.CompetitionTypes.Precision.Models
             // och aldrig på en trasig bana.
             if (position == 0)
             {
-                position = (taken.Count == 0 ? 0 : taken.Max()) + 1;
+                position = (taken.Count == 0 ? firstLane - 1 : taken.Max()) + 1;
                 while (brokenLanes?.Contains(position) == true) position++;
             }
 
@@ -104,8 +112,12 @@ namespace HpskSite.CompetitionTypes.Precision.Models
         /// Antal skjutplatser som går att använda: 1..max minus de trasiga banorna inom det
         /// intervallet. Det är skjutlagets verkliga kapacitet.
         /// </summary>
-        public static int UsableLanes(int maxPerTeam, ISet<int>? brokenLanes) =>
-            Math.Max(0, maxPerTeam - (brokenLanes?.Count(l => l >= 1 && l <= maxPerTeam) ?? 0));
+        public static int UsableLanes(int maxPerTeam, ISet<int>? brokenLanes, int firstLane = 1)
+        {
+            firstLane = Math.Max(1, firstLane);
+            var last = firstLane + maxPerTeam - 1;
+            return Math.Max(0, maxPerTeam - (brokenLanes?.Count(l => l >= firstLane && l <= last) ?? 0));
+        }
 
         /// <summary>
         /// Efter en generering: skyttarna står på 1..n. Flytta dem till de banor som går att
@@ -113,10 +125,13 @@ namespace HpskSite.CompetitionTypes.Precision.Models
         /// NYGENERERAD lista (där omnumrering ändå sker); en befintlig lista rörs aldrig av att en
         /// bana markeras trasig, då visas en varning i stället.
         /// </summary>
-        public void MoveOffBrokenLanes(ISet<int>? brokenLanes)
+        public void MoveOffBrokenLanes(ISet<int>? brokenLanes, int firstLane = 1)
         {
-            if (Shooters == null || Shooters.Count == 0 || brokenLanes == null || brokenLanes.Count == 0) return;
-            var lane = 0;
+            if (Shooters == null || Shooters.Count == 0) return;
+            firstLane = Math.Max(1, firstLane);
+            brokenLanes ??= new HashSet<int>();
+            if (brokenLanes.Count == 0 && firstLane == 1) return;
+            var lane = firstLane - 1;
             foreach (var s in Shooters.OrderBy(s => s.Position).ToList())
             {
                 do { lane++; } while (brokenLanes.Contains(lane));

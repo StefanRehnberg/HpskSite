@@ -753,6 +753,7 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
                     isOfficial = isOfficial,
                     competitionId = editCompetitionId,
                     maxPerTeam = configuration != null ? MaxPerTeam(configuration) : new StartListSettings().MaxShootersPerTeam,
+                    firstLane = configuration != null ? FirstLane(configuration) : 1,
                     brokenLanes = _brokenLanes.Get(editCompetitionId).OrderBy(l => l).ToList()
                 });
             }
@@ -974,7 +975,7 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
                 var maxPerTeam = MaxPerTeam(configuration);
                 // Trasiga banor tar platser ur kapaciteten: tio banor med bana 7 trasig rymmer nio.
                 var broken = _brokenLanes.Get(startList.CompetitionId);
-                var usable = StartListTeam.UsableLanes(maxPerTeam, broken);
+                var usable = StartListTeam.UsableLanes(maxPerTeam, broken, FirstLane(configuration));
                 if (maxPerTeam > 0 && (team.Shooters?.Count ?? 0) >= usable)
                 {
                     // Föreslå ETT lag med plats i stället för att bara neka — funktionären
@@ -1015,7 +1016,7 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
                 };
 
                 // Första lediga plats — en lucka efter en borttagen skytt, annars sist.
-                team.PlaceInFirstFreePosition(newShooter, maxPerTeam, broken);
+                team.PlaceInFirstFreePosition(newShooter, maxPerTeam, broken, FirstLane(configuration));
 
                 // Update weapon classes
                 if (!team.WeaponClasses.Contains(request.WeaponClass))
@@ -1502,7 +1503,7 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
                     .ToList() ?? new List<string>();
 
                 // Add to target team — första lediga plats där.
-                targetTeam.PlaceInFirstFreePosition(shooter, MaxPerTeam(configuration), _brokenLanes.Get(startList.CompetitionId));
+                targetTeam.PlaceInFirstFreePosition(shooter, MaxPerTeam(configuration), _brokenLanes.Get(startList.CompetitionId), FirstLane(configuration));
 
                 // Update target team weapon classes
                 targetTeam.WeaponClasses = targetTeam.Shooters
@@ -1594,6 +1595,10 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
         /// </summary>
         private static int MaxPerTeam(StartListConfiguration configuration) =>
             configuration.Settings?.MaxShootersPerTeam ?? new StartListSettings().MaxShootersPerTeam;
+
+        /// <summary>Första banan i listan (1 för en lista som genererats utan fältet).</summary>
+        private static int FirstLane(StartListConfiguration configuration) =>
+            Math.Max(1, configuration.Settings?.FirstLane ?? 1);
 
         /// <summary>
         /// Move a shooter up or down by one position within their current team.
@@ -1794,7 +1799,7 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
 
                 var result = StartListPlacement.MoveTo(
                     sourceTeam, shooter, targetTeam, request.Lane, request.Mode,
-                    MaxPerTeam(configuration), _brokenLanes.Get(competitionId));
+                    MaxPerTeam(configuration), _brokenLanes.Get(competitionId), FirstLane(configuration));
 
                 switch (result.Outcome)
                 {
@@ -1906,7 +1911,7 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
                     sourceTeam.Shooters?.Remove(shooter);
                     affectedTeams.Add(sourceTeam.TeamNumber);
 
-                    targetTeam.PlaceInFirstFreePosition(shooter, MaxPerTeam(configuration), _brokenLanes.Get(startList.CompetitionId));
+                    targetTeam.PlaceInFirstFreePosition(shooter, MaxPerTeam(configuration), _brokenLanes.Get(startList.CompetitionId), FirstLane(configuration));
                     movedCount++;
                 }
 

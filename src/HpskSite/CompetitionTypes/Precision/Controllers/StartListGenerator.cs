@@ -22,16 +22,19 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
         /// kapacitet (banor minus de trasiga), skyttarna flyttas sedan av de trasiga banorna i
         /// samma ordning, och listan minns ANTALET BANOR (inte kapaciteten) så att en lagad bana
         /// ger tillbaka sin plats. Returnerar null och ett fel om alla banor är trasiga.
-        /// <paramref name="request"/> lämnas oförändrad.
+        /// Listans banor är <see cref="StartListGenerationRequest.FirstLane"/> och
+        /// <see cref="StartListGenerationRequest.MaxShootersPerTeam"/> banor framåt; skyttarna
+        /// numreras från första banan. <paramref name="request"/> lämnas oförändrad.
         /// </summary>
         public (StartListConfiguration? Config, string? Error) GenerateAvoidingBrokenLanes(
             List<CompetitionRegistration> registrations, StartListGenerationRequest request, ISet<int>? brokenLanes)
         {
             var lanes = request.MaxShootersPerTeam;
-            if (brokenLanes == null || brokenLanes.Count == 0 || lanes <= 0)
+            var first = Math.Max(1, request.FirstLane);
+            if (lanes <= 0 || ((brokenLanes == null || brokenLanes.Count == 0) && first == 1))
                 return (GenerateStartListData(registrations, request), null);
 
-            var usable = StartListTeam.UsableLanes(lanes, brokenLanes);
+            var usable = StartListTeam.UsableLanes(lanes, brokenLanes, first);
             if (usable < 1)
                 return (null, $"Alla {lanes} banor är markerade som trasiga — det finns ingen plats att placera skyttar på.");
 
@@ -42,7 +45,7 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
 
             if (data?.Teams != null)
                 foreach (var team in data.Teams)
-                    team.MoveOffBrokenLanes(brokenLanes);
+                    team.MoveOffBrokenLanes(brokenLanes, first);
             if (data?.Settings != null) data.Settings.MaxShootersPerTeam = lanes;
             return (data, null);
         }
@@ -82,6 +85,7 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
                 {
                     Format = request.TeamFormat,
                     MaxShootersPerTeam = request.MaxShootersPerTeam,
+                    FirstLane = Math.Max(1, request.FirstLane),
                     StartInterval = $"{intervalMinutes / 60}:{intervalMinutes % 60:D2}",
                     FirstStartTime = request.FirstStartTime,
                     Generated = DateTime.Now

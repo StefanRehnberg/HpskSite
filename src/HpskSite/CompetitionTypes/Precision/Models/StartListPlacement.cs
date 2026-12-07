@@ -28,16 +28,22 @@ namespace HpskSite.CompetitionTypes.Precision.Models
 
         public static Result MoveTo(
             StartListTeam sourceTeam, StartListShooter shooter, StartListTeam targetTeam,
-            int lane, string? mode, int maxPerTeam, ISet<int>? brokenLanes)
+            int lane, string? mode, int maxPerTeam, ISet<int>? brokenLanes, int firstLane = 1)
         {
             brokenLanes ??= new HashSet<int>();
             sourceTeam.Shooters ??= new List<StartListShooter>();
             targetTeam.Shooters ??= new List<StartListShooter>();
+            firstLane = Math.Max(1, firstLane);
+            var lastLane = maxPerTeam > 0 ? firstLane + maxPerTeam - 1 : int.MaxValue;
 
-            if (lane < 1)
-                return new(Outcome.Refused, "Ange en bana från 1 och uppåt.");
-            if (maxPerTeam > 0 && lane > maxPerTeam)
-                return new(Outcome.Refused, $"Skjutlaget har {maxPerTeam} banor — bana {lane} finns inte.");
+            if (lane < firstLane)
+                return new(Outcome.Refused, firstLane == 1
+                    ? "Ange en bana från 1 och uppåt."
+                    : $"Skjutlaget har banorna {firstLane}–{lastLane} — bana {lane} finns inte.");
+            if (maxPerTeam > 0 && lane > lastLane)
+                return new(Outcome.Refused, firstLane == 1
+                    ? $"Skjutlaget har {maxPerTeam} banor — bana {lane} finns inte."
+                    : $"Skjutlaget har banorna {firstLane}–{lastLane} — bana {lane} finns inte.");
             if (brokenLanes.Contains(lane))
                 return new(Outcome.Refused, $"Bana {lane} är ur funktion och kan inte väljas.");
 
@@ -115,7 +121,7 @@ namespace HpskSite.CompetitionTypes.Precision.Models
                 var dir = 0;
                 foreach (var d in directions)
                 {
-                    chain = Chain(targetTeam, lane, d, maxPerTeam, brokenLanes, shooter, vacated);
+                    chain = Chain(targetTeam, lane, d, firstLane, lastLane, brokenLanes, shooter, vacated);
                     if (chain != null) { dir = d; break; }
                 }
                 if (chain == null)
@@ -141,7 +147,7 @@ namespace HpskSite.CompetitionTypes.Precision.Models
         /// Null när ingen lucka finns inom skjutlagets banor.
         /// </summary>
         private static List<StartListShooter>? Chain(
-            StartListTeam team, int lane, int dir, int maxPerTeam, ISet<int> broken,
+            StartListTeam team, int lane, int dir, int firstLane, int lastLane, ISet<int> broken,
             StartListShooter moving, int? vacated)
         {
             var chain = new List<StartListShooter>();
@@ -152,7 +158,7 @@ namespace HpskSite.CompetitionTypes.Precision.Models
                 if (at == null || p == vacated) return chain;          // lucka: kedjan tar slut
                 chain.Add(at);
                 p = NextUsable(p, dir, broken);
-                if (p < 1 || (maxPerTeam > 0 && p > maxPerTeam)) return null;
+                if (p < firstLane || p > lastLane) return null;
             }
         }
 

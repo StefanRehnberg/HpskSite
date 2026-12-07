@@ -93,6 +93,81 @@ namespace HpskSite.Tests
             Assert.Equal(2, cfg.Teams!.Count);
         }
 
+        [Theory]
+        [MemberData(nameof(Formats))]
+        public void Forsta_bana_flyttar_hela_listan_och_ger_banor_forsta_till_forsta_plus_antal_minus_1(string format)
+        {
+            var req = Request(format, 12);
+            req.FirstLane = 31;
+            var (cfg, error) = Generator().GenerateAvoidingBrokenLanes(Regs(47), req, new HashSet<int>());
+
+            Assert.Null(error);
+            foreach (var team in cfg!.Teams!)
+            {
+                var positions = team.Shooters!.Select(s => s.Position).ToList();
+                Assert.All(positions, p => Assert.InRange(p, 31, 42));
+                Assert.Equal(positions.Count, positions.Distinct().Count());
+                Assert.Equal(31, positions.Min());
+            }
+            Assert.Equal(31, cfg.Settings!.FirstLane);
+            Assert.Equal(12, cfg.Settings.MaxShootersPerTeam);
+        }
+
+        [Fact]
+        public void Forsta_bana_med_trasig_bana_inom_intervallet_hoppar_over_den()
+        {
+            var req = Request("Mixade Skjutlag", 5);
+            req.FirstLane = 31;
+            var (cfg, _) = Generator().GenerateAvoidingBrokenLanes(Regs(8), req, new HashSet<int> { 33, 2 });
+
+            // 5 banor 31–35, bana 33 trasig → 4 användbara per lag. Bana 2 ligger utanför och räknas inte.
+            Assert.All(cfg!.Teams!, t => Assert.True(t.Shooters!.Count <= 4));
+            var positions = cfg.Teams!.SelectMany(t => t.Shooters!.Select(s => s.Position)).ToList();
+            Assert.DoesNotContain(33, positions);
+            Assert.All(positions, p => Assert.InRange(p, 31, 35));
+            Assert.Equal(8, positions.Count);
+        }
+
+        [Fact]
+        public void Utan_forsta_bana_ar_beteendet_oforandrat()
+        {
+            var req = Request("Mixade Skjutlag", 10);
+            var (cfg, _) = Generator().GenerateAvoidingBrokenLanes(Regs(10), req, null);
+
+            Assert.Equal(1, cfg!.Settings!.FirstLane);
+            Assert.Equal(Enumerable.Range(1, 10), cfg.Teams!.Single().Shooters!.Select(s => s.Position).OrderBy(p => p));
+        }
+
+        [Fact]
+        public void Skytt_laggs_pa_forsta_lediga_bana_fran_forsta_bana()
+        {
+            var team = new StartListTeam { Shooters = new List<StartListShooter>() };
+            var s1 = new StartListShooter { MemberId = 1 };
+            var s2 = new StartListShooter { MemberId = 2 };
+            team.PlaceInFirstFreePosition(s1, 10, new HashSet<int> { 31 }, 31);
+            team.PlaceInFirstFreePosition(s2, 10, new HashSet<int> { 31 }, 31);
+
+            Assert.Equal(32, s1.Position);
+            Assert.Equal(33, s2.Position);
+        }
+
+        [Fact]
+        public void Flytt_till_bana_utanfor_intervallet_vagras()
+        {
+            var team = new StartListTeam { TeamNumber = 1, Shooters = new List<StartListShooter>() };
+            var s = new StartListShooter { MemberId = 1, Position = 31, Name = "A" };
+            team.Shooters.Add(s);
+
+            var below = StartListPlacement.MoveTo(team, s, team, 5, null, 10, null, 31);
+            var above = StartListPlacement.MoveTo(team, s, team, 41, null, 10, null, 31);
+            var ok = StartListPlacement.MoveTo(team, s, team, 40, null, 10, null, 31);
+
+            Assert.Equal(StartListPlacement.Outcome.Refused, below.Outcome);
+            Assert.Equal(StartListPlacement.Outcome.Refused, above.Outcome);
+            Assert.Equal(StartListPlacement.Outcome.Moved, ok.Outcome);
+            Assert.Equal(40, s.Position);
+        }
+
         [Fact]
         public void Alla_banor_trasiga_ger_fel_och_ingen_lista()
         {

@@ -1156,7 +1156,8 @@ namespace HpskSite.Controllers
                 var maxPer = config.Settings?.MaxShootersPerTeam ?? 30;
                 // Trasiga banor tar platser ur kapaciteten och får aldrig få en skytt.
                 var brokenLanes = _brokenLanes.Get(request.CompetitionId);
-                var usablePer = StartListTeam.UsableLanes(maxPer, brokenLanes);
+                var firstLane = Math.Max(1, config.Settings?.FirstLane ?? 1);
+                var usablePer = StartListTeam.UsableLanes(maxPer, brokenLanes, firstLane);
                 if (team.Shooters.Count + classes.Count > usablePer)
                 {
                     var remaining = Math.Max(0, usablePer - team.Shooters.Count);
@@ -1185,7 +1186,7 @@ namespace HpskSite.Controllers
                         Club = clubName,
                         WeaponClass = entry.Class,
                         MemberId = memberId
-                    }, maxPer, brokenLanes);
+                    }, maxPer, brokenLanes, firstLane);
 
                     if (!team.WeaponClasses.Contains(entry.Class))
                         team.WeaponClasses.Add(entry.Class);
