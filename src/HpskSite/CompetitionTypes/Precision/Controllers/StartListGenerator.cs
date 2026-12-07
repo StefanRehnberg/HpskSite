@@ -17,6 +17,36 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
             _logger = logger;
         }
 
+        /// <summary>
+        /// Genererar en lista som undviker trasiga banor: generatorn får skjutlagets VERKLIGA
+        /// kapacitet (banor minus de trasiga), skyttarna flyttas sedan av de trasiga banorna i
+        /// samma ordning, och listan minns ANTALET BANOR (inte kapaciteten) så att en lagad bana
+        /// ger tillbaka sin plats. Returnerar null och ett fel om alla banor är trasiga.
+        /// <paramref name="request"/> lämnas oförändrad.
+        /// </summary>
+        public (StartListConfiguration? Config, string? Error) GenerateAvoidingBrokenLanes(
+            List<CompetitionRegistration> registrations, StartListGenerationRequest request, ISet<int>? brokenLanes)
+        {
+            var lanes = request.MaxShootersPerTeam;
+            if (brokenLanes == null || brokenLanes.Count == 0 || lanes <= 0)
+                return (GenerateStartListData(registrations, request), null);
+
+            var usable = StartListTeam.UsableLanes(lanes, brokenLanes);
+            if (usable < 1)
+                return (null, $"Alla {lanes} banor är markerade som trasiga — det finns ingen plats att placera skyttar på.");
+
+            request.MaxShootersPerTeam = usable;
+            StartListConfiguration data;
+            try { data = GenerateStartListData(registrations, request); }
+            finally { request.MaxShootersPerTeam = lanes; }
+
+            if (data?.Teams != null)
+                foreach (var team in data.Teams)
+                    team.MoveOffBrokenLanes(brokenLanes);
+            if (data?.Settings != null) data.Settings.MaxShootersPerTeam = lanes;
+            return (data, null);
+        }
+
         public StartListConfiguration GenerateStartListData(List<CompetitionRegistration> registrations, StartListGenerationRequest request)
         {
             var teams = new List<StartListTeam>();

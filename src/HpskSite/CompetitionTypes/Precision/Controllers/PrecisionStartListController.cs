@@ -272,7 +272,10 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
 
                 // Generate new content if no saved content found
                 var registrations = await _repository.GetCompetitionRegistrations(request.CompetitionId);
-                var startListData = _generator.GenerateStartListData(registrations, request);
+                var (previewData, previewError) = _generator.GenerateAvoidingBrokenLanes(
+                    registrations, request, _brokenLanes.Get(request.CompetitionId));
+                if (previewData == null) return BadRequest(previewError);
+                var startListData = previewData;
 
                 var generatedContent = await _renderer.GenerateStartListHtml(startListData, competition.Name ?? "");
 
@@ -3366,30 +3369,12 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
                 // trasiga), och skyttarna flyttas sedan av de trasiga banorna i samma ordning. Så
                 // ger tio banor med bana 7 trasig nio skyttar på 1–6 och 8–10.
                 var brokenLanes = _brokenLanes.Get(request.CompetitionId);
-                var lanes = request.MaxShootersPerTeam;
-                if (brokenLanes.Count > 0 && lanes > 0)
-                {
-                    var usableLanes = StartListTeam.UsableLanes(lanes, brokenLanes);
-                    if (usableLanes < 1)
-                        return Json(new { success = false, message = $"Alla {lanes} banor är markerade som trasiga — det finns ingen plats att placera skyttar på." });
-                    request.MaxShootersPerTeam = usableLanes;
-                }
-
-                // Generate start list data using the generator service
-                var startListData = _generator.GenerateStartListData(registrations, request);
+                var (startListData, brokenError) = _generator.GenerateAvoidingBrokenLanes(registrations, request, brokenLanes);
+                if (brokenError != null)
+                    return Json(new { success = false, message = brokenError });
                 if (startListData == null || startListData.Teams == null || !startListData.Teams.Any())
                 {
                     return Json(new { success = false, message = "Kunde inte generera startlista. Kontrollera att registreringar finns." });
-                }
-
-                if (brokenLanes.Count > 0)
-                {
-                    foreach (var genTeam in startListData.Teams)
-                        genTeam.MoveOffBrokenLanes(brokenLanes);
-                    // Listan minns ANTALET BANOR, inte kapaciteten — placering och "Välj skjutplats"
-                    // räknar själva bort de trasiga, och en lagad bana ska ge tillbaka sin plats.
-                    if (startListData.Settings != null) startListData.Settings.MaxShootersPerTeam = lanes;
-                    request.MaxShootersPerTeam = lanes;
                 }
 
                 // Generate HTML content using the renderer service
