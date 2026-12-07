@@ -1,51 +1,28 @@
 @model HpskSite.Controllers.LedgerReceiptViewModel
-@inject HpskSite.Services.Competitions.ICompetitionStore Competitions
+@using System.Globalization
 @{
     Layout = null;
     var r = Model.Receipt;
+    var sv = CultureInfo.GetCultureInfo("sv-SE");
+    string Kr(decimal v) => v.ToString("N2", sv) + " kr";
 
-    // Vad kvittot avser. Kvittoraden bär bara slaget ("Anmälningsavgift") och är oföränderlig,
-    // så tävlingens namn läses ur tävlingen. Gäller inte föreningens uppgifter (de är snapshots).
-    var subject = "";
     var pay = Model.Payment;
-    if (pay?.SourceId is int competitionId
-        && (pay.SourceType == HpskSite.Models.Ledger.LedgerSourceType.CompetitionRegistration
-            || pay.SourceType == HpskSite.Models.Ledger.LedgerSourceType.TeamFee
-            || pay.SourceType == HpskSite.Models.Ledger.LedgerSourceType.CompetitionInvoice))
-    {
-        try
-        {
-            var comp = Competitions.GetSaved(competitionId);
-            if (comp is not null)
-            {
-                var kind = comp.TypeId switch
-                {
-                    "Precision" => "Precisionstävling",
-                    "Milsnabb" => "Milsnabbtävling",
-                    "Duell" => "Duelltävling",
-                    "NationellHelmatch" => "Nationell helmatch",
-                    "Springskytte" => "Springskyttetävling",
-                    "Faltskytte" => "Fältskyttetävling",
-                    "MagnumPrecision" => "Magnum precisionstävling",
-                    "MagnumFalt" => "Magnum fältskyttetävling",
-                    "Standardpistol" => "Standardpistoltävling",
-                    "Sportpistol" => "Sportpistoltävling",
-                    _ => "Tävling"
-                };
-                subject = kind + " " + comp.DisplayName;
-            }
-        }
-        catch
-        {
-            // Utan namn visas kvittot som förut.
-        }
-    }
+    var compDate = Model.CompetitionDate?.ToString("d MMMM yyyy", sv) ?? "";
+    var hasCompetition = !string.IsNullOrWhiteSpace(Model.CompetitionName);
+    var itemised = Model.CoveredLines.Count > 0;
+    var issueDate = r.IssuedUtc.ToLocalTime().ToString("yyyy-MM-dd");
+    // Ett återtaget eller testat kvitto får inte stämplas BETALD.
+    var showStamp = !Model.IsReversed && !Model.IsSandbox;
 }
 @*
-    Kvitto på en mottagen betalning.
+    Kvitto på en mottagen betalning. Ser ut som det gamla kvittot (Views/Receipt.cshtml, /kvitto/{faktura}):
+    loggan, tävlingens namn som radrubrik, tävlingens datum, skyttens klasser och en rad per anmälan
+    vid en samlad betalning.
 
     ⚠️ VARJE UPPGIFT OM FÖRENINGEN KOMMER UR KVITTORADEN, inte ur nuläget. Vyn slår medvetet inte
        upp någonting — se controllerns kommentar. Lägg aldrig till ett @@Umbraco-uppslag här.
+       (Loggan, tävlingens namn/datum och klasserna slås upp i controllern: de säger bara VAD
+       betalningen avsåg, de är inga uppgifter om föreningen.)
 *@
 <!DOCTYPE html>
 <html lang="sv">
@@ -53,177 +30,257 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Kvitto @Model.Number</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <style>
-        :root {
-            --ink: #1a1a1a;
-            --muted: #666;
-            --line: #ddd;
-            --bg: #fff;
-        }
-
-        @@media (prefers-color-scheme: dark) {
-            /* Kvittot är en handling som ska skrivas ut. Mörkt läge gäller skärmen; utskriften
-               nedan tvingar tillbaka vitt. */
-            :root { --ink: #eee; --muted: #aaa; --line: #444; --bg: #1c1c1c; }
-        }
-
+        :root { --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --accent:#198754; }
+        * { box-sizing: border-box; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            color: var(--ink);
-            background: var(--bg);
-            margin: 0;
-            padding: 24px 16px;
-            line-height: 1.5;
+            font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: var(--ink); background: #f3f4f6; margin: 0; padding: 24px;
+            -webkit-print-color-adjust: exact; print-color-adjust: exact;
         }
-
-        .sheet { max-width: 640px; margin: 0 auto; }
-
-        .head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-                border-bottom: 2px solid var(--ink); padding-bottom: 12px; margin-bottom: 20px; }
-
-        h1 { font-size: 1.5rem; margin: 0 0 4px; }
-
-        .num { font-size: 1.1rem; font-weight: 600; white-space: nowrap; }
-
-        .muted { color: var(--muted); font-size: .875rem; }
-
-        table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-        th, td { text-align: left; padding: 8px 0; border-bottom: 1px solid var(--line); }
-        td.amount, th.amount { text-align: right; white-space: nowrap; }
-
-        .total td { border-bottom: none; border-top: 2px solid var(--ink);
-                    font-weight: 700; font-size: 1.15rem; padding-top: 12px; }
-
-        .issuer { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line);
-                  font-size: .875rem; color: var(--muted); }
-
-        .notice { border: 2px solid #b02a37; color: #b02a37; background: transparent;
-                  padding: 12px 14px; border-radius: 6px; margin-bottom: 20px; }
+        .toolbar { max-width: 820px; margin: 0 auto 16px; display: flex; gap: 8px; justify-content: flex-end; }
+        .btn {
+            font: inherit; cursor: pointer; border: 1px solid var(--line); background:#fff;
+            color: var(--ink); padding: 8px 16px; border-radius: 8px; text-decoration:none;
+            display:inline-flex; align-items:center; gap:6px;
+        }
+        .btn-primary { background: var(--accent); border-color: var(--accent); color:#fff; }
+        .sheet {
+            max-width: 820px; margin: 0 auto; background:#fff; border-radius: 14px;
+            box-shadow: 0 6px 24px rgba(0,0,0,.08); padding: 48px 56px; position: relative;
+        }
+        .head { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; }
+        .issuer-logo { max-height: 76px; max-width: 220px; object-fit: contain; display:block; margin-bottom: 4px; }
+        .issuer-meta { font-size: 13px; color: var(--muted); line-height: 1.5; margin-top: 10px; }
+        .issuer-meta strong { color: var(--ink); font-size: 14px; }
+        .doc-title { text-align:right; }
+        .doc-title h1 { margin:0; font-size: 34px; letter-spacing: 2px; color: var(--accent); }
+        .doc-meta { font-size: 13px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
+        .doc-meta b { color: var(--ink); }
+        .rule { height:1px; background: var(--line); margin: 28px 0; border:0; }
+        .grid2 { display:flex; gap: 40px; flex-wrap: wrap; }
+        .grid2 > div { flex: 1 1 240px; }
+        .label { text-transform: uppercase; letter-spacing:.06em; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+        .val { font-size: 15px; }
+        table.items { width:100%; border-collapse: collapse; margin: 28px 0 8px; }
+        table.items th { text-align:left; font-size: 11px; text-transform:uppercase; letter-spacing:.06em; color: var(--muted); border-bottom: 2px solid var(--line); padding: 8px 0; }
+        table.items th.amt, table.items td.amt { text-align:right; white-space: nowrap; }
+        table.items td { padding: 14px 0; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 15px; }
+        .item-sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+        .totals { display:flex; justify-content:flex-end; margin-top: 16px; }
+        .totals table { border-collapse: collapse; min-width: 280px; }
+        .totals td { padding: 6px 0; font-size: 15px; }
+        .totals td.amt { text-align:right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .totals tr.muted td { color: var(--muted); font-size: 13px; }
+        .totals tr.grand td { border-top: 2px solid var(--ink); padding-top: 12px; font-size: 20px; font-weight: 700; }
+        .moms-note { font-size: 12px; color: var(--muted); margin-top: 6px; text-align:right; }
+        .paid-stamp {
+            position:absolute; top: 150px; right: 70px; transform: rotate(-12deg);
+            border: 3px solid var(--accent); color: var(--accent); border-radius: 10px;
+            padding: 6px 18px; font-size: 26px; font-weight: 800; letter-spacing: 3px; opacity:.85;
+        }
+        .pay-details { margin-top: 28px; }
+        .notice { border: 2px solid #b02a37; color: #b02a37; padding: 12px 14px; border-radius: 8px; margin-bottom: 24px; }
         /* Egen färg, skild från "återtagen" — de betyder olika saker och kan förekomma samtidigt. */
         .notice.sandbox { border-color: #6B21A8; color: #6B21A8; }
         .notice.sandbox strong { letter-spacing: .08em; }
-
-        .actions { margin-top: 28px; }
-        button { font: inherit; padding: 8px 16px; border: 1px solid var(--ink);
-                 background: transparent; color: var(--ink); border-radius: 6px; cursor: pointer; }
-
+        .foot { margin-top: 36px; padding-top: 16px; border-top:1px solid var(--line); font-size:12px; color: var(--muted); display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; }
         @@media print {
-            body { padding: 0; background: #fff; color: #000; }
-            .actions { display: none; }
-            :root { --ink: #000; --muted: #444; --line: #bbb; --bg: #fff; }
+            body { background:#fff; padding:0; }
+            .toolbar { display:none; }
+            .sheet { box-shadow:none; border-radius:0; margin:0; max-width:none; padding: 24px 28px; }
+        }
+        @@media (max-width: 640px) {
+            .sheet { padding: 28px 22px; }
+            .head { flex-direction: column; }
+            .doc-title { text-align:left; }
+            .paid-stamp { position: static; transform:none; display:inline-block; margin-top: 12px; }
         }
     </style>
 </head>
 <body>
-<div class="sheet">
+    <div class="toolbar">
+        <button class="btn btn-primary" type="button" onclick="window.print()"><i class="bi bi-printer"></i> Skriv ut / Spara som PDF</button>
+    </div>
 
-    @* ⚠️⚠️ SANDLÅDESTÄMPELN ÖVERST OCH I KLARTEXT. Kvittot är den enda handlingen som lämnar
-       sidan — den skrivs ut och mejlas — och tar ingen sidram med sig. Ett kvitto som ser äkta
-       ut men gäller ett test är en handling som ljuger, och den ligger hos betalaren.
-       Skrivs ut MED avsikt: print-CSS:en döljer den inte. *@
-    @if (Model.IsSandbox)
-    {
-        <div class="notice sandbox">
-            <strong>SANDLÅDA — INTE ETT GILTIGT KVITTO</strong>
-            <div>Utfärdat i en testliggare. Ingen betalning har tagits emot.</div>
-        </div>
-    }
+    <div class="sheet">
 
-    @if (Model.IsReversed)
-    {
-        @* ⚠️ Handlingen rivs inte, men den får inte heller se giltig ut. Betalaren som öppnar
-           sitt gamla kvitto ska se att pengarna gått tillbaka. *@
-        <div class="notice">
-            <strong>Betalningen är återtagen.</strong>
-            @if (!string.IsNullOrWhiteSpace(Model.ReversedReason))
-            {
-                <span>Skäl: @Model.ReversedReason</span>
-            }
-            <div class="muted" style="color:inherit">
-                Kvittot står kvar som en handling om vad som hände då.
+        @* ⚠️⚠️ SANDLÅDESTÄMPELN ÖVERST OCH I KLARTEXT. Kvittot är den enda handlingen som lämnar
+           sidan — den skrivs ut och mejlas — och tar ingen sidram med sig. Ett kvitto som ser äkta
+           ut men gäller ett test är en handling som ljuger, och den ligger hos betalaren.
+           Skrivs ut MED avsikt: print-CSS:en döljer den inte. *@
+        @if (Model.IsSandbox)
+        {
+            <div class="notice sandbox">
+                <strong>SANDLÅDA — INTE ETT GILTIGT KVITTO</strong>
+                <div>Utfärdat i en testliggare. Ingen betalning har tagits emot.</div>
+            </div>
+        }
+
+        @if (Model.IsReversed)
+        {
+            @* ⚠️ Handlingen rivs inte, men den får inte heller se giltig ut. Betalaren som öppnar
+               sitt gamla kvitto ska se att pengarna gått tillbaka. *@
+            <div class="notice">
+                <strong>Betalningen är återtagen.</strong>
+                @if (!string.IsNullOrWhiteSpace(Model.ReversedReason))
+                {
+                    <span>Skäl: @Model.ReversedReason</span>
+                }
+                <div style="font-size:13px">Kvittot står kvar som en handling om vad som hände då.</div>
+            </div>
+        }
+
+        @if (showStamp)
+        {
+            <div class="paid-stamp">BETALD</div>
+        }
+
+        <div class="head">
+            <div>
+                @if (!string.IsNullOrEmpty(Model.LogoUrl))
+                {
+                    <img class="issuer-logo" src="@Model.LogoUrl" alt="@r.IssuerName" onerror="this.style.display='none'">
+                }
+                <div class="issuer-meta">
+                    <strong>@r.IssuerName</strong><br>
+                    @if (!string.IsNullOrWhiteSpace(r.IssuerOrgNumber)) { <text>Org.nr: @r.IssuerOrgNumber<br></text> }
+                    @if (!string.IsNullOrWhiteSpace(r.IssuerAddress)) { <text>@r.IssuerAddress<br></text> }
+                    @if (!string.IsNullOrWhiteSpace(r.IssuerEmail)) { <text>@r.IssuerEmail<br></text> }
+                    @if (!string.IsNullOrWhiteSpace(r.PaymentDetails)) { <text>@r.PaymentDetails</text> }
+                </div>
+            </div>
+            <div class="doc-title">
+                <h1>KVITTO</h1>
+                <div class="doc-meta">
+                    <div>Kvittonr: <b>@Model.Number</b></div>
+                    <div>Datum: <b>@issueDate</b></div>
+                </div>
             </div>
         </div>
-    }
 
-    <div class="head">
-        <div>
-            <h1>Kvitto</h1>
-            <div class="muted">Mottagen betalning</div>
+        <hr class="rule">
+
+        <div class="grid2">
+            <div>
+                <div class="label">Betald av</div>
+                <div class="val">@(string.IsNullOrWhiteSpace(pay?.PayerName) ? "—" : pay!.PayerName)</div>
+            </div>
+            <div>
+                <div class="label">Avser</div>
+                <div class="val">@(hasCompetition ? Model.CompetitionKind : r.Description)</div>
+            </div>
         </div>
-        <div style="text-align:right">
-            <div class="num">@Model.Number</div>
-            <div class="muted">@r.IssuedUtc.ToLocalTime().ToString("yyyy-MM-dd")</div>
-        </div>
-    </div>
 
-    <div>
-        <strong>Betalare</strong><br>
-        @(string.IsNullOrWhiteSpace(Model.Payment?.PayerName) ? "—" : Model.Payment!.PayerName)
-    </div>
-
-    <table>
-        <thead>
-            <tr>
-                <th>Avser</th>
-                <th class="amount">Belopp</th>
-            </tr>
-        </thead>
-        <tbody>
-            <tr>
-                <td>
-                    @r.Description
-                    @if (!string.IsNullOrWhiteSpace(subject))
-                    {
-                        <div>@subject</div>
-                    }
-                </td>
-                <td class="amount">@r.Amount.ToString("N2") kr</td>
-            </tr>
-
-            @if (r.VatAmount is > 0)
-            {
+        <table class="items">
+            <thead>
                 <tr>
-                    <td class="muted">varav moms</td>
-                    <td class="amount muted">@r.VatAmount!.Value.ToString("N2") kr</td>
+                    <th>Beskrivning</th>
+                    <th class="amt">Belopp</th>
                 </tr>
-            }
+            </thead>
+            <tbody>
+                @if (itemised)
+                {
+                    @* En betalning som täcker flera anmälningar: radas upp, annars har klubben ett
+                       klumpbelopp som bokföringen inte kan stämma av. *@
+                    <tr>
+                        <td>
+                            <strong>@Model.CompetitionName</strong>
+                            <div class="item-sub">
+                                Samlad betalning för @Model.CoveredLines.Count anmälningar@(string.IsNullOrWhiteSpace(compDate) ? "" : $" · {compDate}")
+                            </div>
+                        </td>
+                        <td class="amt"></td>
+                    </tr>
+                    @foreach (var line in Model.CoveredLines)
+                    {
+                        <tr>
+                            <td style="padding-left:1.5rem;">
+                                @line.Description
+                                @if (!string.IsNullOrWhiteSpace(line.Classes))
+                                {
+                                    <div class="item-sub">Klasser: @line.Classes</div>
+                                }
+                            </td>
+                            <td class="amt">@Kr(line.Amount)</td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    <tr>
+                        <td>
+                            @if (hasCompetition)
+                            {
+                                @Model.CompetitionName
+                                <div class="item-sub">
+                                    @r.Description@(string.IsNullOrWhiteSpace(compDate) ? "" : $" · {compDate}")
+                                    @if (!string.IsNullOrWhiteSpace(Model.Classes))
+                                    {
+                                        <text><br>Klasser: @Model.Classes</text>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                @r.Description
+                            }
+                        </td>
+                        <td class="amt">@Kr(r.Amount)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
 
-            <tr class="total">
-                <td>Betalt</td>
-                <td class="amount">@r.Amount.ToString("N2") kr</td>
-            </tr>
-        </tbody>
-    </table>
-
-    @if (Model.Payment is not null)
-    {
-        <div class="muted">
-            Betalsätt: @HpskSite.Models.Ledger.LedgerPaymentMethod.LabelFor(Model.Payment.Method)
+        <div class="totals">
+            <table>
+                @if (r.VatAmount is > 0)
+                {
+                    <tr class="muted">
+                        <td>varav moms</td>
+                        <td class="amt">@Kr(r.VatAmount!.Value)</td>
+                    </tr>
+                }
+                <tr class="grand">
+                    <td>Totalt betalt</td>
+                    <td class="amt">@Kr(r.Amount)</td>
+                </tr>
+            </table>
         </div>
-    }
-
-    <div class="issuer">
-        <strong>@r.IssuerName</strong><br>
-        @if (!string.IsNullOrWhiteSpace(r.IssuerOrgNumber)) { <text>Org.nr @r.IssuerOrgNumber<br></text> }
-        @if (!string.IsNullOrWhiteSpace(r.IssuerAddress)) { <text>@r.IssuerAddress<br></text> }
-        @if (!string.IsNullOrWhiteSpace(r.IssuerEmail)) { <text>@r.IssuerEmail<br></text> }
-        @if (!string.IsNullOrWhiteSpace(r.PaymentDetails)) { <text>@r.PaymentDetails<br></text> }
 
         @* ⚠️ Momspåståendet ur kvittoraden, aldrig ur en textrad i koden — fel 8 i den gamla
            modellen var just en hårdkodad mening om momsen på allas handlingar. *@
-        @if (r.IssuerIsVatRegistered)
-        {
-            <text>Momsreg.nr @r.IssuerVatNumber</text>
-        }
-        else
-        {
-            <text>Föreningen är inte momsregistrerad.</text>
-        }
-    </div>
+        <div class="moms-note">
+            @if (r.IssuerIsVatRegistered)
+            {
+                <text>Momsreg.nr @r.IssuerVatNumber</text>
+            }
+            else
+            {
+                <text>Föreningen är inte momsregistrerad – moms ingår ej.</text>
+            }
+        </div>
 
-    <div class="actions">
-        <button type="button" onclick="window.print()">Skriv ut</button>
+        @if (pay is not null)
+        {
+            <div class="pay-details grid2">
+                <div>
+                    <div class="label">Betalningsmetod</div>
+                    <div class="val">@HpskSite.Models.Ledger.LedgerPaymentMethod.LabelFor(pay.Method)</div>
+                </div>
+                <div>
+                    <div class="label">Betaldatum</div>
+                    <div class="val">@((pay.ConfirmedUtc ?? r.IssuedUtc).ToLocalTime().ToString("yyyy-MM-dd"))</div>
+                </div>
+            </div>
+        }
+
+        <div class="foot">
+            <div>@(hasCompetition ? "Kvitto för betald anmälningsavgift." : "Kvitto på mottagen betalning.")</div>
+            <div>Skapat via pistol.nu</div>
+        </div>
     </div>
-</div>
 </body>
 </html>
