@@ -1,0 +1,192 @@
+@using System.Globalization
+@using HpskSite.Models
+@using HpskSite.Services.Suggestions
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@*
+    /forslag/{id} — ett förslag med röst, tidslinje och diskussion. Routad av ForslagController. Servern har redan avgjort vad tittaren får se och göra (namn, knappar); vyn ritar bara det.
+    Sajtadministratörens åtgärder (status, sammanslagning, dölj) ligger i EN Åtgärder-meny uppe till höger och i modaler (sajtens mönster), aldrig som en ruta mitt på sidan.
+    Texten visas som text (kodad) med radbrytningar: en länk blir aldrig klickbar.
+*@
+@{
+    Layout = "Master.cshtml";
+    var d = (SuggestionDetailModel)ViewData["ForslagDetail"]!;
+    var c = d.Card;
+    ViewBag.Title = c.Title + " – Förslag";
+    var sv = CultureInfo.GetCultureInfo("sv-SE");
+}
+
+<link href="~/css/forslag.css" rel="stylesheet" asp-append-version="true" />
+
+<div class="fl container" id="fl-root" data-id="@c.Id" data-status="@c.Status" style="max-width: 860px">
+    @Html.AntiForgeryToken()
+
+    <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+        <a class="text-decoration-none text-body-secondary" href="/forslag"><span aria-hidden="true">← </span>Alla förslag</a>
+        @if (d.Admin)
+        {
+            <div class="dropdown">
+                <button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Åtgärder</button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#fl-status-modal">Ändra status…</button></li>
+                    <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#fl-merge-modal">Slå ihop med ett annat förslag…</button></li>
+                    @if (c.Hidden)
+                    {
+                        <li><button class="dropdown-item" type="button" data-fl-admin="unhide">Visa förslaget igen</button></li>
+                    }
+                    else
+                    {
+                        <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#fl-hide-modal">Dölj förslaget…</button></li>
+                    }
+                    <li><button class="dropdown-item text-danger" type="button" data-bs-toggle="modal" data-bs-target="#fl-delete-modal">Ta bort förslaget helt…</button></li>
+                    @if (c.OpenReports > 0)
+                    {
+                        <li><hr class="dropdown-divider"></li>
+                        <li><button class="dropdown-item" type="button" data-fl-admin="handle-reports">Markera anmälningarna som hanterade</button></li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+
+    @if (c.Hidden)
+    {
+        <div class="alert alert-secondary" role="status">Förslaget är dolt. Bara du som administratör ser det.</div>
+    }
+
+    <article class="card mb-3" aria-labelledby="fl-h1">
+        <div class="card-body">
+            <div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary mb-2">
+                <span class="badge fl-status fl-status-@c.Status"><span class="visually-hidden">Status: </span>@c.StatusLabel</span>
+                <span>@c.AuthorLabel</span>
+                <span><time datetime="@c.CreatedDate.ToString("yyyy-MM-dd")">@c.CreatedDate.ToString("d MMM yyyy", sv)</time></span>
+                @if (c.EditedDate != null) { <span>(ändrat <time datetime="@c.EditedDate.Value.ToString("yyyy-MM-dd")">@c.EditedDate.Value.ToString("d MMM yyyy", sv)</time>)</span> }
+            </div>
+            @if (c.NameHiddenFromOthers)
+            {
+                <p class="small text-body-secondary fst-italic mb-2">Andra medlemmar ser det här förslaget utan namn. Du ser namnet för att @(c.IsMine ? "det är ditt förslag" : "du är administratör").</p>
+            }
+            <h1 class="h3" id="fl-h1">@c.Title</h1>
+            <div class="fl-body mb-3" id="fl-suggestion-body">@c.Body</div>
+
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <button type="button" class="fl-vote fl-vote-lg @(c.MyVote ? "is-on" : "")" data-fl-vote data-id="@c.Id" aria-pressed="@(c.MyVote ? "true" : "false")" aria-describedby="fl-h1" disabled="@(!c.CanVote)">
+                    <i class="bi bi-hand-thumbs-up" aria-hidden="true"></i>
+                    <span class="fl-vote-word">@(c.MyVote ? "Röstat" : "Rösta")</span>
+                    <span class="fl-vote-count"><span data-fl-count>@c.VoteCount</span><span class="visually-hidden"> röster</span></span>
+                </button>
+                <span class="small text-body-secondary flex-grow-1" style="flex-basis: 16rem" id="fl-vote-help">
+                    @if (!c.CanVote) { <text>@(c.Hidden ? "Förslaget är dolt, så det går inte att rösta på det." : "Förslaget är avgjort, så det går inte att rösta på det längre.")</text> }
+                    else { <text>Tryck igen för att ta tillbaka din röst. Du får ett mejl när förslaget avgörs.</text> }
+                </span>
+            </div>
+            <p class="visually-hidden" role="status" id="fl-vote-status"></p>
+
+            <div class="mt-3 d-flex flex-wrap gap-3 align-items-center">
+                @if (c.CanEdit) { <button type="button" class="btn btn-link btn-sm p-0" id="fl-edit-open">Ändra förslaget</button><span class="small text-body-secondary">Du kan ändra i @SuggestionRules.EditMinutes minuter, tills någon annan röstat eller kommenterat.</span> }
+                @if (c.CanDelete) { <button type="button" class="btn btn-link btn-sm p-0" id="fl-delete-open" data-others="@(c.HasOtherActivity ? "1" : "0")">Ta bort mitt förslag</button> }
+                @if (d.CanReport) { <button type="button" class="btn btn-link btn-sm p-0" id="fl-report-open">Anmäl förslaget</button> }
+                <span class="fl-msg" id="fl-article-msg" role="status"></span>
+            </div>
+        </div>
+    </article>
+
+    <section class="card mb-3" aria-labelledby="fl-events-h">
+        <div class="card-body">
+            <h2 class="h5" id="fl-events-h">Status</h2>
+            <ol class="list-unstyled mb-0 d-flex flex-column gap-2">
+                @foreach (var e in d.Events)
+                {
+                    <li class="d-flex flex-wrap gap-2">
+                        <time class="text-body-secondary fl-event-date" datetime="@e.CreatedDate.ToString("yyyy-MM-dd")">@e.CreatedDate.ToString("d MMM yyyy", sv)</time>
+                        <span>
+                            <strong>@e.Text</strong>
+                            @if (!string.IsNullOrWhiteSpace(e.Note)) { <span class="fl-body"> @e.Note</span> }
+                            @if (e.Kind == "merged" && e.RelatedId is int rid && d.Admin) { <a class="ms-1" href="/forslag/@rid">Öppna förslag @rid</a> }
+                        </span>
+                    </li>
+                }
+            </ol>
+        </div>
+    </section>
+
+    @if (d.Admin)
+    {
+        <section class="card mb-3" aria-labelledby="fl-voters-h">
+            <div class="card-body">
+                <h2 class="h5" id="fl-voters-h">Röstat (bara du som administratör ser vilka)</h2>
+                @if (d.VoterNames.Count == 0 && d.GoneVoters == 0) { <p class="mb-0 text-body-secondary">Inga röster.</p> }
+                else
+                {
+                    <p class="mb-0">@string.Join(", ", d.VoterNames)@(d.GoneVoters > 0 ? (d.VoterNames.Count > 0 ? " och " : "") + d.GoneVoters + (d.GoneVoters == 1 ? " tidigare medlem" : " tidigare medlemmar") : "")</p>
+                }
+            </div>
+        </section>
+    }
+
+    <section id="kommentarer" class="card mb-4" aria-labelledby="fl-comments-h">
+        <div class="card-body" id="fl-comments">
+            @await Html.PartialAsync("_ForslagComments", d.Comments)
+        </div>
+    </section>
+</div>
+
+@if (d.Admin)
+{
+    <div class="modal fade" id="fl-status-modal" tabindex="-1" aria-labelledby="fl-status-h" aria-hidden="true">
+        <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5" id="fl-status-h">Ändra status</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+            <div class="modal-body">
+                <label class="form-label fw-semibold" for="fl-status-select">Ny status</label>
+                <select class="form-select mb-3" id="fl-status-select">
+                    @foreach (var s in SuggestionRules.Statuses) { <option value="@s" selected="@(s == c.Status)">@SuggestionRules.Label(s)</option> }
+                </select>
+                <label class="form-label fw-semibold" for="fl-status-note">Motivering <span class="fw-normal text-body-secondary">(krävs för Inte aktuellt; skriv inga datum)</span></label>
+                <textarea class="form-control" id="fl-status-note" rows="3" maxlength="@SuggestionRules.NoteMax"></textarea>
+                <p class="small text-body-secondary mt-2 mb-0">Författaren får ett mejl vid varje statusbyte. De som röstat får ett mejl bara när förslaget blir Byggt eller Inte aktuellt. Motiveringen syns för alla medlemmar.</p>
+                <p class="fl-msg mt-2 mb-0" id="fl-status-msg" role="status"></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button><button type="button" class="btn btn-primary" id="fl-status-save">Spara status</button></div>
+        </div></div>
+    </div>
+    <div class="modal fade" id="fl-merge-modal" tabindex="-1" aria-labelledby="fl-merge-h" aria-hidden="true">
+        <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5" id="fl-merge-h">Slå ihop med ett annat förslag</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+            <div class="modal-body">
+                <p>Röster och kommentarer flyttas till det förslag du väljer. Den som röstat på båda räknas en gång. Det här förslaget blir en hänvisning.</p>
+                <label class="form-label fw-semibold" for="fl-merge-target">Slå ihop i</label>
+                <select class="form-select mb-3" id="fl-merge-target">
+                    <option value="">Välj förslag…</option>
+                    @foreach (var (tid, ttitle) in d.MergeTargets) { <option value="@tid">@ttitle</option> }
+                </select>
+                <label class="form-label fw-semibold" for="fl-merge-note">Anteckning (syns på tidslinjen, valfri)</label>
+                <input class="form-control" id="fl-merge-note" type="text" maxlength="@SuggestionRules.NoteMax">
+                <p class="fl-msg mt-2 mb-0" id="fl-merge-msg" role="status"></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button><button type="button" class="btn btn-primary" id="fl-merge-save">Slå ihop</button></div>
+        </div></div>
+    </div>
+    <div class="modal fade" id="fl-delete-modal" tabindex="-1" aria-labelledby="fl-delete-h" aria-hidden="true">
+        <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5" id="fl-delete-h">Ta bort förslaget helt</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+            <div class="modal-body">
+                <p>Förslaget, rösterna, kommentarerna, anmälningarna och tidslinjen raderas för gott, även förslag som slagits ihop i det här. <strong>Det går inte att ångra.</strong> Vill du kunna ångra dig: välj Dölj förslaget i stället.</p>
+                <p class="fl-msg mt-2 mb-0" id="fl-delete-msg" role="status"></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button><button type="button" class="btn btn-danger" id="fl-delete-save">Ta bort för gott</button></div>
+        </div></div>
+    </div>
+    <div class="modal fade" id="fl-hide-modal" tabindex="-1" aria-labelledby="fl-hide-h" aria-hidden="true">
+        <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5" id="fl-hide-h">Dölj förslaget</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+            <div class="modal-body">
+                <p>Förslaget försvinner för alla utom dig. Du kan visa det igen när som helst.</p>
+                <label class="form-label fw-semibold" for="fl-hide-reason">Orsak (syns bara för dig, valfri)</label>
+                <input class="form-control" id="fl-hide-reason" type="text" maxlength="300">
+                <p class="fl-msg mt-2 mb-0" id="fl-hide-msg" role="status"></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button><button type="button" class="btn btn-primary" id="fl-hide-save">Dölj</button></div>
+        </div></div>
+    </div>
+}
+
+<script src="~/js/forslag.js" asp-append-version="true"></script>

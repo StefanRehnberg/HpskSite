@@ -1,0 +1,161 @@
+@using System.Globalization
+@using HpskSite.Models
+@using HpskSite.Services.Suggestions
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@*
+    /forslag — Förslagslistan: medlemmar föreslår funktioner, andra röstar (en siffra) och diskuterar. Routad av ForslagController, ingen Umbraco-nod. Bara inloggade medlemmar som fyllt 18 kommer hit.
+    Listan är serverritad (länkar för status, formulär med GET för sök och sortering) och fungerar utan JavaScript för att läsa; forslag.js lägger till röstknappen, formuläret och "Finns det redan?".
+    Allt som avgör vem som får göra vad ligger i ForslagController; vyn visar bara det modellen redan avgjort (ingen medlems id eller dolt namn finns i modellen).
+    Texten visas som text (kodad): en länk blir aldrig klickbar.
+*@
+@{
+    Layout = "Master.cshtml";
+    ViewBag.Title = "Förslag";
+    var m = (SuggestionListModel)ViewData["Forslag"]!;
+    var sv = CultureInfo.GetCultureInfo("sv-SE");
+    string Href(int page, string? status, string? sort, string? q, bool mine)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrEmpty(status)) parts.Add("status=" + Uri.EscapeDataString(status));
+        if (!string.IsNullOrEmpty(q)) parts.Add("q=" + Uri.EscapeDataString(q));
+        if (sort == "new") parts.Add("sort=new");
+        if (mine) parts.Add("mine=true");
+        if (page > 1) parts.Add("page=" + page);
+        return "/forslag" + (parts.Count > 0 ? "?" + string.Join("&", parts) : "");
+    }
+    var filterLabels = new List<(string? Key, string Label)> { (null, "Alla") };
+    foreach (var s in SuggestionRules.Statuses) filterLabels.Add((s, SuggestionRules.Label(s)));
+}
+
+<link href="~/css/forslag.css" rel="stylesheet" asp-append-version="true" />
+
+<div class="fl container" id="fl-root" style="max-width: 980px">
+    @Html.AntiForgeryToken()
+
+    <div class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
+        <div class="flex-grow-1" style="flex-basis: 20rem">
+            <h1 class="h2 mb-1">Förslag</h1>
+            <p class="mb-0 text-body-secondary">Säg vad du vill se på pistol.nu. Rösta på det du också vill ha, och diskutera förslagen.</p>
+        </div>
+        <button type="button" class="btn btn-primary" id="fl-new-toggle" aria-expanded="false" aria-controls="fl-new">Nytt förslag</button>
+    </div>
+
+    <section class="card mb-4" id="fl-new" aria-labelledby="fl-new-h" hidden>
+            <div class="card-body">
+                <h2 class="h5" id="fl-new-h">Nytt förslag</h2>
+                <p class="text-body-secondary">Skriv om sajtens funktioner. Skriv inte om enskilda personer eller klubbar.</p>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold" for="fl-title">Rubrik (obligatoriskt)</label>
+                    <input class="form-control" id="fl-title" type="text" maxlength="@SuggestionRules.TitleMax" autocomplete="off" aria-describedby="fl-title-help">
+                    <div class="form-text" id="fl-title-help"><span id="fl-title-count">0</span> av @SuggestionRules.TitleMax tecken. Kort och konkret.</div>
+                </div>
+                <div class="alert alert-warning py-2" id="fl-similar" hidden>
+                    <h3 class="h6 mb-1" id="fl-similar-h">Finns det redan?</h3>
+                    <p class="mb-1 small" id="fl-similar-summary" role="status"></p>
+                    <ul class="list-unstyled mb-1" id="fl-similar-list"></ul>
+                    <div class="small">Sökningen tar med avgjorda förslag. Det som redan finns på sajten står i <a href="/tutorials">Guider</a>.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold" for="fl-body">Beskrivning (obligatoriskt)</label>
+                    <textarea class="form-control" id="fl-body" rows="4" maxlength="@SuggestionRules.BodyMax" aria-describedby="fl-body-help"></textarea>
+                    <div class="form-text" id="fl-body-help"><span id="fl-body-count">0</span> av @SuggestionRules.BodyMax tecken.</div>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="fl-show-name" aria-describedby="fl-show-name-help">
+                    <label class="form-check-label" for="fl-show-name">Visa mitt namn för andra medlemmar</label>
+                    <div class="form-text" id="fl-show-name-help">Utan kryss visas förslaget utan namn. Administratören på pistol.nu kan alltid se vem du är.</div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 justify-content-end align-items-center">
+                    <span class="fl-msg me-auto" id="fl-new-msg" role="status"></span>
+                    <button type="button" class="btn btn-outline-secondary" id="fl-new-cancel">Avbryt</button>
+                    <button type="button" class="btn btn-primary" id="fl-new-send">Skicka förslag</button>
+                </div>
+            </div>
+        </section>
+
+    <form method="get" action="/forslag" role="search" aria-label="Sök och sortera förslag" class="mb-3">
+        @if (!string.IsNullOrEmpty(m.Status)) { <input type="hidden" name="status" value="@m.Status"> }
+        @if (m.OnlyMine) { <input type="hidden" name="mine" value="true"> }
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-md">
+                <label class="form-label fw-semibold small mb-1" for="fl-q">Sök bland förslagen</label>
+                <input class="form-control" id="fl-q" type="search" name="q" value="@m.Query" maxlength="80">
+            </div>
+            <div class="col-8 col-md-auto">
+                <label class="form-label fw-semibold small mb-1" for="fl-sort">Sortera efter</label>
+                <select class="form-select" id="fl-sort" name="sort">
+                    <option value="top" selected="@(m.Sort == "top")">Mest röstade</option>
+                    <option value="new" selected="@(m.Sort == "new")">Senaste</option>
+                </select>
+            </div>
+            <div class="col-4 col-md-auto"><button type="submit" class="btn btn-outline-primary w-100">Sök</button></div>
+        </div>
+    </form>
+
+    <nav aria-label="Visa status" class="mb-2">
+        <ul class="list-inline mb-0 d-flex flex-wrap gap-2">
+            @foreach (var (key, label) in filterLabels)
+            {
+                var on = (m.Status ?? "") == (key ?? "");
+                <li><a class="btn btn-sm @(on ? "btn-primary" : "btn-outline-secondary") rounded-pill" href="@Href(1, key, m.Sort, m.Query, m.OnlyMine)" aria-current="@(on ? "true" : null)">@label</a></li>
+            }
+            <li class="ms-md-auto"><a class="btn btn-sm @(m.OnlyMine ? "btn-primary" : "btn-outline-secondary") rounded-pill" href="@Href(1, m.Status, m.Sort, m.Query, !m.OnlyMine)" aria-current="@(m.OnlyMine ? "true" : null)">Mina förslag</a></li>
+        </ul>
+    </nav>
+    <p class="small text-body-secondary mb-3">
+        <strong>Planerat</strong> betyder att vi bestämt oss, inte när det blir klart.
+        @if (m.Unread > 0) { <span class="ms-2 badge text-bg-danger">@m.Unread <span class="visually-hidden">förslag med nytt svar</span></span> }
+    </p>
+
+    <p class="visually-hidden" role="status" id="fl-vote-status"></p>
+    <p class="small text-body-secondary mb-2" id="fl-count">Visar @m.Cards.Count av @(m.Status == null && string.IsNullOrEmpty(m.Query) && !m.OnlyMine ? m.TotalVisible : m.Total) förslag@(m.PageCount > 1 ? $" (sida {m.Page} av {m.PageCount})" : "").</p>
+
+    @if (m.Cards.Count == 0)
+    {
+        <div class="card"><div class="card-body text-center py-5">
+            @if (m.TotalVisible == 0) { <p class="mb-2 fs-5">Inga förslag ännu.</p><p class="mb-0 text-body-secondary">Bli först: tryck på <strong>Nytt förslag</strong>.</p> }
+            else { <p class="mb-0">Inga förslag matchar. Ta bort ett filter eller prova andra ord.</p> }
+        </div></div>
+    }
+    else
+    {
+        <ul class="list-unstyled d-flex flex-column gap-3 mb-4">
+            @foreach (var c in m.Cards)
+            {
+                <li class="card fl-card" data-id="@c.Id">
+                    <div class="card-body d-flex gap-3 align-items-start">
+                        <button type="button" class="fl-vote @(c.MyVote ? "is-on" : "")" data-fl-vote data-id="@c.Id" aria-pressed="@(c.MyVote ? "true" : "false")" aria-describedby="fl-t-@c.Id" disabled="@(!c.CanVote)">
+                            <i class="bi bi-hand-thumbs-up" aria-hidden="true"></i>
+                            <span class="fl-vote-word">@(c.MyVote ? "Röstat" : "Rösta")</span>
+                            <span class="fl-vote-count"><span data-fl-count>@c.VoteCount</span><span class="visually-hidden"> röster</span></span>
+                        </button>
+                        <div class="flex-grow-1 min-w-0">
+                            <h2 class="h5 mb-1" id="fl-t-@c.Id"><a class="text-decoration-none" href="@c.Url">@c.Title</a></h2>
+                            <p class="mb-2 text-body-secondary fl-excerpt">@(c.Body.Length > 220 ? c.Body[..220].TrimEnd() + "…" : c.Body)</p>
+                            <div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary">
+                                <span class="badge fl-status fl-status-@c.Status"><span class="visually-hidden">Status: </span>@c.StatusLabel</span>
+                                <span>@c.AuthorLabel</span>
+                                <span><time datetime="@c.CreatedDate.ToString("yyyy-MM-dd")">@c.CreatedDate.ToString("d MMM yyyy", sv)</time></span>
+                                <a href="@c.Url#kommentarer">@c.CommentCount @(c.CommentCount == 1 ? "kommentar" : "kommentarer")</a>
+                                @if (c.HasUnread) { <span class="badge text-bg-danger">Nytt svar</span> }
+                                @if (c.Hidden) { <span class="badge text-bg-secondary">Dolt</span> }
+                                @if (c.OpenReports > 0) { <span class="badge text-bg-warning">@c.OpenReports anmälan<span class="visually-hidden">/anmälningar att hantera</span></span> }
+                            </div>
+                        </div>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (m.PageCount > 1)
+    {
+        <nav aria-label="Sidor" class="d-flex justify-content-between align-items-center mb-4">
+            @if (m.Page > 1) { <a class="btn btn-outline-secondary" href="@Href(m.Page - 1, m.Status, m.Sort, m.Query, m.OnlyMine)">Tidigare</a> } else { <span></span> }
+            <span class="small text-body-secondary">Sida @m.Page av @m.PageCount</span>
+            @if (m.Page < m.PageCount) { <a class="btn btn-outline-secondary" href="@Href(m.Page + 1, m.Status, m.Sort, m.Query, m.OnlyMine)">Senare</a> } else { <span></span> }
+        </nav>
+    }
+</div>
+
+<script src="~/js/forslag.js" asp-append-version="true"></script>

@@ -1,0 +1,29 @@
+@using HpskSite.Models
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@*
+    Vad en inloggad medlem ser när hen inte får använda Förslagslistan än: under 18 (ett giltigt personnummer visar det) eller en ålder som inte går att fastställa (inget eller ogiltigt personnummer).
+    Samma regel och samma intyg som klubbchatten (ChatAge). Sidan visar inget av innehållet och förklarar vad som gäller.
+*@
+@{
+    Layout = "Master.cshtml";
+    ViewBag.Title = "Förslag";
+    var l = (SuggestionLockedModel)ViewData["Locked"]!;
+}
+<link href="~/css/forslag.css" rel="stylesheet" asp-append-version="true" />
+<div class="fl container" id="fl-root" style="max-width: 640px">
+    @Html.AntiForgeryToken()
+    <div class="card"><div class="card-body">
+        <h1 class="h3">Förslag</h1>
+        @if (l.Minor)
+        {
+            <p class="mb-0">Förslagslistan är för medlemmar som fyllt 18. Den öppnar för dig när du fyller 18.</p>
+        }
+        else
+        {
+            <p>Förslagslistan är för medlemmar som fyllt 18, och vi kan inte se din ålder. Lägg in ditt personnummer under <a href="/user-profile-page/">Min Sida</a>, eller intyga här att du är minst 18.</p>
+            <button type="button" class="btn btn-primary" id="fl-attest">Jag intygar att jag är minst 18 år</button>
+            <p class="fl-msg mt-2 mb-0" id="fl-attest-msg" role="status"></p>
+        }
+    </div></div>
+</div>
+<script src="~/js/forslag.js" asp-append-version="true"></script>

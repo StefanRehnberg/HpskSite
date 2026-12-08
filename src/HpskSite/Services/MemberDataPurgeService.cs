@@ -93,6 +93,10 @@ namespace HpskSite.Services
             // Båda har surrogat-Id och unikt index på MemberId (MemberMergeService.MoveRowByRow tar krocken rad för rad).
             ("PqtLike",                      "MemberId"),
             ("PqtBadgeInterest",             "MemberId"),
+            // Förslagslistan (2026-12-08): en röst och en notis är uppgifter om personen och har inget värde utan den → hård radering. Båda har surrogat-Id och unikt index
+            // (MemberMergeService.MoveRowByRow tar krocken rad för rad: den som röstat på båda kontona behåller en röst). En röst vars medlem saknas räknas ändå (Stefan 2026-12-08).
+            ("SuggestionVote",               "MemberId"),
+            ("SuggestionNotice",             "MemberId"),
             // Klubbprogrammet (F7): önskemålet om att bli tävlingsledare är en uppgift om personen och har inget värde utan den → hård radering.
             // Surrogat-Id finns (MemberMergeService kräver det när båda kontona önskat samma tävling och det unika indexet krockar).
             ("CompetitionManagerWish",       "MemberId"),
@@ -251,6 +255,18 @@ namespace HpskSite.Services
             ("PqtComment",                           "DeletedByMemberId", "CreatedDate = CreatedDate"),
             ("PqtCommentReport",                     "ReporterMemberId",  "Reason = NULL"),
             ("PqtCommentReport",                     "HandledByMemberId", "CreatedDate = CreatedDate"),
+            // Förslagslistan (2026-12-08). Förslaget står kvar (andras röster hänger på det) men texten töms vid en raderingsbegäran (en text kan nämna personen); författaren släpps.
+            // Kommentarens text och namn töms som på nyheterna och /pqt; anmälarens fria text rensas; de som dolde/slog ihop/hanterade/raderade är aktörer.
+            ("Suggestion",                           "AuthorMemberId",    "Title = N'(Raderat på begäran)', Body = N'(Förslaget är raderat på begäran)'"),
+            ("Suggestion",                           "MergedByMemberId",  "CreatedDate = CreatedDate"),
+            ("Suggestion",                           "HiddenByMemberId",  "CreatedDate = CreatedDate"),
+            ("SuggestionComment",                    "AuthorMemberId",    "AuthorName = N'Tidigare medlem', Body = N'(Kommentaren är raderad på begäran)'"),
+            ("SuggestionComment",                    "DeletedByMemberId", "CreatedDate = CreatedDate"),
+            ("SuggestionCommentReport",              "ReporterMemberId",  "Reason = NULL"),
+            ("SuggestionCommentReport",              "HandledByMemberId", "CreatedDate = CreatedDate"),
+            ("SuggestionReport",                     "ReporterMemberId",  "Reason = NULL"),
+            ("SuggestionReport",                     "HandledByMemberId", "CreatedDate = CreatedDate"),
+            ("SuggestionEvent",                      "ByMemberId",        "CreatedDate = CreatedDate"),
             // Klubbchatten (2026-12-02). En raderingsbegäran tömmer meddelandets text och namn (en text kan nämna personen); borttagen-av, rapportens parter och ansvarsraden släpps
             // (alla kolumner är NULL-bara). Rapportens ögonblicksbild (BodySnapshot) rensas för den raderades EGNA inlägg. Ansvarsraden behåller NAMNET (AcceptedByName) som bevis på godkännandet.
             // 1b (Stefan 2026-12-02): en raderad medlems meddelanden FÖRSVINNER ur tråden (DeletedDate sätts, ListMessages visar inte raden). En bild överlever annars en raderingsbegäran:

@@ -1,0 +1,45 @@
+/* /forslag — Förslagslistan. Bygger på Bootstrap-variablerna så att mörkt läge följer med (inga hårdkodade färger). */
+.fl .min-w-0 { min-width: 0; }
+.fl .fl-body { white-space: pre-line; overflow-wrap: anywhere; }
+.fl .fl-excerpt { overflow-wrap: anywhere; }
+.fl .fl-msg { font-size: .875rem; color: var(--bs-secondary-color); }
+.fl .fl-msg.is-error { color: var(--bs-danger-text-emphasis); font-weight: 600; }
+.fl .fl-msg.is-ok { color: var(--bs-success-text-emphasis); }
+.fl .fl-event-date { flex: 0 0 6.5rem; }
+
+/* Status: text i märket, aldrig bara färg. */
+.fl .fl-status { font-weight: 600; }
+.fl .fl-status-new { background: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); }
+.fl .fl-status-considering { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); }
+.fl .fl-status-planned { background: var(--bs-info-bg-subtle); color: var(--bs-info-text-emphasis); }
+.fl .fl-status-built { background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis); }
+.fl .fl-status-rejected { background: var(--bs-secondary-bg-subtle); color: var(--bs-secondary-text-emphasis); }
+
+/* Röstknappen: ett lägesord ("Rösta"/"Röstat"), siffran och aria-pressed — läget syns även utan färg. */
+.fl .fl-vote {
+  flex: 0 0 5rem; width: 5rem; min-height: 5rem; box-sizing: border-box; border-radius: .5rem;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .125rem;
+  font-size: .875rem; font-weight: 700; line-height: 1.2;
+  border: 2px solid var(--bs-primary); background: var(--bs-body-bg); color: var(--bs-primary);
+}
+.fl .fl-vote .fl-vote-count { font-size: 1rem; }
+.fl .fl-vote.is-on { background: var(--bs-primary); color: #fff; }
+.fl .fl-vote:disabled { border-color: var(--bs-border-color); color: var(--bs-secondary-color); background: var(--bs-tertiary-bg); cursor: not-allowed; }
+.fl .fl-vote:focus-visible { outline: 3px solid var(--bs-body-color); outline-offset: 2px; }
+.fl .fl-vote-lg { flex: 0 0 auto; width: auto; min-height: 3.25rem; flex-direction: row; gap: .625rem; padding: 0 1.25rem; font-size: 1rem; }
+
+/* Kommentarer (utseendet följer nyheternas). */
+.fl .fl-avatar {
+  flex: 0 0 2.25rem; width: 2.25rem; height: 2.25rem; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); font-weight: 700; font-size: .875rem;
+}
+.fl .fl-comment { min-width: 0; background: var(--bs-tertiary-bg); border-radius: .5rem; padding: .625rem .875rem; }
+.fl .fl-comment-deleted { border: 1px dashed var(--bs-border-color); background: transparent; }
+.fl .fl-inline { margin-top: .5rem; display: flex; flex-direction: column; gap: .5rem; }
+
+.fl .form-control, .fl .form-select { border-color: var(--bs-secondary-color); }
+
+@media (max-width: 575.98px) {
+  .fl .fl-vote:not(.fl-vote-lg) { flex-basis: 4.25rem; width: 4.25rem; min-height: 4.25rem; }
+  .fl .fl-event-date { flex-basis: 100%; }
+}

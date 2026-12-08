@@ -1,0 +1,72 @@
+@using System.Globalization
+@using HpskSite.Models
+@model SuggestionCommentsModel
+@*
+    Diskussionen på ett förslag: en platt lista, äldst först (utseendet följer nyheternas kommentarer). Servern har redan avgjort namn och knappar (modellen bär inget id och inget namn som tittaren inte får se);
+    vyn visar bara det. Allt som skrivs ut är kodat (@-uttryck, aldrig Html.Raw): texten visas som text med radbrytningar, en länk blir aldrig klickbar. Ingen prompt/confirm/alert: "Ta bort" tar två klick.
+*@
+@{
+    var sv = CultureInfo.GetCultureInfo("sv-SE");
+    string When(DateTime dt) => dt.ToString("d MMM yyyy HH:mm", sv);
+}
+<h2 class="h5 mb-2" id="fl-comments-h">Diskussion · @Model.Rows.Count(r => !r.IsDeleted) @(Model.Rows.Count(r => !r.IsDeleted) == 1 ? "kommentar" : "kommentarer")</h2>
+<p class="visually-hidden" role="status" id="fl-comment-status"></p>
+
+@if (Model.Rows.Count == 0)
+{
+    <p class="text-body-secondary">Ingen har kommenterat än.</p>
+}
+else
+{
+    <ul class="list-unstyled d-flex flex-column gap-3 mb-3">
+        @foreach (var c in Model.Rows)
+        {
+            <li class="d-flex gap-2 align-items-start" data-comment-id="@c.Id" id="kommentar-@c.Id">
+                @if (c.IsDeleted && !Model.Admin)
+                {
+                    <div class="fl-avatar" aria-hidden="true">?</div>
+                    <div class="fl-comment fl-comment-deleted flex-grow-1"><span class="fst-italic text-body-secondary">Kommentaren är borttagen.</span></div>
+                }
+                else
+                {
+                    <div class="fl-avatar" aria-hidden="true">@c.Initials</div>
+                    <div class="fl-comment flex-grow-1 @(c.IsDeleted ? "fl-comment-deleted" : "")">
+                        <div class="small">
+                            <strong>@c.Display</strong>
+                            <span class="text-body-secondary">· <time datetime="@c.CreatedDate.ToString("yyyy-MM-ddTHH:mm")">@When(c.CreatedDate)</time>@(c.EditedDate != null ? " · ändrad" : "")</span>
+                            @if (c.HiddenFromOthers) { <span class="badge text-bg-secondary ms-1">visas utan namn för andra</span> }
+                            @if (c.IsDeleted) { <span class="badge text-bg-secondary ms-1">Borttagen</span> }
+                            @if (c.OpenReports > 0) { <span class="badge text-bg-warning ms-1">@c.OpenReports anmälan</span> }
+                        </div>
+                        <div class="fl-body" data-body>@c.Body</div>
+                        <div class="d-flex flex-wrap gap-3 align-items-center small mt-1">
+                            @if (c.CanEdit) { <button type="button" class="btn btn-link btn-sm p-0" data-fl-act="edit">Ändra</button> }
+                            @if (c.CanDelete) { <button type="button" class="btn btn-link btn-sm p-0" data-fl-act="delete">Ta bort</button> }
+                            @if (c.CanReport) { <button type="button" class="btn btn-link btn-sm p-0" data-fl-act="report">Anmäl</button> }
+                            @if (c.CanRestore) { <button type="button" class="btn btn-link btn-sm p-0" data-fl-act="restore">Återställ</button> }
+                            @if (Model.Admin && c.OpenReports > 0) { <button type="button" class="btn btn-link btn-sm p-0" data-fl-act="handled">Markera som hanterad</button> }
+                            @if (c.CanEdit) { <span class="text-body-secondary">Du kan ändra i 15 minuter.</span> }
+                        </div>
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@if (Model.CanComment)
+{
+    <div class="border-top pt-3">
+        <label class="form-label fw-semibold" for="fl-new-comment">Skriv en kommentar</label>
+        <textarea class="form-control" id="fl-new-comment" rows="3" maxlength="2000" aria-describedby="fl-new-comment-help"></textarea>
+        <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mt-2">
+            <span class="form-text" id="fl-new-comment-help">Kommentarer visas med ditt namn. Skriv inte om enskilda personer eller klubbar. <span id="fl-comment-count">0</span> av 2000 tecken.</span>
+            <button type="button" class="btn btn-primary" id="fl-comment-send">Skicka</button>
+        </div>
+        <p class="fl-msg mt-2 mb-0" id="fl-comment-msg" role="status"></p>
+    </div>
+}
+else if (!string.IsNullOrEmpty(Model.ClosedReason))
+{
+    <p class="text-body-secondary mb-0">@Model.ClosedReason</p>
+}

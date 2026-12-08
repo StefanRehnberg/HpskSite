@@ -361,6 +361,12 @@ namespace HpskSite.Composers
                 HpskSite.Services.SitePages.SiteOwnerAutoEnableHandler>();
             builder.Services.AddHostedService<HpskSite.Services.SitePages.SiteOwnerSchemaGuardHostedService>();
             builder.Services.AddHostedService<HpskSite.Services.SitePages.SiteRetentionHostedService>();
+            // Förslagslistan (/forslag, 2026-12-08): mejl vid anmälan, köns sändare, startkontroll och gallring. Ingen brytare: funktionen är live vid deploy (Stefan 2026-12-08).
+            builder.Services.AddScoped<HpskSite.Services.Suggestions.SuggestionAlerts>();
+            builder.Services.AddScoped<HpskSite.Services.Suggestions.SuggestionNotifier>();
+            builder.Services.AddHostedService<HpskSite.Services.Suggestions.SuggestionNotificationHostedService>();
+            builder.Services.AddHostedService<HpskSite.Services.Suggestions.SuggestionPurgeHostedService>();
+            builder.Services.AddHostedService<HpskSite.Services.Suggestions.SuggestionSchemaGuardHostedService>();
             // Skalplanen B3: varje sparad medlem får en ClubMembership-rad per klubb i egenskaperna, och
             // en klubb som tas bort ur egenskaperna ger Utträdd. Saving läser klubbarna FÖRE sparningen.
             builder.AddNotificationHandler<Umbraco.Cms.Core.Notifications.MemberSavingNotification,
