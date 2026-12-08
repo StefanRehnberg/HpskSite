@@ -598,6 +598,9 @@
             <button class="btn btn-success btn-sm me-1" onclick="approvePendingMember({id})" title="Godkänn">
                 <i class="bi bi-check"></i>
             </button>
+            <button class="btn btn-outline-secondary btn-sm me-1" onclick="remindAdminsAboutPending({id}, this)" title="Skicka påminnelse till klubb- och kretsadmins">
+                <i class="bi bi-bell"></i>
+            </button>
             <button class="btn btn-danger btn-sm" onclick="rejectPendingMember({id})" title="Avvisa">
                 <i class="bi bi-x"></i>
             </button>
@@ -1947,6 +1950,29 @@ function displayPendingApprovals(pendingMembers) {
     `;
 
     container.innerHTML = html;
+}
+
+function remindAdminsAboutPending(memberId, btn) {
+    if (!confirm('Skicka en påminnelse om den väntande medlemmen till alla klubb- och kretsadmins?')) {
+        return;
+    }
+    if (btn) btn.disabled = true;
+
+    const formData = new FormData();
+    const token = document.querySelector('input[name="__RequestVerificationToken"]');
+    if (token) formData.append('__RequestVerificationToken', token.value);
+    formData.append('memberId', memberId);
+
+    fetch('/umbraco/surface/MemberAdmin/RemindAdmins', { method: 'POST', body: formData })
+        .then(r => r.json())
+        .then(data => {
+            alert((data.success ? '✅ ' : '❌ ') + data.message);
+            if (btn && !data.success) btn.disabled = false;
+        })
+        .catch(() => {
+            alert('❌ Nätverksfel.');
+            if (btn) btn.disabled = false;
+        });
 }
 
 function approvePendingMember(memberId) {

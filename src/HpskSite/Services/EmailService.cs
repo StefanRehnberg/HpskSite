@@ -192,9 +192,10 @@ namespace HpskSite.Services
         /// </summary>
         public async Task SendRegistrationNotificationToClubAdminAsync(
             string adminEmail, string adminName, string memberName, string memberEmail, string clubName,
-            int? pendingMemberId = null)
+            int? pendingMemberId = null, bool reminder = false)
         {
-            var subject = $"Ny medlemsregistrering i {clubName}: {memberName}";
+            var subject = (reminder ? "Påminnelse: " : "")
+                + $"Ny medlemsregistrering i {clubName}: {memberName}";
 
             var approveButtonHtml = "";
             if (pendingMemberId.HasValue)
@@ -207,11 +208,16 @@ namespace HpskSite.Services
     <p style=""color: #666; font-size: 13px;""><em>L&#228;nken &#228;r giltig i 7 dagar.</em></p>";
             }
 
+            var reminderHtml = reminder
+                ? "<p><strong>P&#229;minnelse:</strong> den h&#228;r ans&#246;kan v&#228;ntar fortfarande p&#229; godk&#228;nnande.</p>"
+                : "";
+
             var body = $@"
 <html>
 <body>
     <h2>Ny medlemsregistrering i {clubName}</h2>
     <p>Hej {adminName},</p>
+    {reminderHtml}
     <p><strong>{memberName}</strong> vill registrera sig som medlem i <strong>{clubName}</strong> och inv&#228;ntar godk&#228;nnande.</p>
     <p><strong>Namn:</strong> {memberName}<br/>
     <strong>E-post:</strong> {memberEmail}</p>
@@ -231,9 +237,13 @@ namespace HpskSite.Services
         public async Task SendRegistrationNotificationToRegionalAdminAsync(
             string adminEmail, string adminName, string memberName, string memberEmail,
             string clubName, bool hasClubAdmins, List<string> clubAdminNames,
-            int? pendingMemberId = null)
+            int? pendingMemberId = null, bool reminder = false)
         {
-            var subject = $"Ny medlemsregistrering i {clubName}: {memberName}";
+            var subject = (reminder ? "Påminnelse: " : "")
+                + $"Ny medlemsregistrering i {clubName}: {memberName}";
+            var reminderHtml = reminder
+                ? "<p><strong>P&#229;minnelse:</strong> den h&#228;r ans&#246;kan v&#228;ntar fortfarande p&#229; godk&#228;nnande.</p>"
+                : "";
 
             string statusBox;
             if (!hasClubAdmins)
@@ -276,6 +286,7 @@ namespace HpskSite.Services
 <body>
     <h2>Ny medlemsregistrering i {clubName}</h2>
     <p>Hej {adminName},</p>
+    {reminderHtml}
     <p><strong>{memberName}</strong> vill registrera sig som medlem i <strong>{clubName}</strong> och inv&#228;ntar godk&#228;nnande.</p>
     <p><strong>Namn:</strong> {memberName}<br/>
     <strong>E-post:</strong> {memberEmail}</p>

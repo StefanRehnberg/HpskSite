@@ -41,6 +41,7 @@ namespace HpskSite.Controllers
         private readonly MemberDirectoryService _directory;
         private readonly HpskSite.Services.MemberPropertyReader _memberProperties;
         private readonly HpskSite.Services.MemberTokenService _tokens;
+        private readonly HpskSite.Services.Hosting.RateCounterService _rateCounter;
 
         private const string ClubMemberTypeAlias = "hpskClub";
 
@@ -65,9 +66,11 @@ namespace HpskSite.Controllers
             MemberActivityService activity,
             MemberDirectoryService directory,
             HpskSite.Services.MemberPropertyReader memberProperties,
-            HpskSite.Services.MemberTokenService tokens)
+            HpskSite.Services.MemberTokenService tokens,
+            HpskSite.Services.Hosting.RateCounterService rateCounter)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
+            _rateCounter = rateCounter;
             _tokens = tokens;
             _memberProperties = memberProperties;
             _activity = activity;
@@ -1691,6 +1694,93 @@ namespace HpskSite.Controllers
             catch (Exception ex)
             {
                 return Json(new { success = false, message = "Error rejecting member: " + ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// Skickar en påminnelse om en väntande medlem till ALLA klubb- och kretsadmins för
+        /// medlemmens klubb (samma mottagare och mejlmall som vid registreringen).
+        /// Samma behörighet som att godkänna. Spärr: en påminnelse per medlem och 6 timmar.
+        /// </summary>
+        [HttpPost]
+        public async Task<IActionResult> RemindAdmins(int memberId)
+        {
+            if (!await _authService.CanApproveMemberAsync(memberId))
+            {
+                return Json(new { success = false, message = "Åtkomst nekad" });
+            }
+
+            try
+            {
+                var member = _memberService.GetById(memberId);
+                if (member == null || member.IsApproved)
+                {
+                    return Json(new { success = false, message = "Medlemmen väntar inte på godkännande" });
+                }
+
+                var clubId = _memberClubs.GetAllClubIds(member).FirstOrDefault();
+                var club = clubId > 0 ? GetClubsFromStorage().FirstOrDefault(c => c.Id == clubId) : null;
+                if (club == null)
+                {
+                    return Json(new { success = false, message = "Medlemmen har ingen klubb att påminna admins i" });
+                }
+
+                // Spärren tas före utskicket (en dubbelklickad knapp ger ett mejl).
+                if (!_rateCounter.TryClaimOnce($"pending-remind:{memberId}", TimeSpan.FromHours(6)))
+                {
+                    return Json(new { success = false, message = "En påminnelse har redan skickats för den här medlemmen under de senaste 6 timmarna." });
+                }
+
+                List<(string Name, string Email)> Contacts(string group) =>
+                    _memberService.GetMembersInRole(group)
+                        .Where(m => m.ContentType.Alias != ClubMemberTypeAlias && !string.IsNullOrEmpty(m.Email))
+                        .Select(m => ($"{m.GetValue("firstName")} {m.GetValue("lastName")}".Trim(), m.Email))
+                        .ToList();
+
+                var clubAdmins = Contacts($"ClubAdmin_{clubId}");
+                var region = club.RegionalFederation ?? "";
+                var regionalAdmins = string.IsNullOrEmpty(region)
+                    ? new List<(string Name, string Email)>()
+                    : Contacts($"RegionalAdmin_{region}");
+
+                if (!clubAdmins.Any() && !regionalAdmins.Any())
+                {
+                    return Json(new { success = false, message = "Det finns inga klubb- eller kretsadmins att påminna (bara webbadmin kan godkänna)." });
+                }
+
+                var fullName = $"{member.GetValue("firstName")} {member.GetValue("lastName")}".Trim();
+                if (string.IsNullOrEmpty(fullName)) fullName = member.Name ?? member.Email;
+                var clubAdminNames = clubAdmins.Select(a => a.Name).ToList();
+
+                int sent = 0, failed = 0;
+                foreach (var (name, email) in clubAdmins)
+                {
+                    try
+                    {
+                        await _emailService.SendRegistrationNotificationToClubAdminAsync(
+                            email, name, fullName, member.Email, club.Name, member.Id, reminder: true);
+                        sent++;
+                    }
+                    catch (Exception ex) { failed++; Console.WriteLine($"[RemindAdmins] {email}: {ex.Message}"); }
+                }
+                foreach (var (name, email) in regionalAdmins)
+                {
+                    try
+                    {
+                        await _emailService.SendRegistrationNotificationToRegionalAdminAsync(
+                            email, name, fullName, member.Email, club.Name,
+                            clubAdmins.Any(), clubAdminNames, member.Id, reminder: true);
+                        sent++;
+                    }
+                    catch (Exception ex) { failed++; Console.WriteLine($"[RemindAdmins] {email}: {ex.Message}"); }
+                }
+
+                return Json(new { success = sent > 0, sent, failed,
+                    message = sent > 0 ? $"Påminnelse skickad till {sent} admin(s)." : "Inget mejl kunde skickas." });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = "Fel vid utskick: " + ex.Message });
             }
         }
 
