@@ -128,8 +128,10 @@ namespace HpskSite.Tests
         private static byte[] JpegWithOrientation(int w, int h, ushort orientation)
         {
             using var img = new Image<Rgb24>(w, h, new Rgb24(10, 120, 200));
-            img.Metadata.ExifProfile = new ExifProfile();
-            img.Metadata.ExifProfile.SetValue(ExifTag.Orientation, orientation);
+            // ImageSharp 3.2.1 vägrar en tom profil: fyll den först, tilldela sen
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.Orientation, orientation);
+            img.Metadata.ExifProfile = exif;
             using var ms = new MemoryStream(); img.SaveAsJpeg(ms); return ms.ToArray();
         }
 

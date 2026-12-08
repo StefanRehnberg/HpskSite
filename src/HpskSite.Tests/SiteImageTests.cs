@@ -22,9 +22,11 @@ namespace HpskSite.Tests
             using var img = new Image<Rgb24>(w, h, new Rgb24(10, 120, 200));
             if (withGps)
             {
-                img.Metadata.ExifProfile = new ExifProfile();
-                img.Metadata.ExifProfile.SetValue(ExifTag.Make, "SecretCameraMaker");
-                img.Metadata.ExifProfile.SetValue(ExifTag.ImageDescription, "HemligPlats");
+                // ImageSharp 3.2.1 vägrar en tom profil: fyll den först, tilldela sen
+                var exif = new ExifProfile();
+                exif.SetValue(ExifTag.Make, "SecretCameraMaker");
+                exif.SetValue(ExifTag.ImageDescription, "HemligPlats");
+                img.Metadata.ExifProfile = exif;
             }
             using var ms = new MemoryStream(); img.SaveAsJpeg(ms); return ms.ToArray();
         }
