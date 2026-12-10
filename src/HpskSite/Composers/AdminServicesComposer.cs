@@ -350,6 +350,8 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAvailabilityService>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatPushService>();
             builder.Services.AddHostedService<HpskSite.Services.Chat.ChatSweepHostedService>();
+            builder.Services.AddSingleton<HpskSite.Services.Chat.ChatPushNudge>();
+            builder.Services.AddHostedService<HpskSite.Services.Chat.ChatPushNudgeHostedService>();
             builder.Services.AddHostedService<HpskSite.Services.Chat.ChatRetentionHostedService>();
             builder.Services.AddScoped<HpskSite.Services.Training.TrainingProgressStore>();
             builder.Services.AddHostedService<HpskSite.Services.MemberTablesSchemaGuardHostedService>();

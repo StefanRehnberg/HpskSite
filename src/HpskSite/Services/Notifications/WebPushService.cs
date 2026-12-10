@@ -258,7 +258,7 @@ namespace HpskSite.Services.Notifications
         /// Som <see cref="SendToMemberAsync"/> men säger vad som hände per enhet: levererade, misslyckade (ett tillfälligt eller okänt fel, värt ett nytt försök) och borttagna
         /// (Google svarade 404/410: enheten finns inte längre och prenumerationen raderas). Klubbchatten behöver skillnaden: ett utskick där INGEN enhet nåtts ska inte räknas som skickat.
         /// </summary>
-        public async Task<PushSendResult> SendToMemberDetailedAsync(int memberId, string title, string body, string url, string? tag = null)
+        public async Task<PushSendResult> SendToMemberDetailedAsync(int memberId, string title, string body, string url, string? tag = null, bool urgent = false)
         {
             List<WebPushSubscriptionRow> subs;
             using (var scope = _scopeProvider.CreateScope())
@@ -266,10 +266,35 @@ namespace HpskSite.Services.Notifications
                 subs = scope.Database.Fetch<WebPushSubscriptionRow>("SELECT * FROM WebPushSubscription WHERE MemberId = @0", memberId);
                 scope.Complete();
             }
-            return await SendDetailedAsync(subs, title, body, url, tag);
+            return await SendDetailedAsync(subs, title, body, url, tag, urgent);
         }
 
-        private async Task<PushSendResult> SendDetailedAsync(List<WebPushSubscriptionRow> subs, string title, string body, string url, string? tag)
+        /// <summary>Hur länge en brådskande notis (chatt) får vänta hos pushtjänsten om telefonen är avstängd eller utan nät. Efter det är den inte längre värd att visa.</summary>
+        public const int UrgentTtlSeconds = 6 * 60 * 60;
+
+        private static readonly HttpClient UrgentHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+        /// <summary>
+        /// Bygger en brådskande push: <c>Urgency: high</c> och kort TTL. Utan <c>Urgency</c> är en push "normal", och Android (Doze, Samsungs batterihantering) får skjuta upp
+        /// normala push i minuter när telefonen vilar. Biblioteket (WebPush 1.0.12) kan inte sätta rubriken, så den läggs på begäran innan den skickas.
+        /// </summary>
+        public HttpRequestMessage BuildUrgentRequest(PushSubscription subscription, string payload, VapidDetails vapid)
+        {
+            var options = new Dictionary<string, object> { ["vapidDetails"] = vapid, ["TTL"] = UrgentTtlSeconds };
+            var req = _client.GenerateRequestDetails(subscription, payload, options);
+            req.Headers.Remove("Urgency");
+            req.Headers.TryAddWithoutValidation("Urgency", "high");
+            return req;
+        }
+
+        private async Task<System.Net.HttpStatusCode> SendUrgentAsync(PushSubscription subscription, string payload, VapidDetails vapid)
+        {
+            using var req = BuildUrgentRequest(subscription, payload, vapid);
+            using var resp = await UrgentHttp.SendAsync(req);
+            return resp.StatusCode;
+        }
+
+        private async Task<PushSendResult> SendDetailedAsync(List<WebPushSubscriptionRow> subs, string title, string body, string url, string? tag, bool urgent = false)
         {
             var vapid = Vapid();
             if (vapid == null || subs == null || subs.Count == 0) return new PushSendResult(subs?.Count ?? 0, 0, 0, 0);
@@ -283,8 +308,23 @@ namespace HpskSite.Services.Notifications
             {
                 try
                 {
-                    await _client.SendNotificationAsync(new PushSubscription(s.Endpoint, s.P256dh, s.Auth), payload, vapid);
-                    sent++;
+                    var sub = new PushSubscription(s.Endpoint, s.P256dh, s.Auth);
+                    if (urgent)
+                    {
+                        var status = await SendUrgentAsync(sub, payload, vapid);
+                        if ((int)status >= 200 && (int)status < 300) sent++;
+                        else if ((int)status == 404 || (int)status == 410) expired.Add(s.Endpoint);
+                        else
+                        {
+                            failed++;
+                            _logger.LogWarning("WebPush send failed ({Status})", status);
+                        }
+                    }
+                    else
+                    {
+                        await _client.SendNotificationAsync(sub, payload, vapid);
+                        sent++;
+                    }
                 }
                 catch (WebPushException ex)
                 {

@@ -5,11 +5,12 @@ namespace HpskSite.Services.Chat
     /// <summary>
     /// Pushreglerna för klubbchatten (1a), rena funktioner. Notisen är SAMLAD per kanal ("3 nya i Hela klubben", aldrig ett push per meddelande)
     /// och bär aldrig meddelandetexten. Ledande kant: första nya efter en tyst period går direkt. Släpande kant: kom fler inom
-    /// <see cref="MinGap"/> väntar de och går som ETT samlat push när spärren släppt.
+    /// <see cref="MinGap"/> väntar de och går som ETT samlat push när spärren släppt (<see cref="ChatPushNudge"/> väcker utskicket igen när spärren gått ut,
+    /// så de väntar sekunder, inte till nästa minutvarv). Stefan 2026-12-10: så nära Signal/WhatsApp som möjligt, därför tre sekunder; notisen ersätter den förra (samma tag).
     /// </summary>
     public static class ChatPushRules
     {
-        public static readonly TimeSpan MinGap = TimeSpan.FromMinutes(10);
+        public static readonly TimeSpan MinGap = TimeSpan.FromSeconds(3);
         public const int MaxPerRound = 200;
 
         public static ChatPushDecision Decide(bool muted, bool topicOn, bool hasSubscription, int newCount, DateTime? lastPushAt, DateTime now)

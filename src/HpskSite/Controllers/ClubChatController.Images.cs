@@ -83,6 +83,7 @@ namespace HpskSite.Controllers
                     if (!res.Linked) return Fail("Bilden kunde inte skickas. Försök igen.", "image");
                 }
                 _store.AdvanceMarker(channelId, g.MemberId, res.MessageId);
+                if (!res.Duplicate) _pushNudge.Poke();   // pushen går inom sekunder, inte vid nästa minutvarv
                 var row = _store.GetMessage(res.MessageId);
                 if (row == null) return Fail("Meddelandet kunde inte sparas.");
                 var images = _store.ImagesFor(channelId, new[] { res.MessageId });

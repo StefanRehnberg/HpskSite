@@ -31,7 +31,7 @@ namespace HpskSite.Tests
         [Fact]
         public void Slapande_kant_inom_spärren_vantar()
         {
-            Assert.Equal(ChatPushDecision.Throttled, ChatPushRules.Decide(false, true, true, 4, Now.AddMinutes(-3), Now));
+            Assert.Equal(ChatPushDecision.Throttled, ChatPushRules.Decide(false, true, true, 4, Now.AddSeconds(-1), Now));
             Assert.Equal(ChatPushDecision.Send, ChatPushRules.Decide(false, true, true, 4, Now - ChatPushRules.MinGap, Now));
         }
 

@@ -84,8 +84,15 @@ namespace HpskSite.Services.Chat
                     catch (Exception ex) { _logger.LogWarning(ex, "Mejl om förfallen chattöverlämning {DelegationId} misslyckades.", d.Id); }
                 }
             }
-            var sent = await sp.GetRequiredService<ChatPushService>().RunOnceAsync(now, ct);
-            if (sent > 0) _logger.LogInformation("Klubbchatten: {Sent} push skickade.", sent);
+            // Samma lås som det direkta utskicket (ChatPushNudgeHostedService): ett utskick körs aldrig två gånger samtidigt. Upptaget = det direkta utskicket gör jobbet.
+            using (var pushLease = await dbLock.TryAcquireAsync(ChatPushNudgeHostedService.LockName, TimeSpan.FromSeconds(5), ct))
+            {
+                if (pushLease != null)
+                {
+                    var sent = await sp.GetRequiredService<ChatPushService>().RunOnceAsync(now, ct);
+                    if (sent > 0) _logger.LogInformation("Klubbchatten: {Sent} push skickade.", sent);
+                }
+            }
 
             // Eskaleringen räcker en gång i kvarten (fristen räknas i dagar).
             if (now - _lastEscalationCheck >= TimeSpan.FromMinutes(15))

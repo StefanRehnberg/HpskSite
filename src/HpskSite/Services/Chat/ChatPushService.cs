@@ -28,10 +28,14 @@ namespace HpskSite.Services.Chat
         }
 
         /// <summary>Ett varv. Returnerar antalet skickade push.</summary>
-        public async Task<int> RunOnceAsync(DateTime now, CancellationToken ct = default)
+        public async Task<int> RunOnceAsync(DateTime now, CancellationToken ct = default) => (await RunRoundAsync(now, ct)).Sent;
+
+        /// <summary>Ett varv. <c>Waiting</c> = någon mottagare väntar på spärren eller på ett nytt försök, så utskicket ska köras igen om en stund.</summary>
+        public async Task<ChatPushRound> RunRoundAsync(DateTime now, CancellationToken ct = default)
         {
-            if (!_push.IsConfigured) return 0;
+            if (!_push.IsConfigured) return new ChatPushRound(0, false);
             int sent = 0;
+            bool waiting = false;
             foreach (var ch in _store.ChannelsNeedingPush())
             {
                 if (ct.IsCancellationRequested || sent >= ChatPushRules.MaxPerRound) break;
@@ -71,8 +75,9 @@ namespace HpskSite.Services.Chat
                     if (attempt > ChatPushRules.MaxAttempts) continue;
                     try
                     {
+                        // urgent: Urgency high + kort TTL, annars skjuter Android upp en "normal" push i minuter när telefonen vilar.
                         var res = await _push.SendToMemberDetailedAsync(id, "Klubbchatt", ChatPushRules.Text(channelLabel, fresh),
-                            $"/klubbchatt?clubId={ch.OwnerId}#vy=kanal&id={ch.Id}", ChatPushRules.Tag(ch.Id));
+                            $"/klubbchatt?clubId={ch.OwnerId}#vy=kanal&id={ch.Id}", ChatPushRules.Tag(ch.Id), urgent: true);
                         var judgement = ChatPushRules.Judge(res.Delivered, res.Failed, attempt);
                         // En rad per medlem och utskick: hur många enheter som nåddes. Utan den syns inte om en push försvann på vägen (tidigare räknades ett misslyckat utskick som skickat).
                         if (judgement == ChatPushRules.SendJudgement.Delivered && res.Failed == 0 && res.Expired == 0)
@@ -91,8 +96,11 @@ namespace HpskSite.Services.Chat
                     catch (Exception ex) { _logger.LogWarning(ex, "Chattpush till medlem {MemberId} i kanal {ChannelId} misslyckades.", id, ch.Id); }
                 }
                 if (ChatPushRules.CanAdvancePushedUpTo(decisions)) _store.SetPushedUpTo(ch.Id, ch.LastMessageId);
+                else waiting = true;
             }
-            return sent;
+            return new ChatPushRound(sent, waiting);
         }
     }
+
+    public sealed record ChatPushRound(int Sent, bool Waiting);
 }

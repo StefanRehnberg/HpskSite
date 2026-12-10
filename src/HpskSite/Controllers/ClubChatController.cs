@@ -47,16 +47,18 @@ namespace HpskSite.Controllers
         private readonly ClubService _clubs;
         private readonly DpaAcceptanceService _dpa;
         private readonly ChatAudiences _audiences;
+        private readonly ChatPushNudge _pushNudge;
 
         public ClubChatController(IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory,
             ServiceContext services, AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
             IMemberManager members, IMemberService memberService, ChatStore store, ChatActors actors, ChatAlerts alerts, RateCounterService rate,
             SiteSettingService settings, ChatAvailabilityService availability, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
             ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService, WebPushService pushSubscriptions,
-            ChatImageStorage images, IConfiguration config, ILogger<ClubChatController> logger, ClubService clubs, DpaAcceptanceService dpa, ChatAudiences audiences)
+            ChatImageStorage images, IConfiguration config, ILogger<ClubChatController> logger, ClubService clubs, DpaAcceptanceService dpa, ChatAudiences audiences,
+            ChatPushNudge pushNudge)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
-            _clubs = clubs; _dpa = dpa; _audiences = audiences;
+            _clubs = clubs; _dpa = dpa; _audiences = audiences; _pushNudge = pushNudge;
             _members = members; _memberService = memberService; _store = store; _actors = actors; _alerts = alerts; _rate = rate;
             _settings = settings; _availability = availability; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs; _pushService = pushService; _pushSubscriptions = pushSubscriptions;
             _images = images; _config = config; _logger = logger;
@@ -483,6 +485,7 @@ namespace HpskSite.Controllers
 
             var res = _store.Post(channelId, g.MemberId, g.Viewer!.DisplayName, text, nonce);
             _store.AdvanceMarker(channelId, g.MemberId, res.MessageId);
+            if (!res.Duplicate) _pushNudge.Poke();   // pushen går inom sekunder, inte vid nästa minutvarv
             var row = _store.GetMessage(res.MessageId);
             if (row == null) return Fail("Meddelandet kunde inte sparas.");
             return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), null, PicturesOf(new[] { g.MemberId })) });
