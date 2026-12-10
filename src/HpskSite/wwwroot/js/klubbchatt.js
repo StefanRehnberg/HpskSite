@@ -659,7 +659,7 @@
                 cur.dividerPlaced = true;
                 want('unread', '1', function () { return h('div', { class: 'kc-day kc-newdiv', role: 'separator', text: 'Nya meddelanden' }); });
             }
-            want('m' + m.id, JSON.stringify(m), function () { return messageEl(m); });
+            want('m' + m.id, JSON.stringify(m) + (cur.canWrite ? 'w' : ''), function () { return messageEl(m); });
         });
         Object.keys(cache).forEach(function (k) { if (!used[k]) delete cache[k]; });
         // Stäm av barnlistan mot önskad ordning: ett element som redan står rätt rörs inte.
@@ -676,6 +676,7 @@
         // Systemraden (till exempel "Per Holm ur styrelsen har gått med för att ta över ansvaret.") är en rad för alla i kanalen, ingen bubbla.
         if (m.isSystem) return h('div', { class: 'kc-sysrow', 'data-id': m.id, role: 'status' }, h('span', { text: m.body }), h('span', { class: 'kc-help ms-2', text: m.time }));
         var menuItems = [];
+        var canReply = !!(S.cur && S.cur.canWrite);
         // Reaktioner: samma fem som nyheterna och Träningsmatcherna (hjärtat = gilla) som en rad överst i menyn. Egen reaktion igen = ta bort. Bara andras meddelanden.
         if (m.canReact) {
             var row = h('div', { class: 'kc-emoji-row', role: 'group', 'aria-label': 'Reagera på meddelandet' });
@@ -684,8 +685,9 @@
                     onclick: function () { react(m, k[0]); } }));
             });
             menuItems.push(h('li', null, row));
-            if (m.canEdit || m.canReport || m.canDelete) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
+            if (canReply || m.canEdit || m.canReport || m.canDelete) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
         }
+        if (canReply) menuItems.push(h('li', null, h('button', { class: 'dropdown-item', type: 'button', 'data-reply': m.id, text: 'Svara', onclick: function () { startReply(m); } })));
         if (m.canEdit) menuItems.push(h('li', null, h('button', { class: 'dropdown-item', type: 'button', 'data-edit': m.id, text: 'Redigera', onclick: function () { editMessage(m); } })));
         if (m.canEdit && (m.canReport || m.canDelete)) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
         if (m.canReport) menuItems.push(h('li', null, h('button', { class: 'dropdown-item', type: 'button', text: 'Rapportera', onclick: function () { reportDialog(m); } })));
@@ -705,9 +707,37 @@
         var head = m.isOwn ? h('div', { class: 'kc-head' }, meta, av, more) : h('div', { class: 'kc-head' }, av, meta, more);
         return h('div', { class: 'kc-msg' + (m.isOwn ? ' own' : '') + (m.isSystem ? ' sys' : ''), 'data-id': m.id },
             h('div', { class: 'kc-body' }, head,
+                m.replyTo ? quoteEl(m.replyTo) : null,
                 m.body ? linkedText(m.body) : null,
                 m.image ? imageEl(m) : null,
                 reactionPills(m)));
+    }
+
+    // Svar: citatet överst i bubblan. Innehållet kommer färdigprövat från servern (historikgolv, borttaget, maskade namn); klienten visar bara det den får.
+    function quoteEl(q) {
+        var visible = q.state === 'Visible';
+        var label = visible ? q.snippet || '' : (q.state === 'BeforeHistory' ? 'Ett äldre meddelande' : 'Meddelandet är borttaget');
+        var el = h('div', { class: 'kc-quote' + (visible ? '' : ' gone'), 'data-quote': q.id },
+            visible ? h('b', { text: q.authorName }) : null, h('span', { text: label }));
+        if (visible) {
+            el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', 'Gå till meddelandet från ' + q.authorName);
+            var jump = function () {
+                var target = document.querySelector('#kcScroll .kc-msg[data-id="' + q.id + '"]');
+                if (!target) { showMsg('Det äldre meddelandet är inte laddat. Välj Visa äldre först.'); return; }
+                target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                target.classList.add('kc-flash'); setTimeout(function () { target.classList.remove('kc-flash'); }, 1600);
+            };
+            el.addEventListener('click', jump);
+            el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump(); } });
+        }
+        return el;
+    }
+
+    function startReply(m) {
+        var cur = S.cur; if (!cur) return;
+        cur.reply = { id: m.id, name: m.isOwn ? 'dig själv' : m.authorName, snippet: m.body ? m.body.slice(0, 140) : (m.image ? 'Bild' : '') };
+        if (cur.drawReply) cur.drawReply();
+        var ta = $('kcText'); if (ta) ta.focus();
     }
 
     // Länkar i text: bara http(s), byggda som DOM-noder (aldrig innerHTML), så text förblir text. Skiljetecken i slutet (. , ! ? ) ;) hör inte till adressen.
@@ -801,6 +831,16 @@
         var fileInput = h('input', { type: 'file', id: 'kcImageInput', accept: 'image/jpeg,image/png,image/webp', class: 'd-none', 'aria-label': 'Välj en bild' });
         var attach = h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcAttach', text: 'Lägg till bild' });
         var preview = h('div', { id: 'kcImagePreview' });
+        // Svarsfältet ovanför skrivrutan: "Svarar Per Holm" + utdrag + Avbryt. Ett svar följer bara med en textmeddelande (en bild skickas utan svar).
+        var replyBar = h('div', { id: 'kcReplyBar' });
+        cur.reply = null;
+        cur.drawReply = function () {
+            clear(replyBar);
+            if (!cur.reply) return;
+            replyBar.appendChild(h('div', { class: 'kc-replybar d-flex gap-2 align-items-center mb-2' },
+                h('div', { class: 'flex-grow-1', style: 'min-width:0' }, h('div', { class: 'small fw-semibold', text: 'Svarar ' + cur.reply.name }), h('div', { class: 'small text-truncate kc-help', text: cur.reply.snippet })),
+                h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', id: 'kcReplyCancel', 'aria-label': 'Avbryt svaret', text: 'Avbryt', onclick: function () { cur.reply = null; cur.drawReply(); } })));
+        };
         function clearPicked() { if (picked) URL.revokeObjectURL(picked.url); picked = null; clear(preview); fileInput.value = ''; btn.disabled = false; }
         function drawPreview(progressBar) {
             clear(preview);
@@ -833,6 +873,7 @@
                 if (!r.success) { if (!r.aborted) showMsg(r.message || 'Meddelandet gick inte iväg.'); if (picked) drawPreview(); return; }
                 showMsg('');
                 ta.value = ''; writeDraft(''); counter.textContent = ''; pendingNonce = nonce();
+                cur.reply = null; cur.drawReply();
                 clearPicked();
                 cur.sig = '';           // tvinga omritning
                 fetchLatest(false).then(function () { var s = scroller(); if (s) s.scrollTop = s.scrollHeight; });
@@ -844,10 +885,11 @@
                 drawPreview(bar);
                 uploadImage(cur.id, picked.blob, picked.name, text, pendingNonce, function (p) { var el = $('kcImageProgress'); if (el) el.style.width = Math.round(p * 100) + '%'; }).then(done);
             } else {
-                post('Send', { channelId: cur.id, body: text, nonce: pendingNonce }).then(done);
+                post('Send', { channelId: cur.id, body: text, nonce: pendingNonce, replyTo: cur.reply ? cur.reply.id : 0 }).then(done);
             }
         });
         box.appendChild(h('label', { class: 'kc-help d-block mb-1', for: 'kcText', text: 'Skriv till ' + writeTo }));
+        box.appendChild(replyBar);
         box.appendChild(ta);
         box.appendChild(preview);
         box.appendChild(fileInput);

@@ -318,7 +318,7 @@ COMMIT TRANSACTION;", channelId, kind, responsibleMemberId, acceptedByMemberId, 
         /// Sparar ett meddelande och flyttar kanalens LastMessageId, i EN transaktion. Samma (kanal, författare, nonce) två gånger
         /// ger det första meddelandets id och <c>Duplicate = true</c> — ingen dubbelpost vid en dubbeltryckning eller ett omförsök.
         /// </summary>
-        public ChatPostResult Post(int channelId, int authorMemberId, string authorName, string body, string? nonce)
+        public ChatPostResult Post(int channelId, int authorMemberId, string authorName, string body, string? nonce, int? replyToMessageId = null)
         {
             using var db = _open();
             if (!string.IsNullOrEmpty(nonce))
@@ -330,10 +330,10 @@ COMMIT TRANSACTION;", channelId, kind, responsibleMemberId, acceptedByMemberId, 
             {
                 var id = db.ExecuteScalar<int>($@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
-INSERT INTO ClubChatMessage (ChannelId, AuthorMemberId, AuthorName, Body, ClientNonce) VALUES (@0, @1, @2, @3, @4);
+INSERT INTO ClubChatMessage (ChannelId, AuthorMemberId, AuthorName, Body, ClientNonce, ReplyToMessageId) VALUES (@0, @1, @2, @3, @4, @5);
 {AdvanceLastMessageSql}
 COMMIT TRANSACTION;
-SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, body, string.IsNullOrEmpty(nonce) ? null : nonce);
+SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, body, string.IsNullOrEmpty(nonce) ? null : nonce, replyToMessageId);
                 return new ChatPostResult(id, false);
             }
             catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627 && !string.IsNullOrEmpty(nonce))
@@ -342,6 +342,25 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);", channelId, authorMemberId, authorName, b
                 var id = db.First<int>("SELECT Id FROM ClubChatMessage WHERE ChannelId = @0 AND AuthorMemberId = @1 AND ClientNonce = @2", channelId, authorMemberId, nonce);
                 return new ChatPostResult(id, true);
             }
+        }
+
+        /// <summary>
+        /// Meddelanden som andra svarar på, i EN fråga per kanal (aldrig ett id från en annan kanal). Tar med borttagna och dolda — det är anroparen
+        /// (<see cref="ChatReplyRules.Resolve"/>) som avgör vad som lämnas ut. Bilden räknas med så att ett bildsvar kan visas som "Bild".
+        /// </summary>
+        public Dictionary<int, (ChatMessageRow Row, bool HasImage)> QuotedMessages(int channelId, IReadOnlyCollection<int> ids)
+        {
+            var result = new Dictionary<int, (ChatMessageRow, bool)>();
+            if (ids.Count == 0) return result;
+            using var db = _open();
+            foreach (var chunk in ids.Distinct().Chunk(1000))
+            {
+                foreach (var r in db.Fetch<ChatMessageRow>("SELECT * FROM ClubChatMessage WHERE ChannelId = @0 AND Id IN (@1)", channelId, chunk))
+                    result[r.Id] = (r, false);
+                var withImage = db.Fetch<int>("SELECT MessageId FROM ClubChatImage WHERE ChannelId = @0 AND MessageId IN (@1) AND DeletedDate IS NULL", channelId, chunk);
+                foreach (var m in withImage) if (result.TryGetValue(m, out var v)) result[m] = (v.Item1, true);
+            }
+            return result;
         }
 
         public ChatMessageRow? GetMessage(int messageId)

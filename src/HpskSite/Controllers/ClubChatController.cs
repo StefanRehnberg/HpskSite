@@ -369,11 +369,12 @@ namespace HpskSite.Controllers
             var reported = _store.ReportedMessageIds(rows.Where(r => r.AuthorMemberId == g.MemberId).Select(r => r.Id));
             var pictures = PicturesOf(rows.Where(r => r.Kind != "System" && r.AuthorMemberId.HasValue && !left.Contains(r.AuthorMemberId.Value)).Select(r => r.AuthorMemberId!.Value));
             var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
+            var quotes = QuotesFor(channelId, rows, floor);
 
             return Json(new
             {
                 success = true,
-                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures, reported, reactions.TryGetValue(r.Id, out var rx) ? rx : null)),
+                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures, reported, reactions.TryGetValue(r.Id, out var rx) ? rx : null, quotes)),
                 hasOlder,
                 lastMessageId = g.Channel.LastMessageId,
                 lastReadId = marker?.LastReadMessageId ?? 0,
@@ -420,14 +421,43 @@ namespace HpskSite.Controllers
             return result;
         }
 
-        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null)
+        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null)
         {
             var name = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName;
-            return DtoOf(r, g, name, image, pictures, reported, reactions);
+            return DtoOf(r, g, name, image, pictures, reported, reactions, quotes);
         }
 
-        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null) => new
+        /// <summary>
+        /// Citaten för ett urval meddelanden, i EN fråga. Alla regler (historikgolv, borttaget, maskade namn) ligger i <see cref="ChatReplyRules.Resolve"/>.
+        /// Ett svar vars mål inte längre finns (gallrat) får ett citat som "borttaget", aldrig ett fel.
+        /// </summary>
+        private Dictionary<int, ChatQuote> QuotesFor(int channelId, IEnumerable<ChatMessageRow> rows, DateTime floor)
         {
+            var ids = rows.Where(r => r.ReplyToMessageId.HasValue).Select(r => r.ReplyToMessageId!.Value).Distinct().ToList();
+            var result = new Dictionary<int, ChatQuote>();
+            if (ids.Count == 0) return result;
+            var found = _store.QuotedMessages(channelId, ids);
+            var authors = found.Values.Where(v => v.Row.AuthorMemberId.HasValue).Select(v => v.Row.AuthorMemberId!.Value).Distinct().ToList();
+            var left = authors.Count == 0 ? new HashSet<int>() : _roster.LeftMemberIds(_store.GetChannel(channelId)?.OwnerId ?? 0, authors);
+            foreach (var id in ids)
+            {
+                if (!found.TryGetValue(id, out var f)) { result[id] = new ChatQuote(id, ChatQuoteState.Removed, null, null); continue; }
+                var q = f.Row;
+                result[id] = ChatReplyRules.Resolve(id, q.Kind == "System", q.CreatedDate, q.DeletedDate != null || q.HiddenDate != null, q.AuthorName,
+                    q.AuthorMemberId.HasValue && left.Contains(q.AuthorMemberId.Value), q.Body, f.HasImage, floor);
+            }
+            return result;
+        }
+
+        private static object? QuoteDto(int? replyTo, Dictionary<int, ChatQuote>? quotes)
+        {
+            if (!replyTo.HasValue || quotes == null || !quotes.TryGetValue(replyTo.Value, out var q)) return null;
+            return new { id = q.Id, state = q.State.ToString(), authorName = q.AuthorName, snippet = q.Snippet };
+        }
+
+        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null) => new
+        {
+            replyTo = QuoteDto(r.ReplyToMessageId, quotes),
             id = r.Id,
             authorName,
             authorPicture = r.Kind != "System" && r.AuthorMemberId.HasValue && pictures != null && pictures.TryGetValue(r.AuthorMemberId.Value, out var pic) ? pic : null,
@@ -471,7 +501,7 @@ namespace HpskSite.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanWrite per anrop")]
-        public async Task<IActionResult> Send(int channelId, string? body, string? nonce)
+        public async Task<IActionResult> Send(int channelId, string? body, string? nonce, int replyTo = 0)
         {
             var g = await ChannelGateAsync(channelId);
             if (g.Error != null) return g.Error;
@@ -486,12 +516,20 @@ namespace HpskSite.Controllers
             if (check != ChatBodyCheck.Ok) return Fail(check == ChatBodyCheck.Empty ? "Skriv något först." : "Meddelandet är för långt (högst 2000 tecken).");
             if (nonce != null && nonce.Length > 40) nonce = nonce[..40];
 
-            var res = _store.Post(channelId, g.MemberId, g.Viewer!.DisplayName, text, nonce);
+            // Svar: målet prövas mot kanalen och skribentens historikgolv. Går det inte (borttaget, gallrat, annan kanal) sparas meddelandet ändå, utan koppling.
+            int? replyId = null;
+            if (replyTo > 0)
+            {
+                var target = _store.GetMessage(replyTo);
+                if (target != null && ChatReplyRules.CanReplyTo(channelId, target.ChannelId, target.Kind == "System", target.DeletedDate != null || target.HiddenDate != null, target.CreatedDate, FloorFor(g.Viewer!, g.View!)))
+                    replyId = replyTo;
+            }
+            var res = _store.Post(channelId, g.MemberId, g.Viewer!.DisplayName, text, nonce, replyId);
             _store.AdvanceMarker(channelId, g.MemberId, res.MessageId);
             if (!res.Duplicate) _pushNudge.Poke();   // pushen går inom sekunder, inte vid nästa minutvarv
             var row = _store.GetMessage(res.MessageId);
             if (row == null) return Fail("Meddelandet kunde inte sparas.");
-            return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), null, PicturesOf(new[] { g.MemberId })) });
+            return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), null, PicturesOf(new[] { g.MemberId }), null, null, QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!))) });
         }
 
         [HttpPost]
@@ -523,7 +561,7 @@ namespace HpskSite.Controllers
                 var row = _store.GetMessage(messageId);
                 if (row == null) return Fail("Meddelandet finns inte.", "notfound");
                 var images = _store.ImagesFor(channelId, new List<int> { messageId });
-                return Json(new { success = true, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(messageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), _store.ReportedMessageIds(new[] { messageId }), _store.ReactionsFor(channelId, new List<int> { messageId }, g.MemberId).GetValueOrDefault(messageId)) });
+                return Json(new { success = true, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(messageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), _store.ReportedMessageIds(new[] { messageId }), _store.ReactionsFor(channelId, new List<int> { messageId }, g.MemberId).GetValueOrDefault(messageId), QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!))) });
             }
             return res switch
             {
