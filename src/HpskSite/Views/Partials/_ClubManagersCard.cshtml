@@ -104,7 +104,7 @@
     function managersCell(r) {
         if (r.state === 'closed') return (r.managers.length ? esc(r.managers.map(m => m.name).join(', ')) + ' ' : '') + '<span class="badge bg-success">Tillsatt</span>';
         if (r.state === 'partial') return esc(r.managers.map(m => m.name).join(', ')) + ' <span class="badge bg-primary">Utsedd</span>';
-        return '<span class="badge bg-warning text-dark">Saknas</span>';
+        return '<span class="badge bg-warning text-dark">Saknas</span><div class="small text-muted">Medlemmar kan önska</div>';
     }
     function wishesCell(r) {
         const n = r.wishes.length;

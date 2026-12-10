@@ -1062,6 +1062,10 @@ namespace HpskSite.Controllers
                 // Bara sajtadmin lägger en tävling i den nationella menyn (Stefan 2026-10-13).
                 if (!isSiteAdmin) request.Fields?.Remove("addToMenu");
 
+                // Tävlingsledare vald ur registret i guiden ("Välj tävlingsledare ur registret") blir också tävlingsledare som person,
+                // inte bara en text — annars säger sidan "Saknas" tills någon klickar i personen igen under Hantera tävlingsledare.
+                var pickedManagerIds = ReadPickedManagerIds(request.Fields);
+
                 // Tävlingen skapas genom lagringen och fältpåsen genom den gemensamma regeln (C3-planen S5b).
                 // Synlig om inte formuläret säger annat; namn och gren sätts sist, ur de prövade värdena.
                 var created = _competitions.Create(seriesId, competitionName, c =>
@@ -1069,6 +1073,7 @@ namespace HpskSite.Controllers
                     c.IsVisible = true;
                     c.IsDraft = true;   // dold tills arrangören trycker Publicera (kretsutlysningen F1); ett tillståndsfält som aldrig kommer ur formuläret
                     HpskSite.Services.Competitions.CompetitionFieldBag.Apply(c, request.Fields, CreateHandledElsewhere);
+                    if (pickedManagerIds.Count > 0) c.CompetitionManagers = Newtonsoft.Json.JsonConvert.SerializeObject(pickedManagerIds);
                     c.CompetitionType = competitionTypeId;
                     c.CompetitionName = competitionName;
                 });
@@ -1931,6 +1936,24 @@ namespace HpskSite.Controllers
             {
                 Console.WriteLine($"Could not create Resultat page for competition {competition.Id} (type {competitionType}): {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Medlems-id från guidens dolda fält <c>competitionManagerIds</c> ("12,34"). Bara medlemmar som finns, högst 20, utan dubbletter —
+        /// ett påhittat id ger ingen rättighet till någon som inte finns.
+        /// </summary>
+        private List<int> ReadPickedManagerIds(Dictionary<string, object>? fields)
+        {
+            var result = new List<int>();
+            if (fields == null || !fields.TryGetValue("competitionManagerIds", out var raw) || raw == null) return result;
+            foreach (var part in raw.ToString()!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!int.TryParse(part, out var id) || id <= 0 || result.Contains(id)) continue;
+                if (_memberService.GetById(id) == null) continue;
+                result.Add(id);
+                if (result.Count >= 20) break;
+            }
+            return result;
         }
 
         /// <summary>Nycklar som skapandet sköter själv och som fältpåsen inte ska skriva (C3-planen S5b).</summary>

@@ -206,7 +206,7 @@ namespace HpskSite.CompetitionTypes.Precision.Services
                     Label = "Tävlingsledare",
                     FieldType = "text",
                     Section = "Kontakt",
-                    IsRequired = true,
+                    IsRequired = false,
                     Order = 1
                 },
                 new EditableFieldDefinition
@@ -278,7 +278,8 @@ namespace HpskSite.CompetitionTypes.Precision.Services
             {
                 "competitionName" => ValidateString(value, "Tävlingsnamn", 1, 200),
                 "venue" => ValidateString(value, "Plats", 1, 200),
-                "competitionDirector" => ValidateString(value, "Tävlingsledare", 1, 200),
+                // Frivilligt: medlemmar kan önska bli tävlingsledare, så namnet behöver inte finnas när tävlingen skapas.
+                "competitionDirector" => string.IsNullOrWhiteSpace(value?.ToString()) ? null : ValidateString(value, "Tävlingsledare", 1, 200),
                 "contactEmail" => ValidateEmail(value),
                 "contactPhone" => ValidatePhone(value),
                 "maxParticipants" => ValidatePositiveInt(value, "Max antal deltagare"),

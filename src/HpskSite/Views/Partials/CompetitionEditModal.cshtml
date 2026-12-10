@@ -722,8 +722,9 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                     </div>
 
                     <div class="mb-3">
-                        <label for="edit_competitionDirector" class="form-label">Tävlingsledare <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="edit_competitionDirector" name="competitionDirector" value="@compDirector" required>
+                        <label for="edit_competitionDirector" class="form-label">Tävlingsledare</label>
+                        <input type="text" class="form-control" id="edit_competitionDirector" name="competitionDirector" value="@compDirector">
+                        <div class="form-text">Frivilligt. Lämna tomt om medlemmar ska få önska att bli tävlingsledare.</div>
                     </div>
 
                     <div class="row">

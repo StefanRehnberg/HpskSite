@@ -4,6 +4,13 @@
 (function () {
     var PREFIXES = ['wizard_', 'edit_', 'springEdit_'];
     var cache = {}; // clubId -> [{id,name,email,phone}]
+    // Var den valda personen läggs som tävlingsledare. Guiden har ingen väljare, så där skapas ett dolt fält som
+    // CreateCompetition läser (competitionManagerIds); redigeringsmodalerna har sitt dolda fält och sina badges.
+    var MANAGER_TARGETS = {
+        'wizard_': { field: 'wizard_competitionManagerIds', badges: null, createHidden: true },
+        'edit_': { field: 'edit_competitionManagerIds', badges: 'selectedManagersBadges' },
+        'springEdit_': { field: 'springEdit_competitionManagers_ids', badges: 'springEdit_managerBadges' }
+    };
 
     function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
 
@@ -38,7 +45,7 @@
         wrap.innerHTML =
             '<label for="' + prefix + 'directorPick" class="form-label">Välj tävlingsledare ur registret</label>' +
             '<select class="form-select" id="' + prefix + 'directorPick"></select>' +
-            '<div class="form-text">Fyller i tävlingsledarens namn, e-post och telefon. Du kan ändra uppgifterna eller skriva in någon annan nedan.</div>';
+            '<div class="form-text">Fyller i namn, e-post och telefon och lägger till personen som tävlingsledare (kan hantera tävlingen). Du kan ändra uppgifterna eller skriva in någon annan nedan.</div>';
         var anchor = dir.closest('.mb-3') || dir.parentElement;
         anchor.parentElement.insertBefore(wrap, anchor);
         var sel = wrap.querySelector('select');
@@ -62,10 +69,42 @@
         sel.addEventListener('focus', refresh);
         sel.addEventListener('mousedown', refresh);
         if (clubSel) clubSel.addEventListener('change', function () { loadedFor = null; refresh(); });
+        // Personen som väljs blir också tävlingsledare (som i "Hantera tävlingsledare"), inte bara text. Annars säger sidan
+        // "Saknas" tills man klickar i samma person en gång till. Byter man person tas den förra bort igen — men bara om
+        // det var rullgardinen som lade till den.
+        var target = MANAGER_TARGETS[prefix];
+        var lastAdded = null;
+        function readIds(field) {
+            return (field.value || '').split(',').map(function (x) { return parseInt(x, 10); }).filter(function (x) { return !isNaN(x); });
+        }
+        function managerField() {
+            var f = document.getElementById(target.field);
+            if (f || !target.createHidden) return f;
+            f = document.createElement('input');
+            f.type = 'hidden'; f.id = target.field; f.name = 'competitionManagerIds';
+            wrap.appendChild(f);
+            if (dir.form) dir.form.addEventListener('reset', function () { f.value = ''; lastAdded = null; });
+            return f;
+        }
+        function addAsManager(memberId) {
+            var f = managerField();
+            if (!f) return;
+            var ids = readIds(f);
+            if (lastAdded !== null && lastAdded !== memberId) ids = ids.filter(function (x) { return x !== lastAdded; });
+            lastAdded = null;
+            if (ids.indexOf(memberId) < 0) { ids.push(memberId); lastAdded = memberId; }
+            f.value = ids.join(',');
+            f.dispatchEvent(new Event('change', { bubbles: true }));
+            if (target.badges && typeof window.refreshManagerBadgesFromIds === 'function') {
+                window.refreshManagerBadgesFromIds(ids, target.field, target.badges);
+            }
+        }
+
         sel.addEventListener('change', function () {
             var clubId = clubSel ? clubSel.value : '';
             var m = (cache[clubId] || []).find(function (x) { return String(x.id) === sel.value; });
             if (!m) return;
+            addAsManager(parseInt(m.id, 10));
             dir.value = m.name;
             if (email) email.value = m.email;
             if (phone) phone.value = m.phone;

@@ -170,7 +170,7 @@ namespace HpskSite.CompetitionTypes.Common
                     + "Utgår de inte skall det anges på tävlingsinbjudan."),
 
             // ── Tävlingsledning & Betalning ─────────────────────────────────────
-            new("competitionDirector", "Tävlingsledare", FieldControl.Text, "Tävlingsledning & Betalning", 1, required: true),
+            new("competitionDirector", "Tävlingsledare", FieldControl.Text, "Tävlingsledning & Betalning", 1),
             new("contactEmail", "Kontakt e-post", FieldControl.Text, "Tävlingsledning & Betalning", 2, required: true),
             new("contactPhone", "Kontakt telefon", FieldControl.Text, "Tävlingsledning & Betalning", 3),
             new("competitionManagerIds", "Tävlingsledare", FieldControl.Slot, "Tävlingsledning & Betalning", 4,
