@@ -24,7 +24,7 @@ namespace HpskSite.Services.Chat
 
     public static class ChatChannelRowExtensions
     {
-        public static ChatChannelKind KindEnum(this ChatChannelRow c) => c.Kind switch { "Board" => ChatChannelKind.Board, "Custom" => ChatChannelKind.Custom, _ => ChatChannelKind.Club };
+        public static ChatChannelKind KindEnum(this ChatChannelRow c) => ChatChannelKinds.Parse(c.Kind);
         public static ChatWriteMode WriteModeEnum(this ChatChannelRow c) => c.WriteMode == "AdminOnly" ? ChatWriteMode.AdminOnly : ChatWriteMode.All;
     }
 

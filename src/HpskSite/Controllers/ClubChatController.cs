@@ -83,7 +83,7 @@ namespace HpskSite.Controllers
         private sealed record ChannelCtx(IActionResult? Error, int MemberId = 0, ChatViewer? Viewer = null, ChatChannelRow? Channel = null,
             ChatChannelFacts CF = default, ChatViewerFacts VF = default, bool Moderator = false, ChatStore.ChatChannelViewRow? View = null);
 
-        private static ChatChannelKind KindOf(string kind) => kind switch { "Board" => ChatChannelKind.Board, "Custom" => ChatChannelKind.Custom, _ => ChatChannelKind.Club };
+        private static ChatChannelKind KindOf(string kind) => ChatChannelKinds.Parse(kind);
 
         /// <summary>
         /// Kanalens fakta och betraktarens fakta ur EN rad (<see cref="ChatStore.ChannelViewsForClub"/>). "Har ansvarig" HÄRLEDS
