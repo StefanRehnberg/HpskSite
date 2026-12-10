@@ -1,6 +1,6 @@
 namespace HpskSite.Services.Chat
 {
-    public enum ChatPushDecision { Send, NothingNew, Muted, TopicOff, NoSubscription, Throttled }
+    public enum ChatPushDecision { Send, NothingNew, Muted, TopicOff, NoSubscription, Throttled, Present }
 
     /// <summary>
     /// Pushreglerna för klubbchatten (1a), rena funktioner. Notisen är SAMLAD per kanal ("3 nya i Hela klubben", aldrig ett push per meddelande)
@@ -11,11 +11,17 @@ namespace HpskSite.Services.Chat
     public static class ChatPushRules
     {
         public static readonly TimeSpan MinGap = TimeSpan.FromSeconds(3);
-        public const int MaxPerRound = 200;
+        /// <summary>Högst så många mottagare per varv (alla kanaler). Utskicket går parallellt, så taket är ett skydd mot ett skenande varv, inte en gräns som en stor klubb ska stöta i.</summary>
+        public const int MaxPerRound = 1000;
 
-        public static ChatPushDecision Decide(bool muted, bool topicOn, bool hasSubscription, int newCount, DateTime? lastPushAt, DateTime now)
+        /// <summary>
+        /// Närvarande = medlemmen tittar på kanalen just nu (<see cref="ChatPresence"/>) och ser meddelandet i chatten: ingen notis. Det är inte en spärr: kanalen kan
+        /// ändå markeras som avklarad, och meddelandet är kvar som oläst i läsmarkören om hen lämnar innan det hunnit markeras som läst.
+        /// </summary>
+        public static ChatPushDecision Decide(bool muted, bool topicOn, bool hasSubscription, int newCount, DateTime? lastPushAt, DateTime now, bool present = false)
         {
             if (newCount <= 0) return ChatPushDecision.NothingNew;
+            if (present) return ChatPushDecision.Present;
             if (muted) return ChatPushDecision.Muted;
             if (!topicOn) return ChatPushDecision.TopicOff;
             if (!hasSubscription) return ChatPushDecision.NoSubscription;

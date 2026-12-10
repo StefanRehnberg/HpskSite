@@ -53,6 +53,9 @@ namespace HpskSite.Controllers
             if (memberId == null) return Json(new { success = false, message = "Du måste vara inloggad." });
             if (string.IsNullOrEmpty(request?.Endpoint) || string.IsNullOrEmpty(request.Keys?.P256dh) || string.IsNullOrEmpty(request.Keys?.Auth))
                 return Json(new { success = false, message = "Ogiltig prenumeration." });
+            // Servern anropar adressen vid varje utskick: bara webbläsarnas egna pushtjänster (https) släpps in.
+            if (!PushEndpointRules.IsAllowed(request.Endpoint))
+                return Json(new { success = false, message = "Den här webbläsarens notistjänst stöds inte." });
 
             // Whitelist rather than trust the posted value — it lands straight in a column the
             // träningsmatch broadcast filters on.
@@ -70,7 +73,8 @@ namespace HpskSite.Controllers
         {
             var memberId = await GetMemberIdAsync();
             if (memberId == null) return Json(new { success = false, message = "Du måste vara inloggad." });
-            if (!string.IsNullOrEmpty(request?.Endpoint)) _webPush.RemoveSubscription(request.Endpoint!);
+            // Bara den egna prenumerationen: annars kunde vilken inloggad som helst stänga av någon annans notiser.
+            if (!string.IsNullOrEmpty(request?.Endpoint)) _webPush.RemoveSubscription(memberId.Value, request.Endpoint!);
             return Json(new { success = true });
         }
 

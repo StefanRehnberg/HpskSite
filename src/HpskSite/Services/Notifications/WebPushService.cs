@@ -13,6 +13,9 @@ namespace HpskSite.Services.Notifications
     /// <summary>Utfallet av ett utskick till en medlems enheter: försökta, levererade, misslyckade (värda ett nytt försök) och borttagna (Google svarade 404/410).</summary>
     public sealed record PushSendResult(int Attempted, int Delivered, int Failed, int Expired);
 
+    /// <summary>Utfallet av ett utskick som inte rört databasen: resultatet och de adresser pushtjänsten sa var borta (404/410), som anroparen tar bort i ett svep.</summary>
+    public sealed record PushSendOutcome(PushSendResult Result, List<string> ExpiredEndpoints);
+
     public class WebPushService
     {
         private readonly IScopeProvider _scopeProvider;
@@ -87,14 +90,50 @@ namespace HpskSite.Services.Notifications
                 }
             }
 
+            // Tak per medlem: de äldsta enheterna ger vika. Utan tak kan ett konto samla hur många prenumerationer som helst, och varje chattutskick går till alla.
+            scope.Database.Execute(
+                "DELETE FROM WebPushSubscription WHERE MemberId = @0 AND Id NOT IN (SELECT TOP (@1) Id FROM WebPushSubscription WHERE MemberId = @0 ORDER BY Id DESC)",
+                memberId, MaxSubscriptionsPerMember);
+
             scope.Complete();
         }
 
-        public void RemoveSubscription(string endpoint)
+        /// <summary>Så många webbläsare/enheter en medlem kan ha prenumererande samtidigt.</summary>
+        public const int MaxSubscriptionsPerMember = 10;
+
+        /// <summary>Tar bort en prenumeration, men bara om den tillhör medlemmen. Annars kunde vilken inloggad som helst stänga av någon annans notiser genom att gissa adressen.</summary>
+        public void RemoveSubscription(int memberId, string endpoint)
         {
             using var scope = _scopeProvider.CreateScope();
-            scope.Database.Execute("DELETE FROM WebPushSubscription WHERE Endpoint = @0", endpoint);
+            scope.Database.Execute("DELETE FROM WebPushSubscription WHERE Endpoint = @0 AND MemberId = @1", endpoint, memberId);
             scope.Complete();
+        }
+
+        /// <summary>Tar bort prenumerationer som pushtjänsten sagt är borta (404/410), i ett scope.</summary>
+        public void RemoveSubscriptions(IEnumerable<string> endpoints)
+        {
+            var list = endpoints?.Where(e => !string.IsNullOrEmpty(e)).Distinct().ToList() ?? new List<string>();
+            if (list.Count == 0) return;
+            using var scope = _scopeProvider.CreateScope();
+            foreach (var e in list) scope.Database.Execute("DELETE FROM WebPushSubscription WHERE Endpoint = @0", e);
+            scope.Complete();
+        }
+
+        /// <summary>Alla prenumerationer för en mängd medlemmar i EN fråga (i bitar om 1 000). Utskicket slår annars upp dem en medlem i taget.</summary>
+        public Dictionary<int, List<WebPushSubscriptionRow>> GetSubscriptionsFor(IEnumerable<int> memberIds)
+        {
+            var ids = memberIds?.Where(id => id > 0).Distinct().ToList() ?? new List<int>();
+            var result = new Dictionary<int, List<WebPushSubscriptionRow>>();
+            if (ids.Count == 0) return result;
+            using var scope = _scopeProvider.CreateScope();
+            foreach (var chunk in ids.Chunk(1000))
+                foreach (var row in scope.Database.Fetch<WebPushSubscriptionRow>("SELECT * FROM WebPushSubscription WHERE MemberId IN (@0)", chunk))
+                {
+                    if (!result.TryGetValue(row.MemberId, out var l)) result[row.MemberId] = l = new List<WebPushSubscriptionRow>();
+                    l.Add(row);
+                }
+            scope.Complete();
+            return result;
         }
 
         /// <summary>
@@ -272,7 +311,8 @@ namespace HpskSite.Services.Notifications
         /// <summary>Hur länge en brådskande notis (chatt) får vänta hos pushtjänsten om telefonen är avstängd eller utan nät. Efter det är den inte längre värd att visa.</summary>
         public const int UrgentTtlSeconds = 6 * 60 * 60;
 
-        private static readonly HttpClient UrgentHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+        // En delad klient (aldrig en per utskick: det läcker sockets). Anslutningarna cyklas var tionde minut så ändrade DNS-svar från pushtjänsterna slår igenom.
+        private static readonly HttpClient UrgentHttp = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) }) { Timeout = TimeSpan.FromSeconds(30) };
 
         /// <summary>
         /// Bygger en brådskande push: <c>Urgency: high</c> och kort TTL. Utan <c>Urgency</c> är en push "normal", och Android (Doze, Samsungs batterihantering) får skjuta upp
@@ -296,8 +336,19 @@ namespace HpskSite.Services.Notifications
 
         private async Task<PushSendResult> SendDetailedAsync(List<WebPushSubscriptionRow> subs, string title, string body, string url, string? tag, bool urgent = false)
         {
+            var outcome = await SendCoreAsync(subs, title, body, url, tag, urgent);
+            RemoveSubscriptions(outcome.ExpiredEndpoints);
+            return outcome.Result;
+        }
+
+        /// <summary>
+        /// Skickar till de givna prenumerationerna utan att röra databasen (inget Umbraco-scope): därför kan flera medlemmar skickas PARALLELLT utan att dela en omgivande scope-stack
+        /// (se "Task.Run utan SuppressFlow låste prod"). Borttagna adresser (404/410) lämnas tillbaka, anroparen tar bort dem i ett svep.
+        /// </summary>
+        public async Task<PushSendOutcome> SendCoreAsync(List<WebPushSubscriptionRow> subs, string title, string body, string url, string? tag, bool urgent = false)
+        {
             var vapid = Vapid();
-            if (vapid == null || subs == null || subs.Count == 0) return new PushSendResult(subs?.Count ?? 0, 0, 0, 0);
+            if (vapid == null || subs == null || subs.Count == 0) return new PushSendOutcome(new PushSendResult(subs?.Count ?? 0, 0, 0, 0), new List<string>());
 
             var payload = System.Text.Json.JsonSerializer.Serialize(new { title, body, url, tag });
             var sent = 0;
@@ -306,6 +357,13 @@ namespace HpskSite.Services.Notifications
 
             foreach (var s in subs)
             {
+                // En adress som inte hör till en känd pushtjänst anropas aldrig (se PushEndpointRules), men raderas inte heller: är listan ofullständig ska ingen förlora sina notiser i tysthet.
+                if (!PushEndpointRules.IsAllowed(s.Endpoint))
+                {
+                    failed++;
+                    _logger.LogWarning("WebPush: prenumerationen {SubscriptionId} pekar på en adress som inte är en känd pushtjänst och hoppades över.", s.Id);
+                    continue;
+                }
                 try
                 {
                     var sub = new PushSubscription(s.Endpoint, s.P256dh, s.Auth);
@@ -343,14 +401,7 @@ namespace HpskSite.Services.Notifications
                 }
             }
 
-            if (expired.Count > 0)
-            {
-                using var scope = _scopeProvider.CreateScope();
-                foreach (var e in expired) scope.Database.Execute("DELETE FROM WebPushSubscription WHERE Endpoint = @0", e);
-                scope.Complete();
-            }
-
-            return new PushSendResult(subs.Count, sent, failed, expired.Count);
+            return new PushSendOutcome(new PushSendResult(subs.Count, sent, failed, expired.Count), expired);
         }
 
         public (string MatchPref, bool RankingEnabled, bool ScheduleRemindersEnabled)? GetPreferences(string endpoint)

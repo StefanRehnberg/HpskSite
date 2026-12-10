@@ -48,6 +48,7 @@ namespace HpskSite.Controllers
         private readonly DpaAcceptanceService _dpa;
         private readonly ChatAudiences _audiences;
         private readonly ChatPushNudge _pushNudge;
+        private readonly ChatPresence _presence;
 
         public ClubChatController(IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory,
             ServiceContext services, AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
@@ -55,10 +56,10 @@ namespace HpskSite.Controllers
             SiteSettingService settings, ChatAvailabilityService availability, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
             ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService, WebPushService pushSubscriptions,
             ChatImageStorage images, IConfiguration config, ILogger<ClubChatController> logger, ClubService clubs, DpaAcceptanceService dpa, ChatAudiences audiences,
-            ChatPushNudge pushNudge)
+            ChatPushNudge pushNudge, ChatPresence presence)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
-            _clubs = clubs; _dpa = dpa; _audiences = audiences; _pushNudge = pushNudge;
+            _clubs = clubs; _dpa = dpa; _audiences = audiences; _pushNudge = pushNudge; _presence = presence;
             _members = members; _memberService = memberService; _store = store; _actors = actors; _alerts = alerts; _rate = rate;
             _settings = settings; _availability = availability; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs; _pushService = pushService; _pushSubscriptions = pushSubscriptions;
             _images = images; _config = config; _logger = logger;
@@ -350,11 +351,13 @@ namespace HpskSite.Controllers
 
         [HttpGet]
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanRead per anrop, kanalens klubb ur kanalen")]
-        public async Task<IActionResult> Messages(int channelId, int after = 0, int before = 0)
+        public async Task<IActionResult> Messages(int channelId, int after = 0, int before = 0, bool visible = false)
         {
             var g = await ChannelGateAsync(channelId);
             if (g.Error != null) return g.Error;
             if (Throttled($"chat-poll:{g.MemberId}", PollLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+            // Fliken är framme och kanalen öppen: då ser medlemmen meddelandena här och ska inte också få en notis om dem. Närvaron sparas bara i minnet (ChatPresence).
+            if (before == 0) { if (visible) _presence.Touch(g.MemberId, channelId, DateTime.Now); else _presence.Leave(g.MemberId, channelId); }
 
             var floor = FloorFor(g.Viewer!, g.View!);
             var rows = _store.ListMessages(channelId, floor, after > 0 ? after : null, before > 0 ? before : null);

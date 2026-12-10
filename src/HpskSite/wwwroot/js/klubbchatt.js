@@ -493,7 +493,8 @@
 
     function fetchLatest(first) {
         var cur = S.cur; if (!cur) return Promise.resolve();
-        return get('Messages', { channelId: cur.id }).then(function (r) {
+        // visible: fliken är framme, så servern räknar mig som närvarande i kanalen och skickar ingen notis om det jag redan ser.
+        return get('Messages', { channelId: cur.id, visible: document.hidden ? 'false' : 'true' }).then(function (r) {
             if (!S.cur || S.cur.id !== cur.id) return;
             if (!r.success) {
                 if (first) { clear($('kcBody')); $('kcBody').appendChild(card('Kanalen kunde inte öppnas', r.message)); }
@@ -1551,7 +1552,18 @@
 
     // ── Start ──────────────────────────────────────────────────────────────────────────────
     window.addEventListener('hashchange', function () { if (S.st) route(); });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden && S.cur) fetchLatest(false); });
+    // Framme: hämta direkt och säg att jag tittar. Dold: säg det också, så servern slutar räkna mig som närvarande och notiserna kommer (annars först när närvaron löpt ut).
+    document.addEventListener('visibilitychange', function () { if (S.cur) fetchLatest(false); });
+    // Ett klick på en notis medan chatten redan är öppen: service workern ber sidan byta till notisens kanal (adressens #-del). Sidan laddas inte om.
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.onmessage = function (e) {
+            var d = e && e.data; if (!d || d.type !== 'hpsk-navigate' || !d.url) return;
+            try {
+                var u = new URL(d.url, location.origin);
+                if (u.pathname === location.pathname && u.hash && u.hash !== location.hash) location.hash = u.hash;
+            } catch (x) { /* en adress vi inte kan tolka lämnar sidan som den är */ }
+        };
+    }
     $('kcMobileBack').addEventListener('click', function (e) { e.preventDefault(); stopPoll(); history.replaceState(null, '', location.pathname + location.search); $('kcApp').classList.remove('kc-incanal'); renderRail(); });
 
     load();
