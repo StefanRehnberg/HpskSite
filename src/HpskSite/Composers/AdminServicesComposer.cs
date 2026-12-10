@@ -86,6 +86,8 @@ namespace HpskSite.Composers
 
             // Register BoardRoleService as scoped
             builder.Services.AddScoped<BoardRoleService>();
+            // Närmast anhörig och målsman: vem som får läsa dem, och loggen över läsningar.
+            builder.Services.AddScoped<MemberNextOfKinService>();
             // Kretsens uppdrag (kretsgranskning fas 1) - enda svaret pa "har medlemmen uppdraget".
             builder.Services.AddScoped<HpskSite.Services.Kretsgranskning.KretsUppdragService>();
             builder.Services.AddSingleton<HpskSite.Services.Kretsgranskning.KretsLinkTokenService>();

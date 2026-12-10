@@ -45,6 +45,7 @@ namespace HpskSite.Controllers
         private readonly HpskSite.Services.StartListCoverage.StartListCoverageService _coverageService;
         private readonly HpskSite.Services.StartListCleanup.StartListCleanupService _startListCleanupService;
         private readonly ILogger<RegistrationAdminController> _logger;
+        private readonly MemberNextOfKinService _nextOfKin;
         private readonly BrokenLaneService _brokenLanes;
         private readonly HpskSite.Services.Registrations.ICompetitionRegistrationStore _registrations;
         private readonly HpskSite.Services.StartLists.IStartListStore _startLists;
@@ -79,9 +80,11 @@ namespace HpskSite.Controllers
             HpskSite.Services.Registrations.ICompetitionRegistrationStore registrations,
             HpskSite.Services.StartLists.IStartListStore startLists,
             HpskSite.Services.Competitions.ICompetitionStore competitions,
-            HpskSite.CompetitionTypes.Common.OutOfCompetitionLockReader outOfCompetitionLock)
+            HpskSite.CompetitionTypes.Common.OutOfCompetitionLockReader outOfCompetitionLock,
+            MemberNextOfKinService nextOfKin)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
+            _nextOfKin = nextOfKin;
             _outOfCompetitionLock = outOfCompetitionLock;
             _competitions = competitions;
             _brokenLanes = brokenLanes;
@@ -1755,14 +1758,8 @@ namespace HpskSite.Controllers
                         clubUrl,
                         regionName,
                         regionUrl,
-                        emergencyContactName = Val("emergencyContactName"),
-                        emergencyContactPhone = Val("emergencyContactPhone"),
-                        guardian1Name = Val("guardian1Name"),
-                        guardian1Mobile = Val("guardian1Mobile"),
-                        guardian1Email = Val("guardian1Email"),
-                        guardian2Name = Val("guardian2Name"),
-                        guardian2Mobile = Val("guardian2Mobile"),
-                        guardian2Email = Val("guardian2Email"),
+                        // Anhörig och målsman följer INTE med här — de hämtas bakom en knapp
+                        // (GetShooterNextOfKin), så att varje läsning är ett val och loggas.
                         memberMissing = member == null
                     },
                     registration = new
@@ -1777,6 +1774,30 @@ namespace HpskSite.Controllers
             {
                 return Json(new { success = false, message = "Ett fel uppstod: " + ex.Message });
             }
+        }
+
+        /// <summary>
+        /// Närmast anhörig och målsman för en anmäld skytt — bakom knappen "Visa anhörig och
+        /// målsman" på skyttens kort. Tävlingens funktionärer (samma behörighet som kortet), och
+        /// bara för den som anmälan faktiskt gäller. Varje läsning loggas.
+        /// </summary>
+        [HttpGet]
+        public async Task<IActionResult> GetShooterNextOfKin(int competitionId, int registrationId)
+        {
+            var competition = _competitions.GetSaved(competitionId);
+            if (competition == null || !await CanManageCompetitionDeskAsync(competition, competitionId))
+                return Json(new { success = false, message = "Du har inte behörighet att se de här uppgifterna." });
+
+            // Ett anmälnings-id i en annan tävling ger null — samma skydd som i GetShooterInfo.
+            var registration = _registrations.Get(competitionId, registrationId);
+            if (registration == null || registration.MemberId <= 0)
+                return Json(new { success = false, message = "Anmälan hittades inte i denna tävling." });
+
+            var info = await _nextOfKin.ReadForCompetition(registration.MemberId, competitionId);
+            if (info == null)
+                return Json(new { success = false, message = "Medlemsposten kunde inte hittas." });
+
+            return Json(new { success = true, data = info });
         }
 
         /// <summary>

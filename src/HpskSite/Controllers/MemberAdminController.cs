@@ -42,6 +42,7 @@ namespace HpskSite.Controllers
         private readonly HpskSite.Services.MemberPropertyReader _memberProperties;
         private readonly HpskSite.Services.MemberTokenService _tokens;
         private readonly HpskSite.Services.Hosting.RateCounterService _rateCounter;
+        private readonly MemberNextOfKinService _nextOfKin;
 
         private const string ClubMemberTypeAlias = "hpskClub";
 
@@ -67,9 +68,11 @@ namespace HpskSite.Controllers
             MemberDirectoryService directory,
             HpskSite.Services.MemberPropertyReader memberProperties,
             HpskSite.Services.MemberTokenService tokens,
-            HpskSite.Services.Hosting.RateCounterService rateCounter)
+            HpskSite.Services.Hosting.RateCounterService rateCounter,
+            MemberNextOfKinService nextOfKin)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
+            _nextOfKin = nextOfKin;
             _rateCounter = rateCounter;
             _tokens = tokens;
             _memberProperties = memberProperties;
@@ -825,6 +828,25 @@ namespace HpskSite.Controllers
             {
                 return Json(new { success = false, message = "Error loading member: " + ex.Message });
             }
+        }
+
+        /// <summary>
+        /// Närmast anhörig och målsman för EN medlem — klubbens medlemslista, Åtgärder →
+        /// "Anhörig och målsman…". Klubbadmin eller styrelseledamot i någon av medlemmens klubbar,
+        /// eller sajtadmin. Läsningen loggas; uppgifterna finns aldrig i listans rader.
+        /// </summary>
+        [HttpGet]
+        public async Task<IActionResult> GetMemberNextOfKin(int id)
+        {
+            // Samma svar för "finns inte" och "får inte" — ingen ska kunna pröva sig fram till id:n.
+            if (!await _nextOfKin.CanReadViaClubAsync(id))
+                return Json(new { success = false, message = "Du har inte behörighet att se de här uppgifterna." });
+
+            var info = await _nextOfKin.ReadForClubAsync(id);
+            if (info == null)
+                return Json(new { success = false, message = "Medlemmen hittades inte." });
+
+            return Json(new { success = true, data = info });
         }
 
         /// <summary>

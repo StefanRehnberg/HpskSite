@@ -1516,6 +1516,7 @@
      "how do I reach this person" and "why is this row not settled" without the operator
      leaving the Anmälningar tab for the member register. Contact details are rendered as
      tel:/mailto: links so a phone at the desk can dial straight from the row. -->
+<script src="~/js/next-of-kin.js" asp-append-version="true"></script>
 <div class="modal fade" id="shooterInfoModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
@@ -2321,16 +2322,15 @@ async function showShooterInfo(registrationId) {
         </div>`;
     }
 
-    // ── Målsman / anhörig — only rendered when something is on file ──
-    let nextOfKin = '';
-    nextOfKin += shooterInfoRow('Närmast anhörig', s.emergencyContactName);
-    nextOfKin += shooterInfoRow('Anhörig, telefon', shooterInfoTel(s.emergencyContactPhone), { html: true });
-    nextOfKin += shooterInfoRow('Målsman 1', s.guardian1Name);
-    nextOfKin += shooterInfoRow('Målsman 1, telefon', shooterInfoTel(s.guardian1Mobile), { html: true });
-    nextOfKin += shooterInfoRow('Målsman 1, e-post', shooterInfoMail(s.guardian1Email), { html: true });
-    nextOfKin += shooterInfoRow('Målsman 2', s.guardian2Name);
-    nextOfKin += shooterInfoRow('Målsman 2, telefon', shooterInfoTel(s.guardian2Mobile), { html: true });
-    nextOfKin += shooterInfoRow('Målsman 2, e-post', shooterInfoMail(s.guardian2Email), { html: true });
+    // ── Målsman & närmast anhörig — bakom en knapp (personuppgifter om en tredje person).
+    // Hämtas först när någon trycker, och varje läsning loggas på servern. Inte för en anmälan
+    // vars medlem saknas.
+    const nextOfKin = s.memberMissing ? '' : `
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="shooterNextOfKinBtn">
+            <i class="bi bi-eye me-1"></i>Visa anhörig och målsman
+        </button>
+        <div id="shooterNextOfKinBody" class="d-none"></div>
+        <div class="small text-muted mt-1">Uppgifterna är personuppgifter. Visningen loggas.</div>`;
 
     // ── Anmälan ── (from the row object the table already holds)
     let entry = '';
@@ -2399,6 +2399,16 @@ async function showShooterInfo(registrationId) {
         + section('Betalning', 'wallet2', pay);
 
     body.classList.remove('d-none');
+
+    const nokBtn = document.getElementById('shooterNextOfKinBtn');
+    if (nokBtn) {
+        nokBtn.onclick = () => {
+            const competitionId = $('.competition-registration-management').data('competition-id');
+            window.hpskNextOfKin.load(
+                `/umbraco/surface/RegistrationAdmin/GetShooterNextOfKin?competitionId=${competitionId}&registrationId=${registrationId}`,
+                document.getElementById('shooterNextOfKinBody'), nokBtn);
+        };
+    }
 
     // Hand off to the editor without making the operator find the row again.
     editBtn.classList.remove('d-none');

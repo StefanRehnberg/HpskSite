@@ -1639,6 +1639,29 @@
     </div>
 </div>
 
+<!-- Anhörig och målsman (Medlemmar → radens Åtgärder). Läsning bara; hämtas när dialogen öppnas och loggas. -->
+<script src="~/js/next-of-kin.js" asp-append-version="true"></script>
+<div class="modal fade" id="memberNextOfKinModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="memberNextOfKinTitle">Anhörig och målsman</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body">
+                <div id="memberNextOfKinBody"></div>
+                <p class="small text-muted mt-3 mb-0">
+                    Medlemmen fyller i uppgifterna själv under Min sida. De är personuppgifter om en annan person –
+                    använd dem bara när det behövs, till exempel vid en olycka. Visningen loggas.
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Stäng</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Edit Club Member Modal -->
 <div class="modal fade" id="editClubMemberModal" tabindex="-1">
     <div class="modal-dialog modal-lg">
@@ -5062,6 +5085,7 @@ function renderClubMembers() {
                         <ul class="dropdown-menu dropdown-menu-end">
                             <li><button type="button" class="dropdown-item" onclick="openMemberMembership(${member.id})">Medlemskap…</button></li>
                             <li><button type="button" class="dropdown-item" onclick="editClubMember(${member.id})">Ändra personuppgifter…</button></li>
+                            <li><button type="button" class="dropdown-item" onclick="showMemberNextOfKin(${member.id}, '${escapeHtml(fullName).replace(/'/g, '&#39;')}')">Anhörig och målsman…</button></li>
                             <li><hr class="dropdown-divider"></li>
                             <li><button type="button" class="dropdown-item" onclick="showSecurityModal(${member.id})">Lösenord, lås upp och inbjudan…</button></li>
                         </ul>
@@ -5073,6 +5097,13 @@ function renderClubMembers() {
 
     html += '</tbody></table></div>';
     container.innerHTML = html;
+}
+
+function showMemberNextOfKin(memberId, name) {
+    document.getElementById('memberNextOfKinTitle').textContent = 'Anhörig och målsman – ' + name;
+    const body = document.getElementById('memberNextOfKinBody');
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('memberNextOfKinModal')).show();
+    window.hpskNextOfKin.load('/umbraco/surface/MemberAdmin/GetMemberNextOfKin?id=' + memberId, body, null);
 }
 
 function showAddClubMemberModal() {
