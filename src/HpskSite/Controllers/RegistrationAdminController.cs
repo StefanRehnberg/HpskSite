@@ -1782,6 +1782,7 @@ namespace HpskSite.Controllers
         /// bara för den som anmälan faktiskt gäller. Varje läsning loggas.
         /// </summary>
         [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("tävlingens sekretariat: CanManageCompetitionDeskAsync prövas först, anmälan prövas mot tävlingen")]
         public async Task<IActionResult> GetShooterNextOfKin(int competitionId, int registrationId)
         {
             var competition = _competitions.GetSaved(competitionId);

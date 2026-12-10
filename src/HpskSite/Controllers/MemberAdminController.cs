@@ -836,6 +836,7 @@ namespace HpskSite.Controllers
         /// eller sajtadmin. Läsningen loggas; uppgifterna finns aldrig i listans rader.
         /// </summary>
         [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("klubbadmin/styrelse i medlemmens klubb eller sajtadmin: _nextOfKin.CanReadViaClubAsync prövas först")]
         public async Task<IActionResult> GetMemberNextOfKin(int id)
         {
             // Samma svar för "finns inte" och "får inte" — ingen ska kunna pröva sig fram till id:n.
@@ -1725,6 +1726,7 @@ namespace HpskSite.Controllers
         /// Samma behörighet som att godkänna. Spärr: en påminnelse per medlem och 6 timmar.
         /// </summary>
         [HttpPost]
+        [HpskSite.Services.Security.InCodeAuth("samma behörighet som att godkänna: _authService.CanApproveMemberAsync prövas först")]
         public async Task<IActionResult> RemindAdmins(int memberId)
         {
             if (!await _authService.CanApproveMemberAsync(memberId))
