@@ -60,6 +60,8 @@
        varierar, och en fast gissning (förut 100vh − 590px) gav en liten ruta. Värdet här gäller bara tills mätningen gjorts. */
     .kc-scroll { max-height: 70vh; min-height: 240px; overflow-y: auto; }
     .kc-day { display: flex; align-items: center; gap: .75rem; color: var(--bs-secondary-color); font-size: .8rem; font-weight: 600; padding: .7rem 1rem 0; }
+    .kc-newdiv { color: var(--bs-primary); }
+    .kc-newdiv::before, .kc-newdiv::after { background: var(--bs-primary); }
     .kc-day::before, .kc-day::after { content: ""; height: 1px; background: var(--bs-border-color); flex: 1; }
     /* Meddelanden som kort, som i Signal och WhatsApp: andras till vänster med avatar, egna till höger i primärfärg utan avatar. */
     .kc-msg { display: flex; padding: .25rem .6rem; position: relative; }

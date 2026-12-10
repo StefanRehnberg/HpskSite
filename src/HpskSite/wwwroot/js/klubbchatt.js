@@ -196,7 +196,17 @@
         return el;
     }
 
+    // Flikens rubrik bär antalet olästa i alla klubbar: "(3) Klubbchatt". Ligger fliken i bakgrunden är det så man ser att något hänt.
+    var titleBase = (document.title || 'Klubbchatt').replace(/^\(\d+\+?\)\s*/, '');
+    function setTitle(t) { titleBase = t; applyTabBadge(); }
+    function applyTabBadge() {
+        var n = 0;
+        Object.keys(S.all || {}).forEach(function (k) { ((S.all[k] && S.all[k].channels) || []).forEach(function (c) { if (c.unread > 0 && !c.muted) n += c.unread; }); });
+        document.title = (n > 0 ? '(' + (n > 99 ? '99+' : n) + ') ' : '') + titleBase;
+    }
+
     function renderRail() {
+        applyTabBadge();
         $('kcOrg').textContent = 'Klubbchatt'; $('kcRole').textContent = '';
         var rail = $('kcRailLinks'); clear(rail);
         var states = allStates(), multi = states.length > 1, here = readHash();
@@ -505,6 +515,7 @@
             cur.canWrite = r.canWrite; cur.readOnlyReason = r.readOnlyReason; cur.canModerate = r.canModerate;
             cur.hasOlder = cur.older.length ? cur.hasOlder : r.hasOlder;
             cur.historyFrom = r.historyFrom; cur.bandDismissed = r.bandDismissed;
+            if (first) cur.readMark = r.lastReadId || 0;   // där jag slutade läsa när kanalen öppnades; linjen "Nya meddelanden" står kvar hela besöket
             var changed = sig !== cur.sig;
             cur.sig = sig; cur.latest = r.messages; cur.lastMessageId = r.lastMessageId;
             if (first) renderBands();
@@ -615,27 +626,47 @@
         var sc = scroller();
         var atBottom = forceBottom || (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80);
         var prevHeight = sc.scrollHeight, prevTop = sc.scrollTop;
-        clear(scroll);
         var msgs = allMessages();
+        // Inkrementell: ett meddelande som inte ändrats behåller sitt element (ingen blinkning, öppen meny och inladdad bild står kvar, scrollen rör sig inte).
+        // Cachen nycklas på meddelande-id och en signatur av hela meddelandet; bara nya eller ändrade element byggs, och bara det som saknas på sin plats flyttas.
+        var cache = cur.els || (cur.els = {});
+        var wanted = [], used = {};
+        function want(key, sig, build) {
+            var c = cache[key];
+            if (!c || c.sig !== sig) { c = cache[key] = { sig: sig, el: build() }; }
+            used[key] = true; wanted.push(c.el);
+        }
         if (cur.hasOlder) {
-            scroll.appendChild(h('div', { class: 'text-center py-2' }, h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', text: 'Visa äldre', onclick: loadOlder })));
+            want('older', '1', function () { return h('div', { class: 'text-center py-2' }, h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', text: 'Visa äldre', onclick: loadOlder })); });
         }
         if (!msgs.length) {
             var ch = channelOf(cur.id);
-            if (isCustom(ch)) {
-                scroll.appendChild(h('div', { class: 'kc-empty' }, h('b', { text: 'Här samlas ' + ch.name }),
-                    (ch.description ? ch.description + ' ' : '') + 'Det finns inga meddelanden än. Bara de som är med i kanalen ser det som skrivs'
-                    + (ch.responsibleName && ch.hasResponsible ? ', och ' + ch.responsibleName + ' ansvarar för kanalen.' : '.')));
-            } else {
-                scroll.appendChild(h('div', { class: 'kc-empty' }, h('b', { text: ch && ch.kind === 'Board' ? 'Här samlas styrelsen' : 'Här samlas ' + (S.st.clubName || 'klubben') }),
-                    'Klubbens medlemmar skriver här. Ansvarig för kanalen är ' + (S.st.responsibleText || 'styrelsen').toLowerCase() + '. Alla medlemmar från 18 år ser det som skrivs.'));
-            }
+            want('empty', ch ? ch.id + ':' + ch.name + ':' + ch.responsibleName : '', function () {
+                if (isCustom(ch)) {
+                    return h('div', { class: 'kc-empty' }, h('b', { text: 'Här samlas ' + ch.name }),
+                        (ch.description ? ch.description + ' ' : '') + 'Det finns inga meddelanden än. Bara de som är med i kanalen ser det som skrivs'
+                        + (ch.responsibleName && ch.hasResponsible ? ', och ' + ch.responsibleName + ' ansvarar för kanalen.' : '.'));
+                }
+                return h('div', { class: 'kc-empty' }, h('b', { text: ch && ch.kind === 'Board' ? 'Här samlas styrelsen' : 'Här samlas ' + (S.st.clubName || 'klubben') }),
+                    'Klubbens medlemmar skriver här. Ansvarig för kanalen är ' + (S.st.responsibleText || 'styrelsen').toLowerCase() + '. Alla medlemmar från 18 år ser det som skrivs.');
+            });
         }
         var lastDay = '';
+        cur.dividerPlaced = false;
         msgs.forEach(function (m) {
-            if (m.date !== lastDay) { lastDay = m.date; scroll.appendChild(h('div', { class: 'kc-day', text: dayLabel(m.date) })); }
-            scroll.appendChild(messageEl(m));
+            if (m.date !== lastDay) { lastDay = m.date; want('d' + m.date, m.date, function () { return h('div', { class: 'kc-day', text: dayLabel(m.date) }); }); }
+            if (cur.readMark > 0 && !cur.dividerPlaced && m.id > cur.readMark && !m.isOwn && !m.isSystem) {
+                cur.dividerPlaced = true;
+                want('unread', '1', function () { return h('div', { class: 'kc-day kc-newdiv', role: 'separator', text: 'Nya meddelanden' }); });
+            }
+            want('m' + m.id, JSON.stringify(m), function () { return messageEl(m); });
         });
+        Object.keys(cache).forEach(function (k) { if (!used[k]) delete cache[k]; });
+        // Stäm av barnlistan mot önskad ordning: ett element som redan står rätt rörs inte.
+        for (var i = 0; i < wanted.length; i++) {
+            if (scroll.children[i] !== wanted[i]) scroll.insertBefore(wanted[i], scroll.children[i] || null);
+        }
+        while (scroll.children.length > wanted.length) scroll.removeChild(scroll.lastChild);
         if (atBottom) sc.scrollTop = sc.scrollHeight;
         else if (cur.prepended) { sc.scrollTop = sc.scrollHeight - prevHeight + prevTop; cur.prepended = false; }
         else sc.scrollTop = prevTop;
@@ -674,9 +705,28 @@
         var head = m.isOwn ? h('div', { class: 'kc-head' }, meta, av, more) : h('div', { class: 'kc-head' }, av, meta, more);
         return h('div', { class: 'kc-msg' + (m.isOwn ? ' own' : '') + (m.isSystem ? ' sys' : ''), 'data-id': m.id },
             h('div', { class: 'kc-body' }, head,
-                m.body ? h('p', { class: 'kc-text', text: m.body }) : null,
+                m.body ? linkedText(m.body) : null,
                 m.image ? imageEl(m) : null,
                 reactionPills(m)));
+    }
+
+    // Länkar i text: bara http(s), byggda som DOM-noder (aldrig innerHTML), så text förblir text. Skiljetecken i slutet (. , ! ? ) ;) hör inte till adressen.
+    var URL_RE = /\bhttps?:\/\/[^\s<>"']+/gi;
+    function linkedText(body) {
+        var p = h('p', { class: 'kc-text' }), last = 0, m;
+        URL_RE.lastIndex = 0;
+        while ((m = URL_RE.exec(body)) !== null) {
+            var url = m[0], trail = '';
+            var t = /[.,!?:;)\]]+$/.exec(url);
+            if (t) { trail = t[0]; url = url.slice(0, url.length - trail.length); }
+            if (!url) continue;
+            if (m.index > last) p.appendChild(document.createTextNode(body.slice(last, m.index)));
+            p.appendChild(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer nofollow', text: url }));
+            if (trail) p.appendChild(document.createTextNode(trail));
+            last = m.index + m[0].length;
+        }
+        if (last < body.length) p.appendChild(document.createTextNode(body.slice(last)));
+        return p;
     }
 
     // Samma fem som nyheterna (SitePostReactionKinds) och Träningsmatcherna: [nyckel, emoji, namn]. Nycklar lagras, aldrig emojin.
@@ -731,8 +781,19 @@
             counter.textContent = ta.value.length > 1800 ? (2000 - ta.value.length) + ' tecken kvar' : '';
             if (isMobile()) { ta.style.height = 'auto'; ta.style.height = Math.max(Math.min(ta.scrollHeight + 2, 200), 84) + 'px'; }   // minst tre rader, växer med texten
         });
-        ta.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); btn.click(); } });
+        // Dator: Enter skickar och Skift+Enter ger en ny rad (som Signal och WhatsApp Web); Ctrl/Cmd+Enter skickar också. Telefon: Enter är alltid en ny rad (knappen skickar).
+        // Aldrig under pågående IME-inmatning (e.isComposing), annars skickas ett halvskrivet tecken.
+        ta.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+            if (e.ctrlKey || e.metaKey || (!isMobile() && !e.shiftKey && !e.altKey)) { e.preventDefault(); btn.click(); }
+        });
         var pendingNonce = nonce();
+        // Utkast: texten sparas i fliken (sessionStorage, per kanal; en delad dator behåller inget när fliken stängs) medan man skriver och läggs tillbaka när kanalen öppnas igen. Tas bort när meddelandet gått iväg. Bara text, aldrig bilden.
+        var draftKey = 'kcDraft:' + S.st.clubId + ':' + cur.id;
+        function readDraft() { try { return sessionStorage.getItem(draftKey) || ''; } catch (e) { return ''; } }
+        function writeDraft(v) { try { if (v) sessionStorage.setItem(draftKey, v); else sessionStorage.removeItem(draftKey); } catch (e) { /* privat läge eller full lagring: utkastet är bara en bekvämlighet */ } }
+        ta.value = readDraft();
+        ta.addEventListener('input', function () { writeDraft(ta.value); });
 
         // Bild: en per meddelande, text valfri. Bifoga utan `capture` (kamera ELLER bibliotek väljs av telefonen), förhandsvisning med "Ta bort bilden",
         // förlopp och Avbryt medan den laddas upp. Klienten förminskar först; servern omkodar ändå och litar aldrig på det.
@@ -771,7 +832,7 @@
                 S.sending = false; btn.disabled = false;
                 if (!r.success) { if (!r.aborted) showMsg(r.message || 'Meddelandet gick inte iväg.'); if (picked) drawPreview(); return; }
                 showMsg('');
-                ta.value = ''; counter.textContent = ''; pendingNonce = nonce();
+                ta.value = ''; writeDraft(''); counter.textContent = ''; pendingNonce = nonce();
                 clearPicked();
                 cur.sig = '';           // tvinga omritning
                 fetchLatest(false).then(function () { var s = scroller(); if (s) s.scrollTop = s.scrollHeight; });
@@ -1371,7 +1432,7 @@
 
     // Inbjudningar, nya meddelanden och nystartade klubbar som kommer medan sidan är öppen syns annars aldrig: listan läses om var minut (inte flödet).
     setInterval(function () {
-        if (document.hidden || !S.order || !S.order.length) return;
+        if (!S.order || !S.order.length) return;   // också i bakgrunden: det är då flikens olästa-räknare behövs
         function sig(x) {
             if (!x) return '';
             return JSON.stringify([x.available, x.access, x.clubChannelOpened, x.reportsOpen,
