@@ -911,8 +911,8 @@
         // och minns id:t (cur.mentions). Går den fel (listan kommer inte, tangentbordet krånglar) skriver man "@" som vanlig text och inget annat händer.
         cur.mentions = [];
         var pickBox = h('ul', { class: 'kc-mention-list list-unstyled mb-1', id: 'kcMentionList', role: 'listbox', 'aria-label': 'Välj vem du vill nämna', hidden: 'hidden' });
-        var pickItems = [], pickIdx = 0, pickAt = -1;
-        function pickClose() { pickItems = []; pickAt = -1; pickBox.hidden = true; clear(pickBox); ta.removeAttribute('aria-activedescendant'); }
+        var pickItems = [], pickIdx = 0, pickAt = -1, pickHint = '';
+        function pickClose() { clearTimeout(pickTimer); pickItems = []; pickHint = ''; pickAt = -1; pickBox.hidden = true; clear(pickBox); ta.removeAttribute('aria-activedescendant'); }
         function pickDraw() {
             clear(pickBox);
             pickItems.forEach(function (p, i) {
@@ -921,7 +921,9 @@
                 li.addEventListener('pointerdown', function (e) { e.preventDefault(); pickChoose(i); });
                 pickBox.appendChild(li);
             });
-            pickBox.hidden = !pickItems.length;
+            // Tom lista: en förklaring i stället för ingenting (inget alternativ, kan inte väljas).
+            if (!pickItems.length && pickHint) pickBox.appendChild(h('li', { class: 'kc-mention-hint kc-help px-2 py-1', id: 'kcMentionHint', text: pickHint }));
+            pickBox.hidden = !pickItems.length && !pickHint;
             if (pickItems.length) ta.setAttribute('aria-activedescendant', 'kcMention' + pickIdx); else ta.removeAttribute('aria-activedescendant');
         }
         function pickChoose(i) {
@@ -935,29 +937,36 @@
             ta.dispatchEvent(new Event('input'));   // utkast, räknare, höjd
             ta.focus();
         }
-        function pickLoad() {
-            if (cur.mentionList) return Promise.resolve(cur.mentionList);
-            if (cur.mentionLoading) return cur.mentionLoading;
-            cur.mentionLoading = get('Mentionables', { channelId: cur.id }).then(function (r) {
-                cur.mentionLoading = null;
-                if (r && r.success) cur.mentionList = r.people || [];
-                return cur.mentionList || [];
-            }, function () { cur.mentionLoading = null; return []; });
-            return cur.mentionLoading;
+        // Servern ger högst åtta namn per fråga (aldrig hela klubben), så vi frågar med det som skrivits. Svaren minns vi per sökord i kanalen.
+        cur.mentionCache = {};
+        var pickTimer = null;
+        function pickLoad(q) {
+            if (cur.mentionCache[q]) return Promise.resolve(cur.mentionCache[q]);
+            return get('Mentionables', { channelId: cur.id, q: q }).then(function (r) {
+                if (r && r.success) { cur.mentionCache[q] = r.people || []; return cur.mentionCache[q]; }
+                return null;   // fel: ingen hjälptext, bara vanlig text
+            }, function () { return null; });
         }
         function pickUpdate() {
             var before = ta.value.slice(0, ta.selectionStart || 0);
             var mm = /(^|\s)@([^\s@]{0,30})$/u.exec(before);
             if (!mm) { pickClose(); return; }
-            pickLoad().then(function (list) {
-                // Svaret kan komma efter att man skrivit vidare: räkna om mot dagens text.
-                var b2 = ta.value.slice(0, ta.selectionStart || 0), m2 = /(^|\s)@([^\s@]{0,30})$/u.exec(b2);
-                if (!m2) { pickClose(); return; }
-                var q2 = m2[2].toLowerCase();
-                pickAt = b2.length - m2[2].length - 1;
-                pickItems = list.filter(function (p) { return !q2 || p.name.toLowerCase().split(/\s+/).some(function (w) { return w.indexOf(q2) === 0; }) || p.name.toLowerCase().indexOf(q2) === 0; }).slice(0, 6);
-                pickIdx = 0; pickDraw();
-            });
+            var q = mm[2].toLowerCase();
+            clearTimeout(pickTimer);
+            var run = function () {
+                pickLoad(q).then(function (list) {
+                    // Svaret kan komma efter att man skrivit vidare: gäller bara om texten fortfarande ger samma sökord.
+                    var b2 = ta.value.slice(0, ta.selectionStart || 0), m2 = /(^|\s)@([^\s@]{0,30})$/u.exec(b2);
+                    if (!m2) { pickClose(); return; }
+                    if (m2[2].toLowerCase() !== q) return;   // en nyare fråga är på väg
+                    if (list === null) { pickClose(); return; }
+                    pickAt = b2.length - m2[2].length - 1;
+                    pickItems = list.slice(0, 8);
+                    pickHint = pickItems.length ? '' : (q ? 'Ingen träff' : 'Ingen annan i kanalen kan nämnas än');
+                    pickIdx = 0; pickDraw();
+                });
+            };
+            if (cur.mentionCache[q]) run(); else pickTimer = setTimeout(run, 120);
         }
         ta.addEventListener('input', pickUpdate);
         ta.addEventListener('click', pickUpdate);

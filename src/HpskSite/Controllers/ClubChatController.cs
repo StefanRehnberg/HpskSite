@@ -444,6 +444,9 @@ namespace HpskSite.Controllers
         /// <summary>
         /// Vilka som får nämnas i en kanal = samma mängd som pushens mottagare (kanalens aktiva medlemmar som är aktiva i klubben). Kontrolleras vid sändning (Sanitize).
         /// </summary>
+        /// <summary>Högst så många namn @-väljaren får i ett svar.</summary>
+        private const int MentionPickerMax = 8;
+
         private HashSet<int> MentionableIds(ChatChannelRow ch)
         {
             var ids = ch.Kind switch
@@ -562,21 +565,37 @@ namespace HpskSite.Controllers
         /// </summary>
         [HttpGet]
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanWrite per anrop; bara namn på kanalens egna medlemmar")]
-        public async Task<IActionResult> Mentionables(int channelId)
+        public async Task<IActionResult> Mentionables(int channelId, string? q = null)
         {
             var g = await ChannelGateAsync(channelId);
             if (g.Error != null) return g.Error;
             var refused = WriteRefusal(g);
             if (refused != null) return refused;
-            if (Throttled($"chat-mentionables:{g.MemberId}", 20, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+            if (Throttled($"chat-mentionables:{g.MemberId}", 120, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
             var ids = MentionableIds(g.Channel!).Where(i => i != g.MemberId).ToList();
             var people = new List<object>();
             if (ids.Count > 0)
             {
-                var adults = _actors.EligibleAdults(ids);
-                var rows = _props.Read(new[] { "profilePictureUrl" }, ids.Where(adults.Contains).ToList());
-                foreach (var row in rows.Where(r => !string.IsNullOrWhiteSpace(r.Name)).OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).Take(2000))
-                    people.Add(new { id = row.Id, name = row.Name.Trim() });
+                // Aldrig hela klubben: högst MentionPickerMax namn per svar. Namnen läses en gång och filtreras på det som skrivits; den dyra åldersprövningen
+                // görs bara på de första träffarna, i omgångar, tills listan är full.
+                var query = (q ?? "").Trim().ToLowerInvariant();
+                if (query.Length > 30) query = query.Substring(0, 30);
+                var named = _props.Read(new[] { "profilePictureUrl" }, ids)
+                    .Where(r => !string.IsNullOrWhiteSpace(r.Name))
+                    .Select(r => (r.Id, Name: r.Name.Trim()))
+                    .Where(r => query.Length == 0 || r.Name.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(w => w.StartsWith(query, StringComparison.Ordinal)))
+                    .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList();
+                foreach (var chunk in named.Chunk(MentionPickerMax * 3))
+                {
+                    var adults = _actors.EligibleAdults(chunk.Select(c => c.Id).ToList());
+                    foreach (var c in chunk.Where(c => adults.Contains(c.Id)))
+                    {
+                        if (people.Count >= MentionPickerMax) break;
+                        people.Add(new { id = c.Id, name = c.Name });
+                    }
+                    if (people.Count >= MentionPickerMax) break;
+                }
             }
             return Json(new { success = true, people });
         }
