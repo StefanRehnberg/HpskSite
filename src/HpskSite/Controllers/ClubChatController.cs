@@ -468,7 +468,7 @@ namespace HpskSite.Controllers
                 var left = _roster.LeftMemberIds(clubId, ids);
                 var present = ids.Where(i => !left.Contains(i)).ToList();
                 if (present.Count > 0)
-                    foreach (var row in _props.Read(new[] { "profilePictureUrl" }, present))
+                    foreach (var row in _props.Read(Array.Empty<string>(), present))
                         if (!string.IsNullOrWhiteSpace(row.Name)) names[row.Id] = row.Name;
             }
             catch (Exception ex) { _logger.LogWarning(ex, "Namn till @-omnämnanden kunde inte läsas — de visas som 'tidigare medlem'."); }

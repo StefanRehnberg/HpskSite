@@ -949,7 +949,6 @@
             var before = ta.value.slice(0, ta.selectionStart || 0);
             var mm = /(^|\s)@([^\s@]{0,30})$/u.exec(before);
             if (!mm) { pickClose(); return; }
-            var q = mm[2].toLowerCase(), at = before.length - mm[2].length - 1;
             pickLoad().then(function (list) {
                 // Svaret kan komma efter att man skrivit vidare: räkna om mot dagens text.
                 var b2 = ta.value.slice(0, ta.selectionStart || 0), m2 = /(^|\s)@([^\s@]{0,30})$/u.exec(b2);
