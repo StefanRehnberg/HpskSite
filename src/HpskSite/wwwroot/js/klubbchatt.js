@@ -732,7 +732,7 @@
         return h('div', { class: 'kc-msg' + (m.isOwn ? ' own' : '') + (m.isSystem ? ' sys' : ''), 'data-id': m.id },
             h('div', { class: 'kc-body' }, head,
                 m.replyTo ? quoteEl(m.replyTo) : null,
-                m.body ? linkedText(m.body) : null,
+                m.body ? bodyEl(m) : null,
                 m.image ? imageEl(m) : null,
                 reactionPills(m)));
     }
@@ -783,6 +783,31 @@
         return p;
     }
 
+    // @-omnämnanden (steg 2b). Servern skickar `body` renderad (aldrig en token) och `bodyParts` [{text, memberId}] för markering. Skrivrutan innehåller vanlig text "@Namn";
+    // de omnämnanden man VALT i väljaren kodas till @[m:id] först vid sändning (encodeMentions). Ett "@" utan val förblir vanlig text, så skrivandet fungerar även om väljaren strular.
+    function bodyEl(m) {
+        if (!m.bodyParts || !m.bodyParts.length) return linkedText(m.body);
+        var p = h('p', { class: 'kc-text' });
+        m.bodyParts.forEach(function (part) {
+            if (part.memberId != null) { p.appendChild(h('span', { class: 'kc-mention', text: part.text })); return; }
+            var t = linkedText(part.text);
+            while (t.firstChild) p.appendChild(t.firstChild);
+        });
+        return p;
+    }
+    function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+    // Längsta namn först så att "@Per Holm" inte tas som "@Per". Kräver att namnet inte följs av en bokstav/siffra (så "@Per" ≠ "@Persson").
+    function encodeMentions(text, mentions) {
+        var seen = {}, list = (mentions || []).filter(function (x) { if (seen[x.id]) return false; seen[x.id] = 1; return true; })
+            .sort(function (a, b) { return b.name.length - a.name.length; });
+        list.forEach(function (x) {
+            var re = new RegExp('(^|[^\\w@])@' + escRe(x.name) + '(?![\\p{L}\\p{N}])', 'gu');
+            text = text.replace(re, function (all, pre) { return pre + '@[m:' + x.id + ']'; });
+        });
+        return text;
+    }
+    function mentionsOf(m) { return (m.bodyParts || []).filter(function (p) { return p.memberId != null; }).map(function (p) { return { id: p.memberId, name: p.text.slice(1) }; }); }
+
     // Samma fem som nyheterna (SitePostReactionKinds) och Träningsmatcherna: [nyckel, emoji, namn]. Nycklar lagras, aldrig emojin.
     var REACTIONS = [['heart', '❤️', 'Hjärta (gilla)'], ['thumbs', '👍', 'Tumme upp'], ['fire', '🔥', 'Eld'], ['sad', '😢', 'Ledsen'], ['target', '🎯', 'Prickskytt']];
 
@@ -832,7 +857,7 @@
                 // Servern har sagt nej (ingen behörighet, för långt, spärrad): att skicka samma sak igen hjälper inte. Texten läggs tillbaka i skrivrutan.
                 dropEntry(entry);
                 var ta = $('kcText');
-                if (ta && S.cur && S.cur.id === entry.channelId && !ta.value) { ta.value = entry.body; ta.dispatchEvent(new Event('input')); }
+                if (ta && S.cur && S.cur.id === entry.channelId && !ta.value) { ta.value = entry.shown != null ? entry.shown : entry.body; ta.dispatchEvent(new Event('input')); }
                 showMsg(r.message);
                 if (S.cur && S.cur.id === entry.channelId) renderFeed(false);
                 return;
@@ -855,7 +880,7 @@
         return h('div', { class: 'kc-msg own kc-pending' + (failed ? ' failed' : ''), 'data-pending': e.nonce, style: failed ? '' : 'opacity:.65' },
             h('div', { class: 'kc-body' }, h('div', { class: 'kc-head' }, meta),
                 e.reply ? h('div', { class: 'kc-quote' }, h('b', { text: e.reply.name }), h('span', { text: e.reply.snippet })) : null,
-                linkedText(e.body), actions));
+                linkedText(e.shown != null ? e.shown : e.body), actions));
     }
 
     function renderCompose() {
@@ -882,9 +907,75 @@
             counter.textContent = ta.value.length > 1800 ? (2000 - ta.value.length) + ' tecken kvar' : '';
             if (isMobile()) { ta.style.height = 'auto'; ta.style.height = Math.max(Math.min(ta.scrollHeight + 2, 200), 84) + 'px'; }   // minst tre rader, växer med texten
         });
+        // ── @-väljaren (steg 2b). OPROVAD på riktig Android (SwiftKey/Gboard) och iPhone — se överlämningen. Texten i rutan är alltid vanlig text; väljaren lägger bara till "@Namn"
+        // och minns id:t (cur.mentions). Går den fel (listan kommer inte, tangentbordet krånglar) skriver man "@" som vanlig text och inget annat händer.
+        cur.mentions = [];
+        var pickBox = h('ul', { class: 'kc-mention-list list-unstyled mb-1', id: 'kcMentionList', role: 'listbox', 'aria-label': 'Välj vem du vill nämna', hidden: 'hidden' });
+        var pickItems = [], pickIdx = 0, pickAt = -1;
+        function pickClose() { pickItems = []; pickAt = -1; pickBox.hidden = true; clear(pickBox); ta.removeAttribute('aria-activedescendant'); }
+        function pickDraw() {
+            clear(pickBox);
+            pickItems.forEach(function (p, i) {
+                var li = h('li', { class: 'kc-mention-item' + (i === pickIdx ? ' active' : ''), role: 'option', id: 'kcMention' + i, 'aria-selected': i === pickIdx ? 'true' : 'false', text: p.name });
+                // pointerdown + preventDefault: skrivrutan behåller fokus och tangentbordet stannar uppe (annars stängs det på telefon innan valet registrerats).
+                li.addEventListener('pointerdown', function (e) { e.preventDefault(); pickChoose(i); });
+                pickBox.appendChild(li);
+            });
+            pickBox.hidden = !pickItems.length;
+            if (pickItems.length) ta.setAttribute('aria-activedescendant', 'kcMention' + pickIdx); else ta.removeAttribute('aria-activedescendant');
+        }
+        function pickChoose(i) {
+            var p = pickItems[i]; if (!p || pickAt < 0) return;
+            var caret = ta.selectionStart, v = ta.value;
+            var ins = '@' + p.name + ' ';
+            ta.value = v.slice(0, pickAt) + ins + v.slice(caret);
+            var pos = pickAt + ins.length; ta.setSelectionRange(pos, pos);
+            if (!cur.mentions.some(function (x) { return x.id === p.id; })) cur.mentions.push({ id: p.id, name: p.name });
+            pickClose();
+            ta.dispatchEvent(new Event('input'));   // utkast, räknare, höjd
+            ta.focus();
+        }
+        function pickLoad() {
+            if (cur.mentionList) return Promise.resolve(cur.mentionList);
+            if (cur.mentionLoading) return cur.mentionLoading;
+            cur.mentionLoading = get('Mentionables', { channelId: cur.id }).then(function (r) {
+                cur.mentionLoading = null;
+                if (r && r.success) cur.mentionList = r.people || [];
+                return cur.mentionList || [];
+            }, function () { cur.mentionLoading = null; return []; });
+            return cur.mentionLoading;
+        }
+        function pickUpdate() {
+            var before = ta.value.slice(0, ta.selectionStart || 0);
+            var mm = /(^|\s)@([^\s@]{0,30})$/u.exec(before);
+            if (!mm) { pickClose(); return; }
+            var q = mm[2].toLowerCase(), at = before.length - mm[2].length - 1;
+            pickLoad().then(function (list) {
+                // Svaret kan komma efter att man skrivit vidare: räkna om mot dagens text.
+                var b2 = ta.value.slice(0, ta.selectionStart || 0), m2 = /(^|\s)@([^\s@]{0,30})$/u.exec(b2);
+                if (!m2) { pickClose(); return; }
+                var q2 = m2[2].toLowerCase();
+                pickAt = b2.length - m2[2].length - 1;
+                pickItems = list.filter(function (p) { return !q2 || p.name.toLowerCase().split(/\s+/).some(function (w) { return w.indexOf(q2) === 0; }) || p.name.toLowerCase().indexOf(q2) === 0; }).slice(0, 6);
+                pickIdx = 0; pickDraw();
+            });
+        }
+        ta.addEventListener('input', pickUpdate);
+        ta.addEventListener('click', pickUpdate);
+        ta.addEventListener('blur', function () { setTimeout(pickClose, 150); });
+        // Tangenter när listan är öppen. true = tangenten är förbrukad.
+        function pickerKey(e) {
+            if (pickBox.hidden || !pickItems.length) return false;
+            if (e.key === 'ArrowDown') { pickIdx = (pickIdx + 1) % pickItems.length; pickDraw(); e.preventDefault(); return true; }
+            if (e.key === 'ArrowUp') { pickIdx = (pickIdx - 1 + pickItems.length) % pickItems.length; pickDraw(); e.preventDefault(); return true; }
+            if (e.key === 'Escape') { pickClose(); e.preventDefault(); return true; }
+            if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') { pickChoose(pickIdx); e.preventDefault(); return true; }
+            return false;
+        }
         // Dator: Enter skickar och Skift+Enter ger en ny rad (som Signal och WhatsApp Web); Ctrl/Cmd+Enter skickar också. Telefon: Enter är alltid en ny rad (knappen skickar).
         // Aldrig under pågående IME-inmatning (e.isComposing), annars skickas ett halvskrivet tecken.
         ta.addEventListener('keydown', function (e) {
+            if (!e.isComposing && e.keyCode !== 229 && pickerKey(e)) return;
             if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
             if (e.ctrlKey || e.metaKey || (!isMobile() && !e.shiftKey && !e.altKey)) { e.preventDefault(); btn.click(); }
         });
@@ -936,11 +1027,12 @@
         });
 
         btn.addEventListener('click', function () {
-            var text = ta.value.trim();
+            var shown = ta.value.trim();
+            var text = encodeMentions(shown, cur.mentions);   // valda omnämnanden → @[m:id]; resten är vanlig text (servern saneras ändå)
             // Text utan bild går genom outboxen: bubblan syns direkt med "Skickas…", och misslyckas det står den kvar med Försök igen (samma nonce, servern tar aldrig emot den två gånger).
             if (text && !picked) {
-                ta.value = ''; writeDraft(''); counter.textContent = ''; ta.style.height = '';
-                var entry = { nonce: pendingNonce, channelId: cur.id, body: text, replyTo: cur.reply ? cur.reply.id : 0, reply: cur.reply, state: 'sending', at: new Date() };
+                ta.value = ''; writeDraft(''); counter.textContent = ''; ta.style.height = ''; cur.mentions = []; pickClose();
+                var entry = { nonce: pendingNonce, channelId: cur.id, body: text, shown: shown, replyTo: cur.reply ? cur.reply.id : 0, reply: cur.reply, state: 'sending', at: new Date() };
                 pendingNonce = nonce();
                 cur.reply = null; cur.drawReply();
                 showMsg('');
@@ -956,7 +1048,7 @@
                 S.sending = false; btn.disabled = false;
                 if (!r.success) { if (!r.aborted) showMsg(r.message || 'Meddelandet gick inte iväg.'); if (picked) drawPreview(); return; }
                 showMsg('');
-                ta.value = ''; writeDraft(''); counter.textContent = ''; pendingNonce = nonce();
+                ta.value = ''; writeDraft(''); counter.textContent = ''; pendingNonce = nonce(); cur.mentions = []; pickClose();
                 cur.reply = null; cur.drawReply();
                 clearPicked();
                 cur.sig = '';           // tvinga omritning
@@ -974,6 +1066,7 @@
         });
         box.appendChild(h('label', { class: 'kc-help d-block mb-1', for: 'kcText', text: 'Skriv till ' + writeTo }));
         box.appendChild(replyBar);
+        box.appendChild(pickBox);
         box.appendChild(ta);
         box.appendChild(preview);
         box.appendChild(fileInput);
@@ -1083,7 +1176,8 @@
             var text = area.value;
             if (!text.trim() && !m.image) return 'Skriv något först, eller ta bort meddelandet.';
             if (text === (m.body || '')) return null;   // ingen ändring: stäng bara
-            return post('EditMessage', { channelId: S.cur.id, messageId: m.id, body: text }).then(function (r) {
+            // Texten visar "@Namn"; omnämnandena som redan fanns kodas tillbaka till token. (Nya omnämnanden görs i skrivrutan, inte här.)
+            return post('EditMessage', { channelId: S.cur.id, messageId: m.id, body: encodeMentions(text, mentionsOf(m)) }).then(function (r) {
                 if (!r.success) return r.message || 'Det gick inte att spara.';
                 var cur = S.cur; if (!cur) return null;
                 [cur.latest, cur.older].forEach(function (arr) { for (var i = 0; i < arr.length; i++) if (arr[i].id === r.message.id) arr[i] = r.message; });

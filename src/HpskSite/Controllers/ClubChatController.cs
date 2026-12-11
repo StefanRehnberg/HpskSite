@@ -372,11 +372,12 @@ namespace HpskSite.Controllers
             var pictures = PicturesOf(rows.Where(r => r.Kind != "System" && r.AuthorMemberId.HasValue && !left.Contains(r.AuthorMemberId.Value)).Select(r => r.AuthorMemberId!.Value));
             var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
             var quotes = QuotesFor(channelId, rows, floor);
+            var mentionNames = MentionNames(g.Channel.OwnerId, rows.Where(r => r.Kind != "System").Select(r => r.Body));
 
             return Json(new
             {
                 success = true,
-                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures, reported, reactions.TryGetValue(r.Id, out var rx) ? rx : null, quotes)),
+                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures, reported, reactions.TryGetValue(r.Id, out var rx) ? rx : null, quotes, mentionNames)),
                 hasOlder,
                 lastMessageId = g.Channel.LastMessageId,
                 lastReadId = marker?.LastReadMessageId ?? 0,
@@ -439,10 +440,45 @@ namespace HpskSite.Controllers
             return result;
         }
 
-        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null)
+        /// <summary>
+        /// Vilka som får nämnas i en kanal = samma mängd som pushens mottagare (kanalens aktiva medlemmar som är aktiva i klubben). Kontrolleras vid sändning (Sanitize).
+        /// </summary>
+        private HashSet<int> MentionableIds(ChatChannelRow ch)
+        {
+            var ids = ch.Kind switch
+            {
+                "Club" => _roster.ActiveMemberIds(ch.OwnerId),
+                "Board" => _store.BoardMemberIds(ch.OwnerId),
+                _ => _store.CustomPushCandidates(ch.Id, ch.OwnerId),
+            };
+            return ids.ToHashSet();
+        }
+
+        /// <summary>
+        /// Namnuppslag för @-omnämnanden i en uppsättning texter: EN uppslagning per hämtning (aldrig per meddelande). Utträdda/avlidna och okända id ger null → maskat namn
+        /// (<see cref="ChatMentionRules.Render"/>). Allt som visar en meddelandetext för en människa går genom den här.
+        /// </summary>
+        private Func<int, string?> MentionNames(int clubId, IEnumerable<string?> bodies)
+        {
+            var ids = bodies.SelectMany(b => ChatMentionRules.Extract(b)).Distinct().ToList();
+            if (ids.Count == 0) return _ => null;
+            var names = new Dictionary<int, string>();
+            try
+            {
+                var left = _roster.LeftMemberIds(clubId, ids);
+                var present = ids.Where(i => !left.Contains(i)).ToList();
+                if (present.Count > 0)
+                    foreach (var row in _props.Read(new[] { "profilePictureUrl" }, present))
+                        if (!string.IsNullOrWhiteSpace(row.Name)) names[row.Id] = row.Name;
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Namn till @-omnämnanden kunde inte läsas — de visas som 'tidigare medlem'."); }
+            return id => names.TryGetValue(id, out var n) ? n : null;
+        }
+
+        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null, Func<int, string?>? mentionNames = null)
         {
             var name = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName;
-            return DtoOf(r, g, name, image, pictures, reported, reactions, quotes);
+            return DtoOf(r, g, name, image, pictures, reported, reactions, quotes, mentionNames);
         }
 
         /// <summary>
@@ -456,13 +492,15 @@ namespace HpskSite.Controllers
             if (ids.Count == 0) return result;
             var found = _store.QuotedMessages(channelId, ids);
             var authors = found.Values.Where(v => v.Row.AuthorMemberId.HasValue).Select(v => v.Row.AuthorMemberId!.Value).Distinct().ToList();
-            var left = authors.Count == 0 ? new HashSet<int>() : _roster.LeftMemberIds(_store.GetChannel(channelId)?.OwnerId ?? 0, authors);
+            var clubOfChannel = _store.GetChannel(channelId)?.OwnerId ?? 0;
+            var left = authors.Count == 0 ? new HashSet<int>() : _roster.LeftMemberIds(clubOfChannel, authors);
+            var mentionNames = MentionNames(clubOfChannel, found.Values.Select(v => v.Row.Body));
             foreach (var id in ids)
             {
                 if (!found.TryGetValue(id, out var f)) { result[id] = new ChatQuote(id, ChatQuoteState.Removed, null, null); continue; }
                 var q = f.Row;
                 result[id] = ChatReplyRules.Resolve(id, q.Kind == "System", q.CreatedDate, q.DeletedDate != null || q.HiddenDate != null, q.AuthorName,
-                    q.AuthorMemberId.HasValue && left.Contains(q.AuthorMemberId.Value), q.Body, f.HasImage, floor);
+                    q.AuthorMemberId.HasValue && left.Contains(q.AuthorMemberId.Value), ChatMentionRules.Render(q.Body, mentionNames), f.HasImage, floor);
             }
             return result;
         }
@@ -473,7 +511,7 @@ namespace HpskSite.Controllers
             return new { id = q.Id, state = q.State.ToString(), authorName = q.AuthorName, snippet = q.Snippet };
         }
 
-        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null) => new
+        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null, Func<int, string?>? mentionNames = null) => new
         {
             replyTo = QuoteDto(r.ReplyToMessageId, quotes),
             id = r.Id,
@@ -484,8 +522,9 @@ namespace HpskSite.Controllers
             // "Ansvarig" bredvid namnet i en egen kanal (tavla 7). Bara den som är ansvarig nu; ett äldre inlägg av en som lämnat över märks inte.
             authorIsResponsible = g.CF.Kind == ChatChannelKind.Custom && r.Kind != "System" && r.AuthorMemberId.HasValue
                                   && g.View != null && g.View.RespKind == "Member" && g.View.RespMemberId == r.AuthorMemberId,
-            body = r.Kind == "System" ? SystemText(r.SystemKey, authorName, r.Body) : r.Body,
-            // Bilden: id och mått, aldrig filnamn. Själva filen hämtas genom Image, som prövar kanalens gate per anrop.
+            // ⚠️ Aldrig råa Body: en @[m:id]-token ska aldrig nå en människa. Renderad text + bitar (bodyParts) för markering; redigering utgår från den renderade texten + bodyParts (klienten kodar om valda omnämnanden vid sparning).
+            body = r.Kind == "System" ? SystemText(r.SystemKey, authorName, r.Body) : ChatMentionRules.Render(r.Body, mentionNames ?? (_ => null)),
+            bodyParts = r.Kind == "System" || mentionNames == null || ChatMentionRules.Extract(r.Body).Count == 0 ? null : ChatMentionRules.Parts(r.Body, mentionNames),            // Bilden: id och mått, aldrig filnamn. Själva filen hämtas genom Image, som prövar kanalens gate per anrop.
             image = image == null ? null : new { id = image.ImageId, w = image.Width, h = image.Height },
             date = r.CreatedDate.ToString("yyyy-MM-dd"),
             time = r.CreatedDate.ToString("HH:mm"),
@@ -516,6 +555,31 @@ namespace HpskSite.Controllers
             }, "readonly");
         }
 
+        /// <summary>
+        /// Listan till @-väljaren: kanalens medlemmar som får nämnas (samma mängd som <see cref="MentionableIds"/>), id + namn, sorterat på namn. Hämtas EN gång per kanal och
+        /// filtreras i klienten. Bara namn lämnas ut, inget annat; anroparen måste kunna skriva i kanalen.
+        /// </summary>
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanWrite per anrop; bara namn på kanalens egna medlemmar")]
+        public async Task<IActionResult> Mentionables(int channelId)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            var refused = WriteRefusal(g);
+            if (refused != null) return refused;
+            if (Throttled($"chat-mentionables:{g.MemberId}", 20, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+            var ids = MentionableIds(g.Channel!).Where(i => i != g.MemberId).ToList();
+            var people = new List<object>();
+            if (ids.Count > 0)
+            {
+                var adults = _actors.EligibleAdults(ids);
+                var rows = _props.Read(new[] { "profilePictureUrl" }, ids.Where(adults.Contains).ToList());
+                foreach (var row in rows.Where(r => !string.IsNullOrWhiteSpace(r.Name)).OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).Take(2000))
+                    people.Add(new { id = row.Id, name = row.Name.Trim() });
+            }
+            return Json(new { success = true, people });
+        }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanWrite per anrop")]
@@ -542,12 +606,14 @@ namespace HpskSite.Controllers
                 if (target != null && ChatReplyRules.CanReplyTo(channelId, target.ChannelId, target.Kind == "System", target.DeletedDate != null || target.HiddenDate != null, target.CreatedDate, FloorFor(g.Viewer!, g.View!)))
                     replyId = replyTo;
             }
+            // @-omnämnanden: bara kanalens medlemmar behåller sin token, resten blir vanlig text (steg 2b). Sanering före lagring.
+            text = ChatMentionRules.Sanitize(text, MentionableIds(g.Channel!));
             var res = _store.Post(channelId, g.MemberId, g.Viewer!.DisplayName, text, nonce, replyId);
             _store.AdvanceMarker(channelId, g.MemberId, res.MessageId);
             if (!res.Duplicate) _pushNudge.Poke();   // pushen går inom sekunder, inte vid nästa minutvarv
             var row = _store.GetMessage(res.MessageId);
             if (row == null) return Fail("Meddelandet kunde inte sparas.");
-            return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), null, PicturesOf(new[] { g.MemberId }), null, null, QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!))) });
+            return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), null, PicturesOf(new[] { g.MemberId }), null, null, QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!)), MentionNames(g.Channel!.OwnerId, new[] { row.Body })) });
         }
 
         [HttpPost]
@@ -573,13 +639,14 @@ namespace HpskSite.Controllers
                 if (check != ChatBodyCheck.Ok) return Fail(check == ChatBodyCheck.Empty ? "Skriv något först." : "Meddelandet är för långt (högst 2000 tecken).");
             }
 
+            text = ChatMentionRules.Sanitize(text, MentionableIds(g.Channel!));
             var res = _store.EditMessage(channelId, messageId, g.MemberId, text);
             if (res == ChatEditResult.Edited)
             {
                 var row = _store.GetMessage(messageId);
                 if (row == null) return Fail("Meddelandet finns inte.", "notfound");
                 var images = _store.ImagesFor(channelId, new List<int> { messageId });
-                return Json(new { success = true, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(messageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), _store.ReportedMessageIds(new[] { messageId }), _store.ReactionsFor(channelId, new List<int> { messageId }, g.MemberId).GetValueOrDefault(messageId), QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!))) });
+                return Json(new { success = true, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(messageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), _store.ReportedMessageIds(new[] { messageId }), _store.ReactionsFor(channelId, new List<int> { messageId }, g.MemberId).GetValueOrDefault(messageId), QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!)), MentionNames(g.Channel!.OwnerId, new[] { row.Body })) });
             }
             return res switch
             {
@@ -823,12 +890,13 @@ namespace HpskSite.Controllers
             var rows = _store.OpenReportsForClub(clubId);
             // Kanalnamnet visas: rapporterna täcker alla klubbens kanaler, även egna, och styrelsen ska se var inlägget står.
             var channelNames = rows.Select(r => r.ChannelId).Distinct().ToDictionary(id => id, id => _store.GetChannel(id)?.Name ?? "");
+            var mentionNames = MentionNames(clubId, rows.Select(r => r.BodySnapshot));
             return Json(new
             {
                 success = true,
                 reports = rows.Select(r => new
                 {
-                    id = r.Id, category = r.Category, body = r.BodySnapshot, authorName = r.AuthorName, channelId = r.ChannelId, channelName = channelNames[r.ChannelId],
+                    id = r.Id, category = r.Category, body = ChatMentionRules.Render(r.BodySnapshot, mentionNames), authorName = r.AuthorName, channelId = r.ChannelId, channelName = channelNames[r.ChannelId],
                     reportedDate = r.CreatedDate.ToString("yyyy-MM-dd"), daysLeft = ChatMessageRules.DaysLeft(r.DueDate, now),
                     hasImage = r.ImageId != null,   // bilden hämtas genom ReportImage (aldrig ett filnamn)
                     comment = r.Comment,   // rapportörens namn lämnas aldrig ut
@@ -1021,7 +1089,7 @@ namespace HpskSite.Controllers
             if (r == null || ch == null) return Fail("Rapporten finns inte.", "notfound");
             _store.AuditSupportRead(ch.OwnerId, memberId, reportId);
             try { await _alerts.SupportReadAsync(ch.OwnerId, ClubName(ch.OwnerId), reportId, ChatUrl(ch.OwnerId)); } catch { /* loggas i tjänsten */ }
-            return Json(new { success = true, body = r.BodySnapshot, authorName = r.AuthorName, category = r.Category, comment = r.Comment, state = r.State, hasImage = r.ImageId != null });
+            return Json(new { success = true, body = ChatMentionRules.Render(r.BodySnapshot, MentionNames(ch.OwnerId, new[] { r.BodySnapshot })), authorName = r.AuthorName, category = r.Category, comment = r.Comment, state = r.State, hasImage = r.ImageId != null });
         }
 
         [HttpPost]

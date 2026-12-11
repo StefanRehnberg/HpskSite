@@ -48,6 +48,7 @@ namespace HpskSite.Controllers
                 if (check != ChatBodyCheck.Ok) return Fail(check == ChatBodyCheck.Empty ? "Skriv något först." : "Meddelandet är för långt (högst 2000 tecken).");
             }
             if (nonce != null && nonce.Length > 40) nonce = nonce[..40];
+            text = ChatMentionRules.Sanitize(text, MentionableIds(g.Channel!));   // samma sanering som Send: ingen token för någon utanför kanalen
 
             if (!UploadsInFlight.TryAdd(g.MemberId, 0)) return Fail("Du laddar redan upp en bild. Vänta tills den är klar.", "busy");
             try
@@ -87,7 +88,7 @@ namespace HpskSite.Controllers
                 var row = _store.GetMessage(res.MessageId);
                 if (row == null) return Fail("Meddelandet kunde inte sparas.");
                 var images = _store.ImagesFor(channelId, new[] { res.MessageId });
-                return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(res.MessageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId })) });
+                return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(res.MessageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), null, null, null, MentionNames(clubId, new[] { row.Body })) });
             }
             finally { UploadsInFlight.TryRemove(g.MemberId, out _); }
         }
