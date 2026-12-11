@@ -251,17 +251,6 @@
                         </div>
                     </div>
                 </div>
-
-                <!-- Android App Card (Desktop only) -->
-                <div class="card mt-3 border-success d-none d-lg-block" id="android-app-desktop">
-                    <div class="card-body text-center py-3">
-                        <i class="bi bi-phone text-success" style="font-size: 1.5rem;"></i>
-                        <p class="small mb-2 mt-2">Finns som Android-app!</p>
-                        <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#androidAppModal">
-                            <i class="bi bi-android2 me-1"></i>Hämta appen
-                        </button>
-                    </div>
-                </div>
             </div>
 
             <!-- Main Content - First on mobile (order-1), first on desktop (order-lg-1) -->
@@ -355,15 +344,15 @@
             </div>
         </div>
 
-        <!-- Android App Install Section (Mobile) -->
-        <div id="android-app" class="card mt-4 border-success d-lg-none">
+        @* Installera pistol.nu som app på hemskärmen. Raden visas av install-prompt.js bara när telefonen kan installera och appen inte redan är installerad. *@
+        <div id="install-app" data-install-app-row class="card mt-4 border-success d-none d-lg-none">
             <div class="card-body text-center py-3">
                 <div class="d-flex align-items-center justify-content-center gap-3">
                     <i class="bi bi-phone text-success" style="font-size: 1.5rem;"></i>
                     <div class="text-start">
-                        <p class="mb-0 small fw-medium">Träningsmatch finns som app!</p>
-                        <button type="button" class="btn btn-sm btn-outline-success mt-1" data-bs-toggle="modal" data-bs-target="#androidAppModal">
-                            <i class="bi bi-android2 me-1"></i>Hämta Android-appen
+                        <p class="mb-0 small fw-medium">Träningsmatch fungerar som app på telefonen!</p>
+                        <button type="button" class="btn btn-sm btn-outline-success mt-1" data-install-app-button>
+                            <i class="bi bi-download me-1"></i>Installera appen
                         </button>
                     </div>
                 </div>
@@ -377,53 +366,6 @@
 {
     @await Html.PartialAsync("TrainingMatchCreate")
     @await Html.PartialAsync("TrainingMatchJoin")
-}
-
-<!-- Android App Modal -->
-@if (isLoggedIn)
-{
-    <div class="modal fade" id="androidAppModal" tabindex="-1" aria-labelledby="androidAppModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header bg-success text-white">
-                    <h5 class="modal-title" id="androidAppModalLabel">
-                        <i class="bi bi-android2 me-2"></i>Pistol.nu Träningsmatch - Android App
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="alert alert-warning mb-3">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i>
-                        <strong>Testversion</strong>
-                    </div>
-                    <p>
-                        Appen är för närvarande i <strong>slutet testfas</strong> och finns tillgänglig via Google Play för inbjudna testare.
-                    </p>
-                    <p>
-                        För att delta i testet behöver din e-postadress (<strong>@currentMember?.Email</strong>) vara registrerad som testare.
-                    </p>
-                    <p class="mb-0">
-                        Klicka på knappen nedan för att skicka en förfrågan om att bli testare.
-                        Du får ett e-postmeddelande när du har lagts till.
-                    </p>
-                    <p>
-                        Eller installera direkt från Play Store om du redan är testare.
-                    </p>
-                </div>
-                <div class="modal-footer justify-content-between">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Avbryt</button>
-                    <div>
-                        <button type="button" class="btn btn-outline-success me-2" id="requestTestAccessBtn" onclick="requestAndroidTestAccess()">
-                            <i class="bi bi-send me-2"></i>Skicka förfrågan
-                        </button>
-                        <a href="https://play.google.com/apps/internaltest/4701079081567443484" target="_blank" class="btn btn-success">
-                            <i class="bi bi-google-play me-2"></i>Öppna i Play Store
-                        </a>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
 }
 
 <!-- Score Entry Modal -->
@@ -3264,43 +3206,6 @@
                 });
             });
         });
-
-        // ===== Android App Test Access =====
-
-        async function requestAndroidTestAccess() {
-            const btn = document.getElementById('requestTestAccessBtn');
-            const originalText = btn.innerHTML;
-
-            try {
-                btn.disabled = true;
-                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Skickar...';
-
-                const response = await fetch('/umbraco/surface/TrainingMatch/RequestAndroidTestAccess', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
-                    }
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    // Close modal and show success toast
-                    const modal = bootstrap.Modal.getInstance(document.getElementById('androidAppModal'));
-                    modal.hide();
-                    showToast('Din förfrågan har skickats! Du kommer få ett e-postmeddelande när du har lagts till som testare.', 'success', 8000);
-                } else {
-                    showToast(result.message || 'Något gick fel. Försök igen senare.', 'danger');
-                }
-            } catch (error) {
-                console.error('Error requesting test access:', error);
-                showToast('Något gick fel. Försök igen senare.', 'danger');
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = originalText;
-            }
-        }
 
         // Initialize SignalR on page load
         document.addEventListener('DOMContentLoaded', function() {

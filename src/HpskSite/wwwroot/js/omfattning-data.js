@@ -249,7 +249,7 @@ window.OMFATTNING_DATA = ["pistol.nu","Pistolskyttarnas egen plattform. Skytten,
   ["Mitt schema","",["Tidslinje","Krockar","Kalenderexport","Påminnelse","Uppdrag som funktionär och egen start tillsammans","Ändrad starttid syns"]],
   ["Notiser","",["Push","Nya matcher","Formförbättring","Licensförfall"]],
   ["Siktbild","",[["Simulator","",["Skärpeplan","Ljus","Brytningsfel","Diopter","Skytteglasögon","Amplitud"]],"Videolektion"]],
-  ["Mobilappen","Android-appen, i test.",["Matcher","QR-skanner","Statistik"]]
+  ["Webbappen","pistol.nu installeras på telefonens hemskärm direkt från webbläsaren.",["Ikon på hemskärmen","Notiser","Installationsfråga för medlemmar"]]
  ]],
  ["Utbildning","Kurser byggda för pistolskyttet.",[
   ["Kurser","",["Kurskatalog","Moduler","Presentationsläge","Förkunskapskrav","Leder till certifiering",["Kursutbud","",["Pistolskyttekortet","Föreningsinstruktör"]]]],
