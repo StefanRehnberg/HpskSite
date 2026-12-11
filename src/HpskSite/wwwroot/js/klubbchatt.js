@@ -34,7 +34,8 @@
     }
     function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
     function token() { var t = document.querySelector('#kcApp input[name="__RequestVerificationToken"]'); return t ? t.value : ''; }
-    function localToday() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function localIso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function localToday() { return localIso(new Date()); }
     function localYesterday() { var d = new Date(Date.now() - 86400000); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
     function dayLabel(iso) {
         if (iso === localToday()) return 'Idag';
@@ -1144,12 +1145,40 @@
 
     // Tysta notiser från en kanal: en personlig inställning, så den bor i Om kanalen (som i Signal), inte som en egen knapp bredvid flödet.
     function muteRow(ch) {
+        var status = h('small', { class: 'd-block kc-help', id: 'kcMuteStatus' });
+        var sel = h('select', { class: 'form-select form-select-sm mt-1', id: 'kcMuteFor', 'aria-label': 'Tysta en tid' },
+            h('option', { value: '', text: 'Tysta en tid…' }),
+            h('option', { value: '1', text: 'I 1 timme' }), h('option', { value: '8', text: 'I 8 timmar' }),
+            h('option', { value: 'morgon', text: 'Till i morgon bitti (07:00)' }), h('option', { value: '168', text: 'I en vecka' }),
+            h('option', { value: '0', text: 'Ta bort tidstystning' }));
+        function drawStatus() {
+            var until = ch.mutedUntil ? new Date(ch.mutedUntil) : null;
+            if (until && until.getTime() > Date.now()) {
+                var sameDay = until.toDateString() === new Date().toDateString();
+                var hh = ('0' + until.getHours()).slice(-2) + ':' + ('0' + until.getMinutes()).slice(-2);
+                status.textContent = 'Tyst till ' + (sameDay ? 'kl. ' + hh : dayLabel(localIso(until)).toLowerCase() + ' kl. ' + hh) + '.';
+            } else status.textContent = '';
+        }
+        drawStatus();
         var sw = h('input', { type: 'checkbox', class: 'form-check-input', id: 'kcMuteSw', checked: !!ch.muted });
         sw.addEventListener('change', function () {
-            post('Mute', { channelId: ch.id, muted: String(sw.checked) }).then(function (r) { if (r.success) ch.muted = sw.checked; else { showMsg(r.message); sw.checked = !sw.checked; } });
+            post('Mute', { channelId: ch.id, muted: String(sw.checked) }).then(function (r) { if (r.success) { ch.muted = sw.checked; ch.mutedUntil = null; drawStatus(); } else { showMsg(r.message); sw.checked = !sw.checked; } });
         });
-        return h('div', { class: 'form-check form-switch mt-3' }, sw, h('label', { class: 'form-check-label', for: 'kcMuteSw', text: 'Tysta notiser från den här kanalen' }),
-            h('small', { class: 'd-block kc-help', text: 'Du får ingen notis när något nytt skrivs, men kanalen finns kvar och du kan läsa den som vanligt. Gäller bara dig.' }));
+        sel.addEventListener('change', function () {
+            var v = sel.value; sel.value = '';
+            if (v === '') return;
+            var hours = 0;
+            if (v === 'morgon') { var t = new Date(); t.setDate(t.getDate() + 1); t.setHours(7, 0, 0, 0); hours = Math.max(1, Math.ceil((t - new Date()) / 3600000)); }
+            else hours = parseInt(v, 10) || 0;
+            post('Mute', { channelId: ch.id, muted: 'false', hours: String(hours) }).then(function (r) {
+                if (!r.success) { showMsg(r.message); return; }
+                ch.muted = false; sw.checked = false; ch.mutedUntil = r.mutedUntil; drawStatus();
+            });
+        });
+        return h('div', { class: 'mt-3' },
+            h('div', { class: 'form-check form-switch' }, sw, h('label', { class: 'form-check-label', for: 'kcMuteSw', text: 'Tysta notiser från den här kanalen' }),
+                h('small', { class: 'd-block kc-help', text: 'Du får ingen notis när något nytt skrivs, men kanalen finns kvar och du kan läsa den som vanligt. Gäller bara dig.' })),
+            sel, status);
     }
 
     // ── Poll ───────────────────────────────────────────────────────────────────────────────
@@ -1603,10 +1632,16 @@
         chk.addEventListener('change', function () {
             post('SetPush', { enabled: String(chk.checked) }).then(function (r) { if (r.success) st.pushOn = chk.checked; else { showMsg(r.message); chk.checked = !chk.checked; } });
         });
+        var senderChk = h('input', { type: 'checkbox', class: 'form-check-input', id: 'kcPushSender', checked: st.pushSender !== false });
+        senderChk.addEventListener('change', function () {
+            post('SetPushSender', { enabled: String(senderChk.checked) }).then(function (r) { if (r.success) st.pushSender = senderChk.checked; else { showMsg(r.message); senderChk.checked = !senderChk.checked; } });
+        });
         var permission = (typeof Notification === 'undefined') ? 'saknas' : Notification.permission;
         body.appendChild(h('div', { class: 'kc-card' }, h('h2', { text: 'Notiser från klubbchatten' }),
             h('div', { class: 'form-check form-switch mb-2' }, chk, h('label', { class: 'form-check-label', for: 'kcPush', text: 'Skicka mig notis när det finns nytt' })),
-            h('p', { class: 'kc-help', text: 'Notisen säger bara att det finns nytt, till exempel "3 nya i Hela klubben", aldrig vad som står i meddelandet.' }),
+            h('p', { class: 'kc-help', text: 'Notisen säger bara att det finns nytt och från vem, till exempel "Per Holm skrev i Hela klubben", aldrig vad som står i meddelandet.' }),
+            h('div', { class: 'form-check form-switch mb-2' }, senderChk, h('label', { class: 'form-check-label', for: 'kcPushSender', text: 'Visa vem som skrivit i notisen' })),
+            h('p', { class: 'kc-help', text: 'Slår du av det står bara hur många nya det är, till exempel "3 nya i Hela klubben". Namnet syns annars på telefonens låsskärm.' }),
             h('p', { class: 'kc-help', text: 'Det här är dina egna inställningar. Alla som använder klubbchatten har dem, och ingen annan ser vad du valt.' }),
             permission !== 'granted'
                 ? h('div', { class: 'kc-band' }, h('span', { text: 'Den här webbläsaren får inte skicka notiser än. På iPhone måste du först lägga till pistol.nu på hemskärmen.' }),

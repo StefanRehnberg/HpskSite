@@ -26,25 +26,40 @@ namespace HpskSite.Services.Chat
         private readonly RateCounterService _rate;
         private readonly ChatPresence _presence;
         private readonly ILogger<ChatPushService> _logger;
+        private readonly HpskSite.Services.SiteSettings.SiteSettingService _settings;
+
+        /// <summary>
+        /// Nödbromsen (Stefan 2026-12-11): <c>SiteSetting</c> <c>ClubChat:PushEnabled</c> = <c>off</c> stänger ALLT chattutskick för alla utan en deploy. Standard (ingen rad) = på.
+        /// Kan inte läsas inställningen skickas det som vanligt: en trasig inställningstabell ska inte tysta chatten.
+        /// </summary>
+        public const string KillSwitchKey = "ClubChat:PushEnabled";
+
+        private bool PushEnabled()
+        {
+            try { return !string.Equals(_settings.Get(KillSwitchKey, "on"), "off", StringComparison.OrdinalIgnoreCase); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Nödbromsen {Key} kunde inte läsas — chattpush fortsätter.", KillSwitchKey); return true; }
+        }
 
         /// <summary>Så många utskick som pågår samtidigt. Varje utskick är en HTTP-förfrågan till Google/Mozilla/Apple; en i taget gav minuter för en stor kanal.</summary>
         public const int SendParallelism = 16;
 
         public ChatPushService(ChatStore store, ChatActors actors, ChatAvailabilityService availability, ClubRosterService roster,
-            MemberNotificationPreferenceService prefs, WebPushService push, RateCounterService rate, ChatPresence presence, ILogger<ChatPushService> logger)
+            MemberNotificationPreferenceService prefs, WebPushService push, RateCounterService rate, ChatPresence presence, ILogger<ChatPushService> logger,
+            HpskSite.Services.SiteSettings.SiteSettingService settings)
         {
-            _store = store; _actors = actors; _availability = availability; _roster = roster; _prefs = prefs; _push = push; _rate = rate; _presence = presence; _logger = logger;
+            _store = store; _actors = actors; _availability = availability; _roster = roster; _prefs = prefs; _push = push; _rate = rate; _presence = presence; _logger = logger; _settings = settings;
         }
 
         /// <summary>Ett varv. Returnerar antalet skickade push.</summary>
         public async Task<int> RunOnceAsync(DateTime now, CancellationToken ct = default) => (await RunRoundAsync(now, ct)).Sent;
 
-        private sealed record Planned(int Index, int MemberId, int Fresh, int Attempt);
+        private sealed record Planned(int Index, int MemberId, int Fresh, int Attempt, string Text);
 
         /// <summary>Ett varv. <c>Waiting</c> = någon mottagare väntar på spärren eller på ett nytt försök, så utskicket ska köras igen om en stund.</summary>
         public async Task<ChatPushRound> RunRoundAsync(DateTime now, CancellationToken ct = default)
         {
             if (!_push.IsConfigured) return new ChatPushRound(0, false);
+            if (!PushEnabled()) return new ChatPushRound(0, false);   // nödbromsen: ingenting skickas, ingenting markeras som aviserat (det som väntar skickas när den släpps)
             int sent = 0, planned = 0;
             bool waiting = false;
             foreach (var ch in _store.ChannelsNeedingPush())
@@ -71,7 +86,10 @@ namespace HpskSite.Services.Chat
                 var present = _presence.PresentIn(ch.Id, now);
 
                 var oldest = ids.Count == 0 ? ch.LastMessageId : ids.Min(i => markers.TryGetValue(i, out var m) ? Math.Max(m.LastReadMessageId, m.LastNotifiedMessageId) : 0);
-                var recent = _store.RecentAuthors(ch.Id, Math.Max(oldest, ch.LastMessageId - 150)).Select(r => (r.Id, r.AuthorMemberId)).ToList();
+                var recentRows = _store.RecentAuthors(ch.Id, Math.Max(oldest, ch.LastMessageId - 150));
+                var recent = recentRows.Select(r => (r.Id, r.AuthorMemberId)).ToList();
+                var recentNamed = recentRows.Select(r => (r.Id, r.AuthorMemberId, r.AuthorName)).ToList();
+                var senderOn = _prefs.EnabledFor(ids, NotificationTopics.ClubChatSender);
                 var decisions = new List<ChatPushDecision>();
                 // En egen kanals (och ett direktsamtals) namn är inte ens för låsskärmen att läsa: "Nytt i en av dina kanaler" (tavla 7).
                 var channelLabel = ch.Kind is "Custom" or "Direct" ? null : ch.Name;
@@ -84,13 +102,21 @@ namespace HpskSite.Services.Chat
                 {
                     markers.TryGetValue(id, out var m);
                     var fresh = ChatPushRules.NewFor(id, m?.LastReadMessageId ?? 0, m?.LastNotifiedMessageId ?? 0, recent);
-                    var d = ChatPushRules.Decide(m?.Muted ?? false, topicOn.Contains(id), withSub.Contains(id), fresh, m?.LastPushAt, now, present.Contains(id));
+                    var d = ChatPushRules.Decide(ChatPushRules.IsMuted(m?.Muted ?? false, m?.MutedUntil, now), topicOn.Contains(id), withSub.Contains(id), fresh, m?.LastPushAt, now, present.Contains(id));
                     decisions.Add(d);
                     if (d != ChatPushDecision.Send) continue;
                     if (planned >= ChatPushRules.MaxPerRound) { decisions[^1] = ChatPushDecision.Throttled; continue; }
                     var attempt = _rate.Increment($"chat-push:{ch.Id}:{id}:{ch.LastMessageId}", TimeSpan.FromDays(1));
                     if (attempt > ChatPushRules.MaxAttempts) continue;
-                    toSend.Add(new Planned(decisions.Count - 1, id, fresh, attempt));
+                    // Texten byggs per mottagare (det de själva inte sett): med avsändaren om medlemmen inte valt bort den, annars bara antalet.
+                    string text;
+                    if (senderOn.Contains(id))
+                    {
+                        var (sender, single) = ChatPushRules.SenderFor(id, m?.LastReadMessageId ?? 0, m?.LastNotifiedMessageId ?? 0, recentNamed);
+                        text = ChatPushRules.TextWithSender(channelLabel, fresh, sender, single);
+                    }
+                    else text = ChatPushRules.Text(channelLabel, fresh);
+                    toSend.Add(new Planned(decisions.Count - 1, id, fresh, attempt, text));
                     planned++;
                 }
 
@@ -109,7 +135,7 @@ namespace HpskSite.Services.Chat
                         {
                             var list = subs.TryGetValue(t.MemberId, out var l) ? l : new List<Models.WebPush.WebPushSubscriptionRow>();
                             // urgent: Urgency high + kort TTL, annars skjuter Android upp en "normal" push i minuter när telefonen vilar.
-                            var outcome = await _push.SendCoreAsync(list, "Klubbchatt", ChatPushRules.Text(channelLabel, t.Fresh), url, tag, urgent: true);
+                            var outcome = await _push.SendCoreAsync(list, "Klubbchatt", t.Text, url, tag, urgent: true);
                             return (Plan: t, Outcome: (PushSendOutcome?)outcome, Error: (Exception?)null);
                         }
                         catch (Exception ex) { return (Plan: t, Outcome: (PushSendOutcome?)null, Error: (Exception?)ex); }

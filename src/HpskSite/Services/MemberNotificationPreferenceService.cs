@@ -7,13 +7,16 @@ namespace HpskSite.Services
     public static class NotificationTopics
     {
         public const string ClubChat = "ClubChat";
+        /// <summary>Visa avsändarens namn i chattnotisen (Stefan 2026-12-11: namn men aldrig meddelandetext). Medlemmen kan välja bort namnet.</summary>
+        public const string ClubChatSender = "ClubChatSender";
 
-        public static readonly IReadOnlyList<string> All = new[] { ClubChat };
+        public static readonly IReadOnlyList<string> All = new[] { ClubChat, ClubChatSender };
 
         /// <summary>Förvalet när medlemmen inte ändrat något (Stefan 2026-12-02: klubbchattens push är PÅ som förval).</summary>
         public static bool DefaultEnabled(string topic) => topic switch
         {
             ClubChat => true,
+            ClubChatSender => true,
             _ => false,
         };
 

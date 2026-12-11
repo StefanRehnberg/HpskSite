@@ -58,6 +58,7 @@ namespace HpskSite.Services.Chat
         public int MemberId { get; set; }
         public int LastReadMessageId { get; set; }
         public bool Muted { get; set; }
+        public DateTime? MutedUntil { get; set; }   // tystad på tid (1 timme … en vecka); Muted = tills vidare. Se ChatPushRules.IsMuted.
         public bool BandDismissed { get; set; }
         public int LastNotifiedMessageId { get; set; }
         public DateTime? LastPushAt { get; set; }
@@ -215,6 +216,7 @@ namespace HpskSite.Services.Chat
             public int RespIsActiveMember { get; set; }
             public int? LastReadMessageId { get; set; }
             public bool? Muted { get; set; }
+            public DateTime? MutedUntil { get; set; }
             public bool? BandDismissed { get; set; }
             // Egna kanaler (1b-1): beskrivning, ansvarigs namn, antal aktiva medlemmar (bara de som fortfarande är aktiva i klubben) och MITT medlemsrads tillstånd.
             public string? Description { get; set; }
@@ -232,7 +234,7 @@ SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDa
        CASE WHEN mm.State = N'Active' THEN 1 ELSE 0 END AS IsActiveMember,
        CASE WHEN mm.State = N'Active' THEN mm.JoinedDate END AS MyJoinedDate,
        CASE WHEN rm.State = N'Active' THEN 1 ELSE 0 END AS RespIsActiveMember,
-       k.LastReadMessageId, k.Muted, k.BandDismissed,
+       k.LastReadMessageId, k.Muted, k.MutedUntil, k.BandDismissed,
        mm.State AS MyState, mm.InvitedByMemberId AS MyInvitedBy, mm.InvitedDate AS MyInvitedDate,
        CASE WHEN c.Kind = N'Custom' THEN
             (SELECT COUNT(*) FROM ClubChannelMember x
@@ -431,16 +433,21 @@ ELSE
 COMMIT TRANSACTION;", channelId, memberId, lastReadId);
         }
 
-        public void SetMuted(int channelId, int memberId, bool muted)
+        /// <summary>
+        /// Tystar eller återställer en kanal för en medlem. <paramref name="muted"/> = tills vidare; <paramref name="until"/> = på tid (då är Muted av). Båda tomma = ljud på.
+        /// Ett värde i taget gäller: att tysta tills vidare tar bort en tidsgräns och tvärtom.
+        /// </summary>
+        public void SetMuted(int channelId, int memberId, bool muted, DateTime? until = null)
         {
+            if (muted) until = null;
             using var db = _open();
             db.Execute(@"
 SET XACT_ABORT ON; BEGIN TRANSACTION;
 IF EXISTS (SELECT 1 FROM ChannelReadMarker WITH (UPDLOCK, HOLDLOCK) WHERE ChannelId = @0 AND MemberId = @1)
-    UPDATE ChannelReadMarker SET Muted = @2, UpdatedDate = SYSDATETIME() WHERE ChannelId = @0 AND MemberId = @1;
+    UPDATE ChannelReadMarker SET Muted = @2, MutedUntil = @3, UpdatedDate = SYSDATETIME() WHERE ChannelId = @0 AND MemberId = @1;
 ELSE
-    INSERT INTO ChannelReadMarker (ChannelId, MemberId, Muted) VALUES (@0, @1, @2);
-COMMIT TRANSACTION;", channelId, memberId, muted);
+    INSERT INTO ChannelReadMarker (ChannelId, MemberId, Muted, MutedUntil) VALUES (@0, @1, @2, @3);
+COMMIT TRANSACTION;", channelId, memberId, muted, until);
         }
 
         public void DismissBand(int channelId, int memberId)
@@ -479,7 +486,7 @@ SELECT COUNT(*) FROM (SELECT TOP (100) Id FROM ClubChatMessage
                 result.AddRange(db.Fetch<int>(@"
 SELECT m.MemberId FROM ClubMembership m
   LEFT JOIN ChannelReadMarker r ON r.ChannelId = @0 AND r.MemberId = m.MemberId
- WHERE m.ClubId = @1 AND m.MemberId IN (@2) AND ISNULL(r.Muted, 0) = 0
+ WHERE m.ClubId = @1 AND m.MemberId IN (@2) AND ISNULL(r.Muted, 0) = 0 AND (r.MutedUntil IS NULL OR r.MutedUntil <= SYSDATETIME())
    AND EXISTS (SELECT 1 FROM ClubChatMessage c
                 WHERE c.ChannelId = @0 AND c.Id > ISNULL(r.LastReadMessageId, 0) AND c.DeletedDate IS NULL AND c.HiddenDate IS NULL
                   AND (c.AuthorMemberId IS NULL OR c.AuthorMemberId <> m.MemberId)
@@ -494,6 +501,7 @@ SELECT m.MemberId FROM ClubMembership m
         {
             public int Id { get; set; }
             public int? AuthorMemberId { get; set; }
+            public string? AuthorName { get; set; }
         }
 
         public List<ChatChannelRow> ChannelsNeedingPush()
@@ -517,7 +525,7 @@ SELECT m.MemberId FROM ClubMembership m
         {
             using var db = _open();
             return db.Fetch<ChatRecentRow>(
-                "SELECT TOP (150) Id, AuthorMemberId FROM ClubChatMessage WHERE ChannelId = @0 AND Id > @1 AND DeletedDate IS NULL AND HiddenDate IS NULL ORDER BY Id DESC", channelId, sinceId);
+                "SELECT TOP (150) Id, AuthorMemberId, AuthorName FROM ClubChatMessage WHERE ChannelId = @0 AND Id > @1 AND DeletedDate IS NULL AND HiddenDate IS NULL ORDER BY Id DESC", channelId, sinceId);
         }
 
         public void MarkNotified(int channelId, int memberId, int lastMessageId)

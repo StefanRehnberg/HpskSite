@@ -268,7 +268,7 @@ namespace HpskSite.Controllers
                     id = ch.Id, kind = ch.Kind, name = ch.Name, writeMode = ch.WriteMode,
                     unread, unreadLabel = ChatMessageRules.UnreadLabel(unread), lastMessageId = ch.LastMessageId,
                     canWrite = ChatChannelRules.CanWrite(cf, vf), readOnlyReason = ChatChannelRules.ReadOnlyReason(cf, vf),
-                    canModerate = ChatChannelRules.CanModerate(cf, vf), muted = ch.Muted ?? false, bandDismissed = ch.BandDismissed ?? false,
+                    canModerate = ChatChannelRules.CanModerate(cf, vf), muted = ch.Muted ?? false, mutedUntil = ch.MutedUntil.HasValue && ch.MutedUntil.Value > DateTime.Now ? ch.MutedUntil.Value.ToString("yyyy-MM-ddTHH:mm:ss") : null, bandDismissed = ch.BandDismissed ?? false,
                     historyFrom = floor == DateTime.MaxValue ? null : floor.ToString("yyyy-MM-dd"),
                     // Egna kanaler: det bandet, "Om kanalen" och rälsen bygger sin text av (tavla 7).
                     description = ch.Description, memberCount = isCustom ? ch.MemberCount : (int?)null, responsibleName = isCustom ? ch.RespName : null,
@@ -297,6 +297,7 @@ namespace HpskSite.Controllers
             var moderator = canOpenClub;
             int reportsOpen = moderator ? _store.OpenReportsForClub(clubId).Count : 0;
             var pushOn = _prefs.IsEnabled(memberId, NotificationTopics.ClubChat);
+            var pushSender = _prefs.IsEnabled(memberId, NotificationTopics.ClubChatSender);
 
             return Json(new
             {
@@ -317,7 +318,7 @@ namespace HpskSite.Controllers
                 limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel, maxPerDay = ChatCustomChannelRules.MaxNewChannelsPerMemberPerDay },
                 clubChannelOpened = clubChannel != null,
                 canOpenClub, canOpenBoard = v.IsBoardMember && _store.GetClubKindChannel(clubId, "Board") == null,
-                clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn, clubAdminUrl = ClubAdminUrl(clubId), logoUrl = ClubLogoUrl(clubId), clubShortName = HpskSite.Helpers.ClubNameHelper.Shorten(clubName),
+                clubHasBoard = v.ClubHasBoard, isModerator = moderator, reportsOpen, pushOn, pushSender, clubAdminUrl = ClubAdminUrl(clubId), logoUrl = ClubLogoUrl(clubId), clubShortName = HpskSite.Helpers.ClubNameHelper.Shorten(clubName),
                 responsibleText = v.ClubHasBoard ? "Styrelsen" : "Klubbadmin (ingen styrelse är inlagd)",
                 textVersion = ChatStore.TextVersion,
             });
@@ -380,7 +381,7 @@ namespace HpskSite.Controllers
                 lastMessageId = g.Channel.LastMessageId,
                 lastReadId = marker?.LastReadMessageId ?? 0,
                 canWrite, readOnlyReason = ChatChannelRules.ReadOnlyReason(g.CF, g.VF), writeMode = g.Channel.WriteMode,
-                muted = marker?.Muted ?? false, bandDismissed = marker?.BandDismissed ?? false,
+                muted = marker?.Muted ?? false, mutedUntil = marker?.MutedUntil.HasValue == true && marker.MutedUntil!.Value > DateTime.Now ? marker.MutedUntil.Value.ToString("yyyy-MM-ddTHH:mm:ss") : null, bandDismissed = marker?.BandDismissed ?? false,
                 historyFrom = floor == DateTime.MaxValue ? null : floor.ToString("yyyy-MM-dd"),
                 canModerate = g.Moderator,
             });
@@ -622,12 +623,15 @@ namespace HpskSite.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); gäller bara den egna raden")]
-        public async Task<IActionResult> Mute(int channelId, bool muted)
+        public async Task<IActionResult> Mute(int channelId, bool muted, int hours = 0)
         {
             var g = await ChannelGateAsync(channelId);
             if (g.Error != null) return g.Error;
-            _store.SetMuted(channelId, g.MemberId, muted);
-            return Json(new { success = true });
+            // hours > 0 = tyst på tid (1 timme … en vecka); muted = tills vidare; inget av dem = ljud på.
+            DateTime? until = null;
+            if (!muted && hours > 0) until = DateTime.Now.AddHours(Math.Min(hours, ChatPushRules.MaxMuteHours));
+            _store.SetMuted(channelId, g.MemberId, muted, until);
+            return Json(new { success = true, mutedUntil = until?.ToString("yyyy-MM-ddTHH:mm:ss") });
         }
 
         [HttpPost]
@@ -688,6 +692,18 @@ namespace HpskSite.Controllers
             var memberId = await CurrentMemberIdAsync();
             if (memberId == 0) return Fail("Logga in.", "login");
             _prefs.Set(memberId, NotificationTopics.ClubChat, enabled);
+            return Json(new { success = true });
+        }
+
+        /// <summary>Visa avsändarens namn i notisen (förval på; aldrig meddelandetexten). Bara medlemmen själv.</summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; bara medlemmen själv (ämnesinställning för push)")]
+        public async Task<IActionResult> SetPushSender(bool enabled)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in.", "login");
+            _prefs.Set(memberId, NotificationTopics.ClubChatSender, enabled);
             return Json(new { success = true });
         }
 
