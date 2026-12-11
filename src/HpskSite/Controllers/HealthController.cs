@@ -123,7 +123,8 @@ namespace HpskSite.Controllers
         /// </summary>
         [HttpGet("chat")]
         [HpskSite.Services.Security.PublicEndpoint("Anonym med flit: övervakaren hos Simply kan inte logga in. Lämnar bara antal och tider, aldrig chattens innehåll")]
-        public IActionResult Chat([FromServices] HpskSite.Services.Chat.ChatStore store)
+        public IActionResult Chat([FromServices] HpskSite.Services.Chat.ChatStore store,
+            [FromServices] HpskSite.Services.Chat.ChatMetrics metrics, [FromServices] HpskSite.Services.Chat.ChatPresence presence)
         {
             Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
             const string PlainText = "text/plain; charset=utf-8";
@@ -156,9 +157,14 @@ namespace HpskSite.Controllers
                     case HpskSite.Services.Chat.ChatRetentionHealth.NeverRan:
                         return Content($"INFO chat: gallringen har inte körts än. {reports}\n", PlainText);
                 }
+                var snap = metrics.Snapshot(now, presence.ActiveCount(now));
+                var pushLine = HpskSite.Services.Chat.ChatMetricsRules.Describe(snap);
+                var pushHealth = HpskSite.Services.Chat.ChatMetricsRules.Health(snap);
                 if (oldest is int d && d >= HpskSite.Services.Chat.ChatRetentionRules.UnhandledReportAlarmDays)
-                    return Content($"WARN chat: en rapport har legat obehandlad i {d} dagar. {summary}\n", PlainText);
-                return Content($"OK chat: {summary}. {reports}\n", PlainText);
+                    return Content($"WARN chat: en rapport har legat obehandlad i {d} dagar. {summary}. {pushLine}\n", PlainText);
+                if (pushHealth == HpskSite.Services.Chat.ChatMetricsHealth.Warn)
+                    return Content($"WARN chat: pushen är seg eller tappar enheter. {pushLine}. {summary}. {reports}\n", PlainText);
+                return Content($"OK chat: {summary}. {reports}. {pushLine}\n", PlainText);
             }
             catch (Exception ex)
             {

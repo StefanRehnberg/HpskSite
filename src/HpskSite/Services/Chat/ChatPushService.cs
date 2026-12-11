@@ -26,13 +26,15 @@ namespace HpskSite.Services.Chat
         private readonly RateCounterService _rate;
         private readonly ChatPresence _presence;
         private readonly ILogger<ChatPushService> _logger;
+        private readonly ChatMetrics _metrics;
 
         /// <summary>Så många utskick som pågår samtidigt. Varje utskick är en HTTP-förfrågan till Google/Mozilla/Apple; en i taget gav minuter för en stor kanal.</summary>
         public const int SendParallelism = 16;
 
         public ChatPushService(ChatStore store, ChatActors actors, ChatAvailabilityService availability, ClubRosterService roster,
-            MemberNotificationPreferenceService prefs, WebPushService push, RateCounterService rate, ChatPresence presence, ILogger<ChatPushService> logger)
+            MemberNotificationPreferenceService prefs, WebPushService push, RateCounterService rate, ChatPresence presence, ChatMetrics metrics, ILogger<ChatPushService> logger)
         {
+            _metrics = metrics;
             _store = store; _actors = actors; _availability = availability; _roster = roster; _prefs = prefs; _push = push; _rate = rate; _presence = presence; _logger = logger;
         }
 
@@ -128,6 +130,9 @@ namespace HpskSite.Services.Chat
 
                     // 3) Bokför i ordning: bedömning, aviserad, borttagna prenumerationer i ett svep.
                     var expired = new List<string>();
+                    // Post→push: från att kanalens senaste meddelande postades till att utskicket gjordes (samma för alla mottagare i varvet).
+                    var postedAt = _store.MessageCreated(ch.LastMessageId);
+                    double? latency = postedAt.HasValue ? Math.Max(0, (DateTime.Now - postedAt.Value).TotalSeconds) : null;
                     foreach (var r in results)
                     {
                         var t = r.Plan;
@@ -141,6 +146,7 @@ namespace HpskSite.Services.Chat
                         var res = r.Outcome!.Result;
                         expired.AddRange(r.Outcome.ExpiredEndpoints);
                         devices += res.Attempted;
+                        _metrics.Record(new ChatPushSample(DateTime.Now, res.Delivered, res.Failed, res.Expired, res.Delivered > 0 ? latency : null));
                         var judgement = ChatPushRules.Judge(res.Delivered, res.Failed, t.Attempt);
                         // En rad per medlem bara när något gick snett; annars räcker kanalens sammandrag nedan (förut en loggrad per medlem och utskick: hundratals per meddelande).
                         if (!(judgement == ChatPushRules.SendJudgement.Delivered && res.Failed == 0 && res.Expired == 0))

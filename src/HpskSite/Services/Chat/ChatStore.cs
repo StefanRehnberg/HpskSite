@@ -511,6 +511,13 @@ SELECT m.MemberId FROM ClubMembership m
             return db.Fetch<ChatChannelRow>("SELECT * FROM ClubChannel WHERE ClosedDate IS NULL AND LastMessageId > PushedUpToId ORDER BY PushedUpToId, Id");
         }
 
+        /// <summary>När ett meddelande postades (för mätningen post→push). Null om det saknas.</summary>
+        public DateTime? MessageCreated(int messageId)
+        {
+            using var db = _open();
+            return db.ExecuteScalar<DateTime?>("SELECT CreatedDate FROM ClubChatMessage WHERE Id = @0", messageId);
+        }
+
         public List<ChatMarkerRow> Markers(int channelId, IReadOnlyCollection<int> memberIds)
         {
             var rows = new List<ChatMarkerRow>();

@@ -352,6 +352,7 @@ namespace HpskSite.Composers
             builder.Services.AddHostedService<HpskSite.Services.Chat.ChatSweepHostedService>();
             builder.Services.AddSingleton<HpskSite.Services.Chat.ChatPushNudge>();
             builder.Services.AddSingleton<HpskSite.Services.Chat.ChatPresence>();
+            builder.Services.AddSingleton<HpskSite.Services.Chat.ChatMetrics>();
             builder.Services.AddHostedService<HpskSite.Services.Chat.ChatPushNudgeHostedService>();
             builder.Services.AddHostedService<HpskSite.Services.Chat.ChatRetentionHostedService>();
             builder.Services.AddScoped<HpskSite.Services.Training.TrainingProgressStore>();

@@ -40,6 +40,10 @@ namespace HpskSite.Services.Chat
             return result;
         }
 
+        /// <summary>Hur många som tittar på någon kanal just nu (för <see cref="ChatMetrics"/>).</summary>
+        public int ActiveCount(DateTime now)
+            => _seen.Where(kv => now - kv.Value < Window && kv.Value <= now.AddSeconds(5)).Select(kv => kv.Key.MemberId).Distinct().Count();
+
         private void Sweep(DateTime now)
         {
             foreach (var kv in _seen)
