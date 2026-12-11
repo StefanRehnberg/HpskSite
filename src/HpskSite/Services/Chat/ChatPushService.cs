@@ -26,28 +26,14 @@ namespace HpskSite.Services.Chat
         private readonly RateCounterService _rate;
         private readonly ChatPresence _presence;
         private readonly ILogger<ChatPushService> _logger;
-        private readonly HpskSite.Services.SiteSettings.SiteSettingService _settings;
-
-        /// <summary>
-        /// Nödbromsen (Stefan 2026-12-11): <c>SiteSetting</c> <c>ClubChat:PushEnabled</c> = <c>off</c> stänger ALLT chattutskick för alla utan en deploy. Standard (ingen rad) = på.
-        /// Kan inte läsas inställningen skickas det som vanligt: en trasig inställningstabell ska inte tysta chatten.
-        /// </summary>
-        public const string KillSwitchKey = "ClubChat:PushEnabled";
-
-        private bool PushEnabled()
-        {
-            try { return !string.Equals(_settings.Get(KillSwitchKey, "on"), "off", StringComparison.OrdinalIgnoreCase); }
-            catch (Exception ex) { _logger.LogWarning(ex, "Nödbromsen {Key} kunde inte läsas — chattpush fortsätter.", KillSwitchKey); return true; }
-        }
 
         /// <summary>Så många utskick som pågår samtidigt. Varje utskick är en HTTP-förfrågan till Google/Mozilla/Apple; en i taget gav minuter för en stor kanal.</summary>
         public const int SendParallelism = 16;
 
         public ChatPushService(ChatStore store, ChatActors actors, ChatAvailabilityService availability, ClubRosterService roster,
-            MemberNotificationPreferenceService prefs, WebPushService push, RateCounterService rate, ChatPresence presence, ILogger<ChatPushService> logger,
-            HpskSite.Services.SiteSettings.SiteSettingService settings)
+            MemberNotificationPreferenceService prefs, WebPushService push, RateCounterService rate, ChatPresence presence, ILogger<ChatPushService> logger)
         {
-            _store = store; _actors = actors; _availability = availability; _roster = roster; _prefs = prefs; _push = push; _rate = rate; _presence = presence; _logger = logger; _settings = settings;
+            _store = store; _actors = actors; _availability = availability; _roster = roster; _prefs = prefs; _push = push; _rate = rate; _presence = presence; _logger = logger;
         }
 
         /// <summary>Ett varv. Returnerar antalet skickade push.</summary>
@@ -58,9 +44,7 @@ namespace HpskSite.Services.Chat
         /// <summary>Ett varv. <c>Waiting</c> = någon mottagare väntar på spärren eller på ett nytt försök, så utskicket ska köras igen om en stund.</summary>
         public async Task<ChatPushRound> RunRoundAsync(DateTime now, CancellationToken ct = default)
         {
-            if (!_push.IsConfigured) return new ChatPushRound(0, false);
-            if (!PushEnabled()) return new ChatPushRound(0, false);   // nödbromsen: ingenting skickas, ingenting markeras som aviserat (det som väntar skickas när den släpps)
-            int sent = 0, planned = 0;
+            if (!_push.IsConfigured) return new ChatPushRound(0, false);            int sent = 0, planned = 0;
             bool waiting = false;
             foreach (var ch in _store.ChannelsNeedingPush())
             {
