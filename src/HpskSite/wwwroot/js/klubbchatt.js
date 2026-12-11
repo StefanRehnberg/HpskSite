@@ -258,7 +258,7 @@
             if (multi) rail.appendChild(h('div', { class: 'kc-h kc-club', 'data-club': g.s.clubId, title: g.s.clubName, text: g.s.clubShortName || g.s.clubName }));   // kortnamnet (Pistolklubb → PK), hela namnet som tooltip
             g.chans.forEach(function (c) {
                 rail.appendChild(row({ label: c.name, logo: c.kind === 'Club' ? g.s.logoUrl : null, sub: isCustom(c) ? plural(c.memberCount, 'medlem', 'medlemmar') : '', name: 'kanal', id: c.id, href: '#vy=kanal&id=' + c.id,
-                    badge: c.unreadLabel || null, unread: c.unread > 0 }));
+                    badge: c.unreadLabel ? (c.mentioned && !c.muted ? '@ ' : '') + c.unreadLabel : null, unread: c.unread > 0 }));
             });
             g.pending.forEach(function (o) { rail.appendChild(row({ label: o.label, logo: o.logo, sub: o.sub, note: o.note, dim: true, name: 'start', club: g.s.clubId, href: '#vy=start&club=' + g.s.clubId })); });
         });
@@ -1160,7 +1160,7 @@
         post('MarkRead', { channelId: cur.id, lastId: upTo }).then(function (r) {
             if (r.success) {
                 cur.lastReadSent = upTo;
-                var ch = channelOf(cur.id); if (ch) { ch.unread = 0; ch.unreadLabel = ''; renderRail(); }
+                var ch = channelOf(cur.id); if (ch) { ch.unread = 0; ch.mentioned = false; ch.unreadLabel = ''; renderRail(); }
             }
         });
     }
@@ -1704,7 +1704,7 @@
             if (!x) return '';
             return JSON.stringify([x.available, x.access, x.clubChannelOpened, x.reportsOpen,
                 (x.invites || []).map(function (i) { return i.id; }), (x.delegations || []).map(function (d) { return d.id; }),
-                (x.channels || []).map(function (c) { return [c.id, c.unread, c.lastMessageId, c.memberCount, c.hasResponsible]; }),
+                (x.channels || []).map(function (c) { return [c.id, c.unread, c.mentioned, c.lastMessageId, c.memberCount, c.hasResponsible]; }),
                 (x.existence || []).map(function (e) { return [e.id, e.hasResponsible, e.memberCount]; })]);
         }
         S.order.forEach(function (id) {

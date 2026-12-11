@@ -473,6 +473,20 @@ SELECT COUNT(*) FROM (SELECT TOP (100) Id FROM ClubChatMessage
         }
 
         /// <summary>
+        /// Finns minst ett oläst, synligt meddelande från någon annan som nämner mig (<c>@[m:id]</c>)? Samma urval som <see cref="Unread"/>.
+        /// Mönstret byggs här och skickas som parameter: "[" är jokertecken i LIKE och måste skrivas "[[]".
+        /// </summary>
+        public bool HasUnreadMention(int channelId, int memberId, DateTime floor, int lastReadId)
+        {
+            using var db = _open();
+            var pattern = "%@[[]m:" + memberId + "]%";
+            return db.ExecuteScalar<int>(@"
+SELECT CASE WHEN EXISTS (SELECT 1 FROM ClubChatMessage
+ WHERE ChannelId = @0 AND Id > @1 AND CreatedDate >= @2 AND DeletedDate IS NULL AND HiddenDate IS NULL
+   AND (AuthorMemberId IS NULL OR AuthorMemberId <> @3) AND Body LIKE @4) THEN 1 ELSE 0 END", channelId, lastReadId, floor, memberId, pattern) == 1;
+        }
+
+        /// <summary>
         /// Av <paramref name="candidateIds"/> (aktiva medlemmar, redan prövade) de som har minst ett OLÄST synligt meddelande i klubbkanalen:
         /// efter läsmarkören, inte eget, inte borttaget/dolt, och inte före historikgolvet (senaste av <c>MemberSince</c> och radens skapande,
         /// samma regel som <see cref="ChatChannelRules.HistoryFloor"/>). Kanalen tystad av medlemmen räknas inte. För "Påminn dem som inte läst".

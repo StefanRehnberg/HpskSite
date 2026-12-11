@@ -263,10 +263,11 @@ namespace HpskSite.Controllers
                 var floor = FloorFor(v, ch);
                 var lastRead = ch.LastReadMessageId ?? 0;
                 var unread = ch.LastMessageId > lastRead ? _store.Unread(ch.Id, memberId, floor, lastRead) : 0;
+                var mentioned = unread > 0 && _store.HasUnreadMention(ch.Id, memberId, floor, lastRead);
                 channels.Add(new
                 {
                     id = ch.Id, kind = ch.Kind, name = ch.Name, writeMode = ch.WriteMode,
-                    unread, unreadLabel = ChatMessageRules.UnreadLabel(unread), lastMessageId = ch.LastMessageId,
+                    unread, mentioned,unreadLabel = ChatMessageRules.UnreadLabel(unread), lastMessageId = ch.LastMessageId,
                     canWrite = ChatChannelRules.CanWrite(cf, vf), readOnlyReason = ChatChannelRules.ReadOnlyReason(cf, vf),
                     canModerate = ChatChannelRules.CanModerate(cf, vf), muted = ch.Muted ?? false, mutedUntil = ch.MutedUntil.HasValue && ch.MutedUntil.Value > DateTime.Now ? ch.MutedUntil.Value.ToString("yyyy-MM-ddTHH:mm:ss") : null, bandDismissed = ch.BandDismissed ?? false,
                     historyFrom = floor == DateTime.MaxValue ? null : floor.ToString("yyyy-MM-dd"),
