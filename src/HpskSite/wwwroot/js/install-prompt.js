@@ -18,7 +18,7 @@
     if (window.__hpskInstallInit) return;
     window.__hpskInstallInit = true;
 
-    var K_VISITS = 'hpsk.install.visits', K_SNOOZE = 'hpsk.install.snoozeUntil', K_NEVER = 'hpsk.install.never', K_DONE = 'hpsk.install.installed';
+    var K_VISITS = 'hpsk.install.visits', K_SNOOZE = 'hpsk.install.snoozeUntil', K_NEVER = 'hpsk.install.never';
     var K_N_SNOOZE = 'hpsk.install.notifSnoozeUntil', K_N_NEVER = 'hpsk.install.notifNever';
     var SNOOZE_DAYS = 30, MIN_VISITS = 2, SHOW_DELAY_MS = 4000;
     var NO_BANNER_PATHS = ['/klubbchatt', '/kortinmatning'];
@@ -54,7 +54,9 @@
     } catch (e) { /* privat läge: då räknas inget, och bannern visas aldrig */ }
 
     function el(id) { return document.getElementById(id); }
-    function installed() { return isStandalone || ls(true, K_DONE) === '1'; }
+    // Ingen sparad "installerad"-flagga: den överlever en avinstallation och döljer då bannern för gott.
+    // Android skickar inte beforeinstallprompt när appen finns, så den fångar redan fallet "installerad men öppnad i webbläsaren".
+    function installed() { return isStandalone; }
     function canInstall() { return !isWebView && !installed() && isMobile && (deferred !== null || isIos); }
     function onBadPath() {
         var p = location.pathname.toLowerCase();
@@ -200,7 +202,7 @@
             deferred = null; // en händelse går bara att använda en gång
             ev.prompt();
             ev.userChoice.then(function (c) {
-                if (c && c.outcome === 'accepted') { ls(false, K_DONE, '1'); hideBanner(); }
+                if (c && c.outcome === 'accepted') { hideBanner(); }
                 else { snooze(); }
                 setRows();
             });
@@ -222,7 +224,6 @@
         maybeShow();
     });
     window.addEventListener('appinstalled', function () {
-        ls(false, K_DONE, '1');
         deferred = null;
         justInstalled = true;
         hideBanner();
