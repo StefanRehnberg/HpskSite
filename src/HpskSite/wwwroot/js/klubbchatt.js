@@ -540,6 +540,24 @@
         notifBand(box, ch);
     }
 
+    // Provnotis: en notis till medlemmens egna enheter. Svaret säger om någon enhet nåddes; nådde den ingen står det klart i stället för att knappen verkar ha fungerat.
+    function testPushButton(onResult) {
+        var b = h('button', { class: 'btn btn-sm btn-outline-primary', type: 'button', id: 'kcTestPush', text: 'Skicka en provnotis till mig' });
+        b.addEventListener('click', function () {
+            b.disabled = true; b.textContent = 'Skickar…';
+            post('TestPush', {}).then(function (r) {
+                b.disabled = false; b.textContent = 'Skicka en provnotis till mig';
+                var msg, kind = 'info';
+                if (!r.success) { msg = r.message || 'Provnotisen gick inte att skicka.'; kind = 'danger'; }
+                else if (!r.attempted) { msg = 'Den här enheten är inte registrerad för notiser. Slå på dem först.'; kind = 'warning'; }
+                else if (r.delivered > 0) { msg = 'Provnotisen är skickad. Dyker den inte upp inom en minut: kontrollera att notiser är tillåtna för webbläsaren eller appen i telefonens inställningar.'; kind = 'success'; }
+                else { msg = 'Provnotisen nådde ingen enhet. Slå av och på notiser här och försök igen.'; kind = 'warning'; }
+                if (onResult) onResult(msg, kind); else showMsg(msg, kind);
+            });
+        });
+        return b;
+    }
+
     // Notisbandet: bygger på vad DEN HÄR ENHETEN faktiskt har (webbläsarens riktiga prenumeration via HpskWebPush, samma kontroll som Min sida), inte bara på tillståndet och ämnet.
     // Notiser är kopplade till enhet och webbläsare, så en ny telefon är tyst fast kontot ser påslaget ut. Knappen slår på dem direkt, utan omväg via profilen.
     function notifBand(box, ch) {
@@ -579,7 +597,7 @@
                         }
                         // Enheten är prenumererad. Står ämnet "Klubbchatt" av på kontot slås det på här, annars vore knappen en halv åtgärd.
                         var topic = S.st.pushOn ? Promise.resolve() : post('SetPush', { enabled: 'true' }).then(function (r) { if (r.success) S.st.pushOn = true; });
-                        topic.then(function () { show('Klart! Den här enheten får nu notiser när det finns nytt i klubbchatten.', null, 'info'); });
+                        topic.then(function () { show('Klart! Den här enheten får nu notiser när det finns nytt i klubbchatten. Prova gärna att det fungerar.', testPushButton(function (m, k) { show(m, null, k); }), 'info'); });
                     });
                 });
                 show('Den här enheten får inga notiser från ' + ch.name + ' än. Slå på dem här så märker du när något händer.', on);
@@ -1572,7 +1590,7 @@
             permission !== 'granted'
                 ? h('div', { class: 'kc-band' }, h('span', { text: 'Den här webbläsaren får inte skicka notiser än. På iPhone måste du först lägga till pistol.nu på hemskärmen.' }),
                     h('a', { class: 'btn btn-sm btn-outline-secondary', href: '/user-profile-page#notiser', text: 'Slå på notiser' }))
-                : null));
+                : h('div', { class: 'mt-2' }, testPushButton())));
         var list = h('div', { class: 'kc-card' }, h('h2', { text: 'Tysta kanaler' }));
         var muteList = [], multiClubs = allStates().length > 1;
         allStates().forEach(function (s) { if (usable(s)) (s.channels || []).forEach(function (c) { muteList.push({ c: c, club: s.clubName }); }); });
@@ -1654,6 +1672,39 @@
         document.head.appendChild(s);
     }
 
+    // "Flytta gruppen": den verkliga spärren är att alla flyttar samtidigt. Färdig text att klistra in i den gamla gruppen, och en affisch med QR-kod för anslagstavlan eller klubbhuset.
+    // Texten nämner ingen annan tjänst vid namn och lovar inget om vad som händer med den gamla gruppen.
+    function moveGroupCard(url) {
+        var clubName = S.st.clubName || 'klubben';
+        var text = 'Hej! ' + clubName + ' har nu en egen klubbchatt på pistol.nu, med notiser i telefonen. Logga in och öppna den här: ' + url
+            + '\nDu behöver vara medlem och minst 18 år. Slå på notiser första gången du öppnar den, så missar du inget. Från och med nu lägger vi det som rör klubben där.';
+        var ta = h('textarea', { class: 'form-control', id: 'kcMoveText', rows: '5', readonly: 'readonly', 'aria-label': 'Text att klistra in i den gamla gruppen' });
+        ta.value = text;
+        var qr = h('img', { src: BASE + 'JoinQr?clubId=' + S.st.clubId, alt: 'QR-kod till klubbchatten', id: 'kcMoveQr', width: '160', height: '160', style: 'background:#fff;padding:6px;border:1px solid #ccc' });
+        qr.addEventListener('error', function () { qr.replaceWith(h('span', { class: 'kc-help', text: 'QR-koden kunde inte laddas.' })); });
+        var poster = h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcMovePoster', text: 'Skriv ut affisch' });
+        poster.addEventListener('click', function () {
+            var w = window.open('', '_blank');
+            if (!w) { showMsg('Webbläsaren blockerade fönstret. Tillåt popup-fönster för pistol.nu och försök igen.', 'warning'); return; }
+            var d = w.document; d.title = 'Klubbchatten';
+            var st = d.createElement('style'); st.textContent = 'body{font-family:system-ui,sans-serif;text-align:center;padding:40px}h1{font-size:2.2rem}p{font-size:1.3rem}img{width:360px;height:360px}.u{font-size:1.1rem;word-break:break-all}';
+            d.head.appendChild(st);
+            var add = function (tag, t) { var e = d.createElement(tag); e.textContent = t; d.body.appendChild(e); return e; };
+            add('h1', clubName + ' har en klubbchatt');
+            add('p', 'Skanna koden med telefonens kamera, logga in och slå på notiser.');
+            var im = d.createElement('img'); im.src = qr.src; im.alt = 'QR-kod till klubbchatten'; d.body.appendChild(im);
+            add('p', 'Eller gå till:').className = '';
+            add('p', url).className = 'u';
+            im.onload = function () { w.focus(); w.print(); };
+        });
+        return h('div', { class: 'kc-card', id: 'kcMoveGroup' }, h('h2', { text: 'Flytta gruppen' }),
+            h('p', { class: 'kc-help', text: 'Det är svårast när alla inte flyttar samtidigt. Klistra in texten i den gamla gruppen och sätt upp affischen i klubbhuset.' }),
+            ta,
+            h('div', { class: 'd-flex flex-wrap align-items-center gap-3 mt-2' }, qr,
+                h('div', { class: 'd-flex flex-wrap gap-2' },
+                    h('button', { class: 'btn btn-primary', type: 'button', id: 'kcMoveCopy', text: 'Kopiera texten', onclick: function () { copyText(text, 'Texten är kopierad. Klistra in den i den gamla gruppen.'); } }), poster)));
+    }
+
     // ── Räckvidd (styrelsen / klubbadmin) ──────────────────────────────────────────────────
     function viewReach() {
         var body = $('kcBody'); clear(body);
@@ -1691,6 +1742,7 @@
                 h('p', { class: 'kc-help mt-2 mb-0', text: 'Namnen visas inte här. De som kan använda chatten är ' + r.canUse + ' av ' + r.total + '. Ser du att få har läst kan du påminna dem som inte öppnat kanalen. Mejlet säger bara att det finns nytt, inte vad, och går högst en gång per dygn.' }),
                 acts);
             body.appendChild(c);
+            body.appendChild(moveGroupCard(r.url));
 
             var blocked = r.missingPersonNumber + r.invalidPersonNumber + r.minors + r.noAccount;
             var c2 = h('div', { class: 'kc-card' }, h('h2', { text: blocked + ' medlemmar kommer inte in än' }),

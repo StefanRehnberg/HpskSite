@@ -674,6 +674,22 @@ namespace HpskSite.Controllers
             return Json(new { success = true });
         }
 
+        /// <summary>
+        /// Provnotis: en notis till medlemmens EGNA enheter så att hen ser att det fungerar. Bara till sig själv, aldrig till någon annan, med en neutral text (inget meddelandeinnehåll),
+        /// högst 5 per timme. Svaret säger hur många enheter som nåddes, så knappen kan skilja "kom fram" från "ingen enhet är registrerad".
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; bara medlemmens egna enheter (provnotis till sig själv)")]
+        public async Task<IActionResult> TestPush()
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in.", "login");
+            if (Throttled($"chat-testpush:{memberId}", 5, TimeSpan.FromHours(1))) return Fail("Du har provat några gånger nu. Vänta en stund och försök igen.", "rate");
+            var res = await _pushSubscriptions.SendToMemberDetailedAsync(memberId, "Provnotis från pistol.nu", "Det fungerar! Så här ser en notis från klubbchatten ut.", "/klubbchatt", "chat-test", urgent: true);
+            return Json(new { success = true, attempted = res.Attempted, delivered = res.Delivered, failed = res.Failed });
+        }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate; moderator (styrelse, reserv klubbadmin)")]
@@ -814,6 +830,31 @@ namespace HpskSite.Controllers
                 canMail = await _admin.IsClubAdminForClub(clubId),   // klubbmejlet (ClubEmail) kräver klubbadmin
                 url = ChatUrl(clubId),
             });
+        }
+
+        /// <summary>QR-kod till klubbchattens adress, för affischen i "Flytta gruppen". Bara klubbens ansvariga; koden bär bara den vanliga adressen (ingen token), så den ger ingen åtkomst i sig.</summary>
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; styrelseledamot (reserv klubbadmin) i klubben; ChatAccess")]
+        public async Task<IActionResult> JoinQr(int clubId)
+        {
+            var (err, memberId, _) = await ClubModeratorAsync(clubId);
+            if (err != null) return err;
+            if (Throttled($"chat-joinqr:{memberId}", 20, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+            try
+            {
+                var gen = new QRCoder.QRCodeGenerator();
+                using var data = gen.CreateQrCode(ChatUrl(clubId), QRCoder.QRCodeGenerator.ECCLevel.Q);
+                var qr = new QRCoder.QRCode(data);
+                using var img = qr.GetGraphic(pixelsPerModule: 10, darkColor: SixLabors.ImageSharp.Color.Black, lightColor: SixLabors.ImageSharp.Color.White, drawQuietZones: true);
+                using var ms = new System.IO.MemoryStream();
+                img.Save(ms, new SixLabors.ImageSharp.Formats.Png.PngEncoder());
+                return File(ms.ToArray(), "image/png");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Kunde inte generera QR-kod för klubbchatten");
+                return Fail("QR-koden kunde inte skapas.", "error");
+            }
         }
 
         private List<(ChatActors.ReachFact Fact, ChatReachBucket Bucket)> ReachBuckets(int clubId)
