@@ -1051,6 +1051,11 @@
                                     <h5 class="mb-0"><i class="bi bi-bell me-2"></i>Notiser</h5>
                                 </div>
                                 <div class="card-body">
+                                    @* Visas av install-prompt.js bara när telefonen kan installera appen och den inte redan är installerad. *@
+                                    <div data-install-app-row class="d-none alert alert-primary py-2 small mb-3">
+                                        <div class="mb-2">Lägg pistol.nu på hemskärmen så öppnar du den direkt med en ikon. På iPhone behövs det för att få notiser.</div>
+                                        <button type="button" class="btn btn-primary btn-sm" data-install-app-button><i class="bi bi-download me-1"></i>Installera appen</button>
+                                    </div>
                                     <p class="small text-body-secondary mb-2">
                                         Notiser för tävlingar du är anmäld till (schemaändringar, särskjutning och
                                         publicerade resultat) och för tävlingsplaneringar du är med i skickas till den

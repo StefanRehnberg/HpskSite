@@ -6,8 +6,8 @@ self.addEventListener('push', function (event) {
     var title = data.title || 'pistol.nu';
     var options = {
         body: data.body || '',
-        icon: '/images/HpskLogo.jpg',
-        badge: '/images/HpskLogo.jpg',
+        icon: '/assets/pwa/pwa-icon-192.png',
+        badge: '/assets/pwa/pwa-icon-192.png',
         tag: data.tag || 'pistol-nu',
         renotify: true,
         data: { url: data.url || '/' }

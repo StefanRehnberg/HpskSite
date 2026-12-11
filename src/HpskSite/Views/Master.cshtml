@@ -175,7 +175,7 @@
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="~/images/HPSK_Logo.png">
     <link rel="shortcut icon" type="image/png" href="~/images/HPSK_Logo.png">
-    <link rel="apple-touch-icon" href="~/images/HPSK_Logo.png">
+    <link rel="apple-touch-icon" href="~/assets/pwa/apple-touch-icon.png">
 
     <!-- PWA manifest — enables "add to home screen", the prerequisite for web-push on iOS 16.4+ -->
     <link rel="manifest" href="~/site.webmanifest">
@@ -1131,6 +1131,12 @@
         document.getElementById('cookieConsentBanner').style.display = 'none';
     }
     </script>
+
+    @* Installera på hemskärmen: bara för inloggade medlemmar (banner på mobil + raden på Min sida). *@
+    @if (isLoggedIn)
+    {
+        @await Html.PartialAsync("_InstallPrompt")
+    }
 
     <!-- Klockslag utan kolon: fält med data-hpsk-time ("11" → "11:00") -->
     <script src="~/js/time-input.js" asp-append-version="true"></script>
