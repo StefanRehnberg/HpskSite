@@ -639,7 +639,7 @@
         if (cur.hasOlder) {
             want('older', '1', function () { return h('div', { class: 'text-center py-2' }, h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', text: 'Visa äldre', onclick: loadOlder })); });
         }
-        if (!msgs.length) {
+        if (!msgs.length && !outboxFor(cur.id).length) {
             var ch = channelOf(cur.id);
             want('empty', ch ? ch.id + ':' + ch.name + ':' + ch.responsibleName : '', function () {
                 if (isCustom(ch)) {
@@ -660,6 +660,10 @@
                 want('unread', '1', function () { return h('div', { class: 'kc-day kc-newdiv', role: 'separator', text: 'Nya meddelanden' }); });
             }
             want('m' + m.id, JSON.stringify(m) + (cur.canWrite ? 'w' : ''), function () { return messageEl(m); });
+        });
+        // Osända egna meddelanden sist, med sin status.
+        outboxFor(cur.id).forEach(function (e) {
+            want('o' + e.nonce, e.state + (e.error || ''), function () { return pendingEl(e); });
         });
         Object.keys(cache).forEach(function (k) { if (!used[k]) delete cache[k]; });
         // Stäm av barnlistan mot önskad ordning: ett element som redan står rätt rörs inte.
@@ -787,6 +791,53 @@
         });
     }
 
+    // Outbox: osända textmeddelanden per kanal (finns kvar när man byter kanal, men inte efter omladdning). Ett meddelande är 'sending' eller 'failed'.
+    S.outbox = {};
+    function outboxFor(channelId) { return S.outbox[channelId] || (S.outbox[channelId] = []); }
+    function dropEntry(entry) {
+        var list = outboxFor(entry.channelId), i = list.indexOf(entry);
+        if (i >= 0) list.splice(i, 1);
+        if (S.cur && S.cur.els) delete S.cur.els['o' + entry.nonce];
+    }
+    function sendEntry(entry) {
+        entry.state = 'sending'; if (S.cur && S.cur.id === entry.channelId) renderFeed(false);
+        post('Send', { channelId: entry.channelId, body: entry.body, nonce: entry.nonce, replyTo: entry.replyTo }).then(function (r) {
+            if (r && r.success) {
+                dropEntry(entry);
+                if (S.cur && S.cur.id === entry.channelId) { S.cur.sig = ''; fetchLatest(false).then(function () { var s = scroller(); if (s) s.scrollTop = s.scrollHeight; }); }
+                return;
+            }
+            if (r && r.code === 'login') { entry.state = 'failed'; entry.error = 'Logga in igen och försök igen.'; }
+            else if (r && r.message && r.message !== 'Oväntat svar från servern.') {
+                // Servern har sagt nej (ingen behörighet, för långt, spärrad): att skicka samma sak igen hjälper inte. Texten läggs tillbaka i skrivrutan.
+                dropEntry(entry);
+                var ta = $('kcText');
+                if (ta && S.cur && S.cur.id === entry.channelId && !ta.value) { ta.value = entry.body; ta.dispatchEvent(new Event('input')); }
+                showMsg(r.message);
+                if (S.cur && S.cur.id === entry.channelId) renderFeed(false);
+                return;
+            }
+            else { entry.state = 'failed'; entry.error = 'Ingen uppkoppling.'; }
+            if (S.cur && S.cur.id === entry.channelId) renderFeed(false);
+        }, function () { entry.state = 'failed'; entry.error = 'Ingen uppkoppling.'; if (S.cur && S.cur.id === entry.channelId) renderFeed(false); });
+    }
+    // Kommer nätet tillbaka skickas de som fastnat av sig själva.
+    window.addEventListener('online', function () {
+        Object.keys(S.outbox).forEach(function (k) { S.outbox[k].forEach(function (e) { if (e.state === 'failed') sendEntry(e); }); });
+    });
+    function pendingEl(e) {
+        var failed = e.state === 'failed';
+        var meta = h('div', { class: 'kc-meta' }, h('b', { text: 'Du' }),
+            h('span', { class: failed ? 'text-danger' : 'kc-help', role: 'status', text: failed ? 'Skickades inte. ' + (e.error || '') : 'Skickas…' }));
+        var actions = failed ? h('div', { class: 'd-flex gap-2 mt-1' },
+            h('button', { class: 'btn btn-sm btn-primary', type: 'button', 'data-retry': e.nonce, text: 'Försök igen', onclick: function () { sendEntry(e); } }),
+            h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', 'data-discard': e.nonce, text: 'Ta bort', onclick: function () { dropEntry(e); renderFeed(false); } })) : null;
+        return h('div', { class: 'kc-msg own kc-pending' + (failed ? ' failed' : ''), 'data-pending': e.nonce, style: failed ? '' : 'opacity:.65' },
+            h('div', { class: 'kc-body' }, h('div', { class: 'kc-head' }, meta),
+                e.reply ? h('div', { class: 'kc-quote' }, h('b', { text: e.reply.name }), h('span', { text: e.reply.snippet })) : null,
+                linkedText(e.body), actions));
+    }
+
     function renderCompose() {
         var cur = S.cur, box = $('kcCompose'); if (!box) return; clear(box);
         var chn = channelOf(cur.id), custom = isCustom(chn);
@@ -866,6 +917,19 @@
 
         btn.addEventListener('click', function () {
             var text = ta.value.trim();
+            // Text utan bild går genom outboxen: bubblan syns direkt med "Skickas…", och misslyckas det står den kvar med Försök igen (samma nonce, servern tar aldrig emot den två gånger).
+            if (text && !picked) {
+                ta.value = ''; writeDraft(''); counter.textContent = ''; ta.style.height = '';
+                var entry = { nonce: pendingNonce, channelId: cur.id, body: text, replyTo: cur.reply ? cur.reply.id : 0, reply: cur.reply, state: 'sending', at: new Date() };
+                pendingNonce = nonce();
+                cur.reply = null; cur.drawReply();
+                showMsg('');
+                outboxFor(cur.id).push(entry);
+                renderFeed(true);
+                sendEntry(entry);
+                ta.focus();
+                return;
+            }
             if ((!text && !picked) || S.sending) return;
             S.sending = true; btn.disabled = true;
             function done(r) {
