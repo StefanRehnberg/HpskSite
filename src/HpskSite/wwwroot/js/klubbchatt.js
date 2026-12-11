@@ -8,6 +8,7 @@
     var IMG = BASE + 'Image?';
     var POLL_VISIBLE_MS = 20000;
     var POLL_HIDDEN_MS = 60000;
+    var PULSE_MS = 5000, PULSE_TALK_MS = 2000;
     var S = { st: null, all: {}, order: [], cur: null, timer: null, sending: false, view: { name: '', id: 0 } };
 
     // ── Hjälpare ──────────────────────────────────────────────────────────────────────────
@@ -517,7 +518,7 @@
             cur.historyFrom = r.historyFrom; cur.bandDismissed = r.bandDismissed;
             if (first) cur.readMark = r.lastReadId || 0;   // där jag slutade läsa när kanalen öppnades; linjen "Nya meddelanden" står kvar hela besöket
             var changed = sig !== cur.sig;
-            cur.sig = sig; cur.latest = r.messages; cur.lastMessageId = r.lastMessageId;
+            cur.sig = sig; cur.latest = r.messages; cur.lastMessageId = r.lastMessageId; cur.lastFull = Date.now();
             if (first) renderBands();
             if (changed || first) renderFeed(first);
             if (first) renderCompose();
@@ -822,7 +823,7 @@
         post('Send', { channelId: entry.channelId, body: entry.body, nonce: entry.nonce, replyTo: entry.replyTo }).then(function (r) {
             if (r && r.success) {
                 dropEntry(entry);
-                if (S.cur && S.cur.id === entry.channelId) { S.cur.sig = ''; fetchLatest(false).then(function () { var s = scroller(); if (s) s.scrollTop = s.scrollHeight; }); }
+                if (S.cur && S.cur.id === entry.channelId) { S.cur.talkUntil = Date.now() + 30000; S.cur.sig = ''; fetchLatest(false).then(function () { var s = scroller(); if (s) s.scrollTop = s.scrollHeight; }); }
                 return;
             }
             if (r && r.code === 'login') { entry.state = 'failed'; entry.error = 'Logga in igen och försök igen.'; }
@@ -1154,11 +1155,31 @@
     // ── Poll ───────────────────────────────────────────────────────────────────────────────
     function startPoll() {
         if (S.timer) { clearTimeout(S.timer); S.timer = null; }   // bara timern: stopPoll() nollar också S.cur
+        // Puls: en billig fråga efter kanalens löpnummer var 5:e sekund (var 2:a i 30 s efter att jag själv skrivit), och flödet hämtas först när numret ändrats.
+        // Dold flik: ingen puls, bara en helhämtning i minuten (flikrubrikens olästa räknas av kanallistan). Utan löpnummer på servern (-1) eller vid fel: hämta flödet som förut.
+        // Helhämtning minst var minut även när inget ändrats, så att det som ingen trigger fångar (medlemskap, kanalens läge) ändå slår igenom.
         function tick() {
-            S.timer = setTimeout(function () { if (S.cur) fetchLatest(false).then(tick, tick); }, document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
+            var cur = S.cur; if (!cur) return;
+            var talking = cur.talkUntil && Date.now() < cur.talkUntil;
+            var delay = document.hidden ? POLL_HIDDEN_MS : (cur.pulseOk === false ? POLL_VISIBLE_MS : (talking ? PULSE_TALK_MS : PULSE_MS));
+            S.timer = setTimeout(function () { if (S.cur === cur) pulseOnce(cur).then(tick, tick); }, delay);
         }
         tick();
     }
+    function pulseOnce(cur) {
+        var full = function () { cur.lastFull = Date.now(); return fetchLatest(false); };
+        if (document.hidden || cur.pulseOk === false) return full();
+        return get('Pulse', { channelId: cur.id, visible: 'true' }).then(function (r) {
+            if (!S.cur || S.cur.id !== cur.id) return;
+            if (!r || !r.success || typeof r.seq !== 'number' || r.seq < 0) { if (r && r.success) cur.pulseOk = false; return full(); }
+            var changed = r.seq !== cur.seq, stale = !cur.lastFull || Date.now() - cur.lastFull > 60000;
+            if (!changed && !stale) return;
+            cur.seq = r.seq;   // löpnumret FÖRE hämtningen: en ändring under hämtningen ger en ny hämtning vid nästa puls
+            return full();
+        }, full);
+    }
+    // Fliken blir synlig igen: kolla direkt i stället för att vänta ut timern.
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && S.cur) { if (S.timer) clearTimeout(S.timer); pulseOnce(S.cur).then(startPoll, startPoll); } });
     function stopPoll() { if (S.timer) { clearTimeout(S.timer); S.timer = null; } S.cur = null; }
 
     // ── Egna kanaler (1b-1) ────────────────────────────────────────────────────────────────

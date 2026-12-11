@@ -25,6 +25,7 @@ namespace HpskSite.Controllers
     public partial class ClubChatController : SurfaceController
     {
         private const int PollLimitPerMinute = 90;
+        private const int PulseLimitPerMinute = 60;   // en puls var 2:a sekund i samtalsläge = 30/min; marginal för flera flikar
 
         private readonly IMemberManager _members;
         private readonly IMemberService _memberService;
@@ -383,6 +384,22 @@ namespace HpskSite.Controllers
                 historyFrom = floor == DateTime.MaxValue ? null : floor.ToString("yyyy-MM-dd"),
                 canModerate = g.Moderator,
             });
+        }
+
+        /// <summary>
+        /// Pulsen: kanalens löpnummer och inget annat. Klienten frågar ofta (några sekunder) och hämtar meddelandena (<see cref="Messages"/>) först när löpnumret ändrats.
+        /// Samma åtkomstprövning som Messages (kanalens gate) och samma närvaromarkering, men en egen, lägre spärr: frågan är billig men kommer oftare.
+        /// <c>seq = -1</c> betyder att löpnumret inte finns (migreringen ej körd) och att klienten ska hämta flödet som vanligt.
+        /// </summary>
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (ChannelGateAsync)")]
+        public async Task<IActionResult> Pulse(int channelId, bool visible = false)
+        {
+            var g = await ChannelGateAsync(channelId);
+            if (g.Error != null) return g.Error;
+            if (Throttled($"chat-pulse:{g.MemberId}", PulseLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+            if (visible) _presence.Touch(g.MemberId, channelId, DateTime.Now); else _presence.Leave(g.MemberId, channelId);
+            return Json(new { success = true, seq = _store.ChannelSeq(channelId) });
         }
 
         /// <summary>
