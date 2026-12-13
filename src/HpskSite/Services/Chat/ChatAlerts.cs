@@ -155,15 +155,16 @@ namespace HpskSite.Services.Chat
             foreach (var m in _members.GetMembersInRole($"ClubAdmin_{clubId}")) Add(m.Name, m.Email);
             if (!dpaMissing) foreach (var r in ResponsibleRecipients(clubId)) Add(r.Name, r.Email);
             if (to.Count == 0 || !_rate.TryClaimOnce($"chat-asktostart-club:{clubId}", TimeSpan.FromDays(1))) return 0;
-            var step = dpaMissing
-                ? "Först behöver klubben godkänna personuppgiftsavtalet (PUB) under klubbadmin på pistol.nu. Därefter kan klubbchatten startas."
-                : "Styrelsen eller klubbadmin startar klubbchatten på pistol.nu. Det tar ungefär en minut.";
+            // Knappen tar mottagaren till rätt steg (chatUrl bär vyn "start"), så texten beskriver stegen i den ordning de syns på sidan.
+            var steps = dpaMissing
+                ? "<strong>Så här gör du (det tar ungefär två minuter):</strong><br>1. Tryck på knappen nedan. Logga in om du blir ombedd.<br>2. Läs avtalet, kryssa i rutan och tryck på <strong>Godkänn avtalet för klubben</strong>. Det är ett vanligt GDPR-avtal (personuppgiftsavtal) som klubben behöver ha med pistol.nu.<br>3. Kryssa i rutan på nästa sida och tryck på <strong>Godkänn och öppna kanalen</strong>. Då är klubbchatten startad."
+                : "<strong>Så här gör du (det tar ungefär en minut):</strong><br>1. Tryck på knappen nedan. Logga in om du blir ombedd.<br>2. Kryssa i rutan och tryck på <strong>Godkänn och öppna kanalen</strong>. Då är klubbchatten startad.";
             return await DeliverAsync(to, clubId, $"En medlem i {clubName} vill ha klubbchatten",
                 new List<string>
                 {
                     $"En medlem i <strong>{H(clubName)}</strong> har bett om att klubben startar klubbchatten på pistol.nu, ett alternativ till en Signal- eller WhatsApp-grupp.",
-                    step,
-                }, chatUrl, "Öppna klubbchatten", clubReply: true);
+                    steps,
+                }, chatUrl, dpaMissing ? "Godkänn avtalet och starta klubbchatten" : "Starta klubbchatten", clubReply: true);
         }
 
         /// <summary>Mejl till mottagaren av en överlämning: någon vill lämna över ansvaret för en kanal. Aldrig något meddelande. Högst ett per överlämning (claim före utskick).</summary>

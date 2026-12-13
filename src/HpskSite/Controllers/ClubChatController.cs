@@ -160,6 +160,12 @@ namespace HpskSite.Controllers
 
         private string ChatUrl(int clubId) => Request.PublicBase() + "/klubbchatt?clubId=" + clubId;
 
+        /// <summary>
+        /// Länk till en bestämd vy i klubbens chatt (t.ex. "start" eller "rapporter"). Utan vyn väljer sidan "senaste konversationen" över ALLA klubbar mottagaren är med i,
+        /// så en knapp i ett mejl som lovar en viss sak måste bära vyn och klubben i adressen.
+        /// </summary>
+        private string ChatUrl(int clubId, string view) => ChatUrl(clubId) + "#vy=" + view + "&club=" + clubId;
+
         /// <summary>Klubbens logotyp som en liten kvadratisk bild (avatar för kanalen Hela klubben). Tom sträng när klubben saknar logotyp.</summary>
         private string ClubLogoUrl(int clubId)
         {
@@ -883,7 +889,7 @@ namespace HpskSite.Controllers
             {
                 var rep = _store.OpenReportsForClub(clubId).OrderByDescending(r => r.Id).FirstOrDefault(r => r.MessageId == messageId && r.ReporterMemberId == g.MemberId)
                           ?? _store.EscalatedReports().OrderByDescending(r => r.Id).FirstOrDefault(r => r.MessageId == messageId && r.ReporterMemberId == g.MemberId);
-                if (rep != null) await _alerts.ReportedAsync(clubId, ClubName(clubId), rep.Id, category, ChatUrl(clubId));
+                if (rep != null) await _alerts.ReportedAsync(clubId, ClubName(clubId), rep.Id, category, ChatUrl(clubId, "rapporter"));
             }
             catch { /* loggas i tjänsten */ }
             return Json(new { success = true, serious = ChatMessageRules.GoesStraightToSiteAdmin(category), dueDays = ChatMessageRules.ReportDueDays });
@@ -1108,7 +1114,7 @@ namespace HpskSite.Controllers
             var ch = r == null ? null : _store.GetChannel(r.ChannelId);
             if (r == null || ch == null) return Fail("Rapporten finns inte.", "notfound");
             _store.AuditSupportRead(ch.OwnerId, memberId, reportId);
-            try { await _alerts.SupportReadAsync(ch.OwnerId, ClubName(ch.OwnerId), reportId, ChatUrl(ch.OwnerId)); } catch { /* loggas i tjänsten */ }
+            try { await _alerts.SupportReadAsync(ch.OwnerId, ClubName(ch.OwnerId), reportId, ChatUrl(ch.OwnerId, "rapporter")); } catch { /* loggas i tjänsten */ }
             return Json(new { success = true, body = ChatMentionRules.Render(r.BodySnapshot, MentionNames(ch.OwnerId, new[] { r.BodySnapshot })), authorName = r.AuthorName, category = r.Category, comment = r.Comment, state = r.State, hasImage = r.ImageId != null });
         }
 

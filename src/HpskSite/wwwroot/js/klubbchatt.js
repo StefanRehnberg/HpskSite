@@ -346,15 +346,41 @@
         return slot;
     }
 
+    // Klubbadmin godkänner personuppgiftsavtalet (PUB) HÄR, med en knapp som gör det (samma intygande och samma anrop som i klubbadminpanelen).
+    // En knapp som bara pekar mot en annan sida lämnar den som inte är van vid datorn att leta. Efteråt visas nästa steg direkt.
+    function viewAcceptDpa(st) {
+        var err = h('div', { class: 'text-danger small mt-2', id: 'kcDpaErr', role: 'alert' });
+        var chk = h('input', { type: 'checkbox', id: 'kcDpaOk', class: 'form-check-input mt-1' });
+        var btn = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcDpaAccept', disabled: true, text: 'Godkänn avtalet för klubben' });
+        chk.addEventListener('change', function () { btn.disabled = !chk.checked; });
+        btn.addEventListener('click', function () {
+            btn.disabled = true; err.textContent = '';
+            fetch('/umbraco/surface/Dpa/AcceptDpa', {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token(), 'Accept': 'application/json' },
+                body: JSON.stringify({ clubId: st.clubId })
+            }).then(parse).then(function (r) {
+                if (!r.success) { err.textContent = r.message || 'Det gick inte att godkänna avtalet. Försök igen.'; btn.disabled = false; return; }
+                S.flash = { text: 'Avtalet är godkänt. Nu startar du klubbchatten här.', kind: 'success' };
+                load();
+            }, function () { err.textContent = 'Det gick inte att nå servern. Försök igen.'; btn.disabled = false; });
+        });
+        return card('Starta klubbchatten för ' + st.clubName,
+            'För att starta klubbchatten måste klubben först godkänna ett personuppgiftsavtal (PUB) med pistol.nu. Det är ett vanligt GDPR-avtal. Du godkänner det här, på klubbens vägnar. Därefter startar du chatten på nästa sida, och medlemmarna kommer in direkt.',
+            h('div', { class: 'mt-3' },
+                h('p', { class: 'mb-3' }, h('a', { href: '/personuppgiftsbitradesavtal', target: '_blank', rel: 'noopener', text: 'Läs avtalet (öppnas i ny flik)' })),
+                h('label', { class: 'd-flex gap-2 align-items-start mb-3', for: 'kcDpaOk' }, chk,
+                    h('span', { text: 'Jag har behörighet att ingå avtalet för föreningens räkning. Det är föreningens ansvar att rätt person godkänner (t.ex. efter styrelsebeslut).' })),
+                btn, err));
+    }
+
     function viewStart() {
         var st = S.st, body = $('kcBody'); clear(body);
         $('kcTitle').textContent = st.clubName; $('kcSub').textContent = 'Klubbchatt';
         if (st.available && st.access !== 'Allowed') return viewLocked();
         if (!st.available) {
             if (st.isClubAdmin) {
-                body.appendChild(card('Starta klubbchatten för ' + st.clubName,
-                    'Chatten startar när klubben har godkänt personuppgiftsavtalet (PUB) med pistol.nu. Det godkänner du som klubbadmin under klubbadmin. Därefter startar du chatten här, och medlemmarna kommer in direkt.',
-                    h('div', { class: 'mt-3' }, st.clubAdminUrl ? h('a', { class: 'btn btn-primary', href: st.clubAdminUrl, text: 'Öppna klubbadmin och godkänn avtalet' }) : null)));
+                body.appendChild(viewAcceptDpa(st));
             } else {
                 body.appendChild(card('Klubbchatten är inte startad än',
                     'Klubbens administratör behöver först godkänna personuppgiftsavtalet (PUB). Det syns här när chatten är öppen.',

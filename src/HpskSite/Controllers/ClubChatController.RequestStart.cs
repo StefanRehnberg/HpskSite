@@ -25,7 +25,7 @@ namespace HpskSite.Controllers
             if (Throttled($"chat-asktostart:{clubId}:{memberId}", 1, TimeSpan.FromDays(7)))
                 return Fail("Du har redan bett klubben den här veckan.", "rate");
 
-            var sent = await _alerts.StartRequestedAsync(clubId, ClubName(clubId), avail != ChatAvailability.Available, ChatUrl(clubId));
+            var sent = await _alerts.StartRequestedAsync(clubId, ClubName(clubId), avail != ChatAvailability.Available, ChatUrl(clubId, "start"));
             return Json(new { success = true, sent });
         }
     }
