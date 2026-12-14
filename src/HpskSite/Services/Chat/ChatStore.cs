@@ -226,10 +226,12 @@ namespace HpskSite.Services.Chat
             public int? MyInvitedBy { get; set; }
             public DateTime? MyInvitedDate { get; set; }
             public DateTime CreatedDate { get; set; }
+            /// <summary>Visar kanalen hur många som sett ett meddelande? Klubbadmin/styrelse väljer per kanal (förval av). Se ChatStore.Seen.cs.</summary>
+            public bool ShowReadCount { get; set; }
         }
 
         public const string ChannelViewSql = @"
-SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDate, c.Description, c.CreatedDate,
+SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDate, c.Description, c.CreatedDate, c.ShowReadCount,
        r.ResponsibleKind AS RespKind, r.ResponsibleMemberId AS RespMemberId, r.AcceptedByName AS RespName,
        CASE WHEN mm.State = N'Active' THEN 1 ELSE 0 END AS IsActiveMember,
        CASE WHEN mm.State = N'Active' THEN mm.JoinedDate END AS MyJoinedDate,

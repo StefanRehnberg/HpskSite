@@ -539,7 +539,7 @@
                 else if (r.code === 'notfound') { flash('Du har inte längre tillgång till kanalen.', 'info'); history.replaceState(null, '', location.pathname + location.search); load(); }   // borttagen, utträdd eller stängd medan den var öppen
                 return;
             }
-            var sig = r.messages.map(function (m) { return m.id + (m.edited ? 'e' + m.editedDate : '') + 'r' + JSON.stringify(m.reactions || {}) + (m.myReaction || ''); }).join(',') + '|' + r.canWrite + '|' + r.readOnlyReason;
+            var sig = r.messages.map(function (m) { return m.id + (m.edited ? 'e' + m.editedDate : '') + 'r' + JSON.stringify(m.reactions || {}) + (m.myReaction || '') + 's' + (m.seenCount == null ? '' : m.seenCount); }).join(',') + '|' + r.canWrite + '|' + r.readOnlyReason;
             cur.canWrite = r.canWrite; cur.readOnlyReason = r.readOnlyReason; cur.canModerate = r.canModerate;
             cur.hasOlder = cur.older.length ? cur.hasOlder : r.hasOlder;
             cur.historyFrom = r.historyFrom; cur.bandDismissed = r.bandDismissed;
@@ -753,14 +753,34 @@
         }
         // Kortet tar hela bredden: avatar och meny ligger i kortets övre rad (andras: avatar först, egna: avatar och meny längst till höger), inte vid sidan om det.
         var av = (function () { var a = avatar(m.authorName, m.authorPicture, 'photo'); a.setAttribute('aria-hidden', 'true'); return a; })();
-        var meta = h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time }), m.edited ? h('span', { class: 'kc-help', title: 'Ändrad ' + m.editedDate, text: '(redigerad)' }) : null);
-        var head = m.isOwn ? h('div', { class: 'kc-head' }, meta, av, more) : h('div', { class: 'kc-head' }, av, meta, more);
+        var meta = h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time }), m.edited ? h('span', { class: 'kc-help', title: 'Ändrad ' + m.editedDate, text: '(redigerad)' }) : null, seenEl(m));
+        var head =m.isOwn ? h('div', { class: 'kc-head' }, meta, av, more) : h('div', { class: 'kc-head' }, av, meta, more);
         return h('div', { class: 'kc-msg' + (m.isOwn ? ' own' : '') + (m.isSystem ? ' sys' : ''), 'data-id': m.id },
             h('div', { class: 'kc-body' }, head,
                 m.replyTo ? quoteEl(m.replyTo) : null,
                 m.body ? bodyEl(m) : null,
                 m.image ? imageEl(m) : null,
                 reactionPills(m)));
+    }
+
+    // Sett av: antalet ser alla i en kanal som har det påslaget (klubbadmin väljer per kanal). Namnen hämtas först när skribenten, kanalens ansvariga eller sajtadmin trycker på antalet;
+    // servern prövar det igen (SeenBy), så knappen är bara en bekvämlighet. Ingen sett = ingen rad.
+    function seenEl(m) {
+        if (!m.seenCount) return null;
+        var label = 'Sett av ' + m.seenCount;
+        if (!m.canSeeReaders) return h('span', { class: 'kc-help kc-seen', 'data-seen': m.id, text: label });
+        return h('button', { class: 'btn btn-link btn-sm p-0 kc-help kc-seen', type: 'button', 'data-seen': m.id, title: 'Visa vilka som sett meddelandet', text: label,
+            onclick: function () { seenDialog(m); } });
+    }
+    function seenDialog(m) {
+        var list = h('div', null, h('p', { class: 'kc-help', text: 'Hämtar…' }));
+        form('Sett av', list, 'Stäng', function () { return null; });
+        get('SeenBy', { channelId: S.cur.id, messageId: m.id }).then(function (r) {
+            clear(list);
+            if (!r.success) { list.appendChild(h('p', { class: 'text-danger mb-0', text: r.message || 'Det gick inte att hämta listan.' })); return; }
+            list.appendChild(h('p', { class: 'kc-help', text: r.names.length ? 'De som haft meddelandet på skärmen i kanalen. Det betyder inte att det är läst.' : 'Ingen har sett meddelandet ännu.' }));
+            if (r.names.length) list.appendChild(h('ul', { class: 'mb-0 ps-3' }, r.names.map(function (n) { return h('li', { text: n }); })));
+        }).catch(function () { clear(list); list.appendChild(h('p', { class: 'text-danger mb-0', text: 'Det gick inte att hämta listan.' })); });
     }
 
     // Svar: citatet överst i bubblan. Innehållet kommer färdigprövat från servern (historikgolv, borttaget, maskade namn); klienten visar bara det den får.

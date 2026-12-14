@@ -48,6 +48,10 @@
     .kc-card { background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: .75rem; padding: 1.1rem 1.25rem; margin-bottom: 1rem; }
     .kc-card > h2 { font-size: 1.15rem; font-weight: 700; margin: 0 0 .5rem; }
     .kc-help { color: var(--bs-secondary-color); font-size: .95rem; }
+    /* Sett av: antalet i meddelandets rubrikrad. Trycket (namnlistan) syns bara för skribenten, ansvariga och sajtadmin, och ser då ut som en länk. */
+    .kc-seen { white-space: nowrap; }
+    button.kc-seen { text-decoration: underline; text-decoration-style: dotted; vertical-align: baseline; border: 0; }
+    button.kc-seen:hover { color: var(--bs-body-color); }
     .kc-state { display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; font-weight: 600; padding: .12rem .55rem; border-radius: 1rem; white-space: nowrap; }
     .kc-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
     .kc-state.blue { background: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); }

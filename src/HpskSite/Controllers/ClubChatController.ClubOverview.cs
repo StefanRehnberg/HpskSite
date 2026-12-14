@@ -58,6 +58,7 @@ namespace HpskSite.Controllers
                     members = r.MemberCount, invited = r.Invited, messages = r.Messages, messages30Days = r.Messages30Days,
                     lastMessage = r.LastMessage?.ToString("yyyy-MM-dd"), created = r.CreatedDate.ToString("yyyy-MM-dd"),
                     adminOnly = r.WriteMode == "AdminOnly",
+                    showReadCount = r.ShowReadCount,
                     // Egna kanaler kan stängas eller tas över härifrån (samma regler som i chatten, prövas igen av TakeOver och CloseChannel).
                     canClose = manageRole && r.Kind == "Custom" && r.ClosedDate == null,
                     canTakeOver = manageRole && r.Kind == "Custom" && r.ClosedDate == null && !(r.ResponsibleKind == "Member" && r.ResponsibleMemberId == memberId),

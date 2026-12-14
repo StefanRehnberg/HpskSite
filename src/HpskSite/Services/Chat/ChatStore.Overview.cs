@@ -28,6 +28,7 @@ namespace HpskSite.Services.Chat
             public string Kind { get; set; } = "";
             public string Name { get; set; } = "";
             public string WriteMode { get; set; } = "";
+            public bool ShowReadCount { get; set; }
             public DateTime CreatedDate { get; set; }
             public DateTime? ClosedDate { get; set; }
             public int? MemberCount { get; set; }
@@ -44,7 +45,7 @@ namespace HpskSite.Services.Chat
         {
             using var db = _open();
             return db.Fetch<ChatChannelOverviewRow>(@"
-SELECT c.Id, c.Kind, c.Name, c.WriteMode, c.CreatedDate, c.ClosedDate,
+SELECT c.Id, c.Kind, c.Name, c.WriteMode, c.ShowReadCount, c.CreatedDate, c.ClosedDate,
        CASE WHEN c.Kind = N'Custom' THEN (SELECT COUNT(*) FROM ClubChannelMember m WHERE m.ChannelId = c.Id AND m.State = N'Active') END AS MemberCount,
        (SELECT COUNT(*) FROM ClubChannelMember m WHERE m.ChannelId = c.Id AND m.State = N'Invited') AS Invited,
        r.ResponsibleKind, r.ResponsibleMemberId, r.AcceptedByName,

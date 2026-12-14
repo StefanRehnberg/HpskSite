@@ -380,11 +380,19 @@ namespace HpskSite.Controllers
             var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
             var quotes = QuotesFor(channelId, rows, floor);
             var mentionNames = MentionNames(g.Channel.OwnerId, rows.Where(r => r.Kind != "System").Select(r => r.Body));
+            // Sett av: bara när kanalen har det påslaget. Antalen i en fråga per sida; namnen hämtas först på begäran (SeenBy).
+            Dictionary<int, int>? seen = null; bool seeAllReaders = false;
+            if (g.View!.ShowReadCount)
+            {
+                seen = _store.SeenCounts(channelId, g.Channel.OwnerId, g.Channel.Kind, rows.Where(r => r.Kind != "System").Select(r => r.Id).ToList());
+                seeAllReaders = g.Moderator || await _admin.IsCurrentUserAdminAsync();
+            }
 
             return Json(new
             {
                 success = true,
-                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures, reported, reactions.TryGetValue(r.Id, out var rx) ? rx : null, quotes, mentionNames)),
+                showReadCount = g.View.ShowReadCount,
+                messages = rows.Select(r => Dto(r, g, left, images.TryGetValue(r.Id, out var im) ? im : null, pictures, reported, reactions.TryGetValue(r.Id, out var rx) ? rx : null, quotes, mentionNames, seen, seeAllReaders)),
                 hasOlder,
                 lastMessageId = g.Channel.LastMessageId,
                 lastReadId = marker?.LastReadMessageId ?? 0,
@@ -485,10 +493,10 @@ namespace HpskSite.Controllers
             return id => names.TryGetValue(id, out var n) ? n : null;
         }
 
-        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null, Func<int, string?>? mentionNames = null)
+        private object Dto(ChatMessageRow r, ChannelCtx g, HashSet<int> left, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null, Func<int, string?>? mentionNames = null, Dictionary<int, int>? seen = null, bool seeAllReaders = false)
         {
             var name = r.AuthorMemberId.HasValue && left.Contains(r.AuthorMemberId.Value) ? "Tidigare medlem" : r.AuthorName;
-            return DtoOf(r, g, name, image, pictures, reported, reactions, quotes, mentionNames);
+            return DtoOf(r, g, name, image, pictures, reported, reactions, quotes, mentionNames, seen, seeAllReaders);
         }
 
         /// <summary>
@@ -521,8 +529,11 @@ namespace HpskSite.Controllers
             return new { id = q.Id, state = q.State.ToString(), authorName = q.AuthorName, snippet = q.Snippet };
         }
 
-        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null, Func<int, string?>? mentionNames = null) => new
+        private object DtoOf(ChatMessageRow r, ChannelCtx g, string authorName, ChatStore.ChatMessageImageRow? image = null, Dictionary<int, string>? pictures = null, HashSet<int>? reported = null, ChatReactionSummary? reactions = null, Dictionary<int, ChatQuote>? quotes = null, Func<int, string?>? mentionNames = null, Dictionary<int, int>? seen = null, bool seeAllReaders = false) => new
         {
+            // Sett av: null = kanalen visar det inte. Antalet ser alla som läser kanalen; namnen (SeenBy) bara skribenten, kanalens ansvariga och sajtadmin.
+            seenCount = seen == null || r.Kind == "System" ? (int?)null : (seen.TryGetValue(r.Id, out var sn) ? sn : 0),
+            canSeeReaders = seen != null && r.Kind != "System" && (r.AuthorMemberId == g.MemberId || seeAllReaders),
             replyTo = QuoteDto(r.ReplyToMessageId, quotes),
             id = r.Id,
             authorName,

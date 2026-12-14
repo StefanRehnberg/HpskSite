@@ -186,9 +186,12 @@
     var KIND = { Club: 'Hela klubben', Board: 'Bara styrelsen', Custom: 'Egen kanal' };
     function rowActions(c, d) {
         var h = '';
-        if (!d.canOpen || c.closed) return h;
-        if (c.kind === 'Club') h += '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=kanal&id=' + c.id + '"><i class="bi bi-chat-dots me-2"></i>Öppna kanalen</a></li>';
-        if (c.kind === 'Club') h += '<li><a class="dropdown-item" href="#" data-act="writemode" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-pencil me-2"></i>Vem får skriva…</a></li>';
+        if (c.closed) return h;
+        if (d.canOpen && c.kind === 'Club') h += '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=kanal&id=' + c.id + '"><i class="bi bi-chat-dots me-2"></i>Öppna kanalen</a></li>';
+        if (d.canOpen && c.kind === 'Club') h += '<li><a class="dropdown-item" href="#" data-act="writemode" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-pencil me-2"></i>Vem får skriva…</a></li>';
+        // Sett av: klubbens admin väljer per kanal om meddelandena visar hur många som sett dem. Gäller alla öppna kanaler, även en egen kanal klubbadmin inte läser.
+        if (d.canSettings) h += '<li><a class="dropdown-item" href="#" data-act="readcount" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-eye me-2"></i>Visa antal som sett…</a></li>';
+        if (!d.canOpen) return h;
         if (c.canTakeOver) h += '<li><a class="dropdown-item" href="#" data-act="takeover" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-person-check me-2"></i>Ta över ansvaret…</a></li>';
         if (c.canClose) h += '<li><a class="dropdown-item text-danger" href="#" data-act="close" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-x-circle me-2"></i>Stäng kanalen…</a></li>';
         return h;
@@ -322,6 +325,21 @@
             return post('SetWriteMode', { channelId: id, mode: m ? m.value : 'All' }).then(function (r) { if (!r.success) return r.message || 'Det gick inte att spara.'; load('Sparat.'); return null; });
         });
     }
+    // Sett av: en inställning per kanal. Antalet ser alla som läser kanalen; namnen bara den som skrev meddelandet, kanalens ansvariga och sajtadmin.
+    function readCount(id, name) {
+        var c = (data.channels || []).filter(function (x) { return x.id === id; })[0] || {};
+        var body = '<label class="d-flex gap-2 align-items-start border rounded p-2 mb-2"><input type="radio" class="form-check-input mt-1" name="ccoRc" value="0"' + (c.showReadCount ? '' : ' checked') + '><span><strong>Visa inte</strong><small class="d-block text-muted">Ingen ser om ett meddelande har lästs. Förval.</small></span></label>' +
+            '<label class="d-flex gap-2 align-items-start border rounded p-2 mb-2"><input type="radio" class="form-check-input mt-1" name="ccoRc" value="1"' + (c.showReadCount ? ' checked' : '') + '><span><strong>Visa hur många som sett meddelandet</strong><small class="d-block text-muted">Under varje meddelande står "Sett av 7". Alla i kanalen ser antalet. Den som skrev meddelandet och kanalens ansvariga kan trycka på antalet och se namnen, det kan också webbplatsens administratör.</small></span></label>' +
+            '<p class="small text-muted mb-0">Ett meddelande räknas som sett när medlemmen haft kanalen öppen med meddelandet på skärmen. Det betyder inte att det är läst. Antalet uppdateras inom en minut.</p>';
+        confirmDialog('Sett av i ' + name, body, 'Spara', false, null, function () {
+            var m = document.querySelector('#ccoConfirmModal input[name="ccoRc"]:checked');
+            var on = !!m && m.value === '1';
+            return post('SetShowReadCount', { clubId: clubId, channelId: id, show: on ? 'true' : 'false' }).then(function (r) {
+                if (!r.success) return r.message || 'Det gick inte att spara.';
+                load(on ? 'Sparat. Kanalen ' + name + ' visar nu hur många som sett meddelandena.' : 'Sparat. Kanalen ' + name + ' visar inte längre hur många som sett meddelandena.'); return null;
+            });
+        });
+    }
     function remindUnread() {
         confirmDialog('Påminn dem som inte läst', '<p class="mb-0">Ett mejl går till de medlemmar som har olästa meddelanden i Hela klubben. Mejlet säger bara att det finns nytt, inte vad. Det går högst en gång per dygn.</p>', 'Skicka påminnelse', false, null, function () {
             return post('RemindUnread', { clubId: clubId }).then(function (x) {
@@ -368,6 +386,7 @@
         if (act === 'start') openStart();
         else if (act === 'settings') bootstrap.Modal.getOrCreateInstance($('ccoSettingsModal')).show();
         else if (act === 'writemode') writeMode(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
+        else if (act === 'readcount') readCount(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
         else if (act === 'remindunread') remindUnread();
         else if (act === 'takeover') takeOver(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
         else if (act === 'close') closeChannel(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
