@@ -171,7 +171,7 @@ namespace HpskSite.CompetitionTypes.Common
 
             // ── Tävlingsledning & Betalning ─────────────────────────────────────
             new("competitionDirector", "Tävlingsledare", FieldControl.Text, "Tävlingsledning & Betalning", 1),
-            new("contactEmail", "Kontakt e-post", FieldControl.Text, "Tävlingsledning & Betalning", 2, required: true),
+            new("contactEmail", "Kontakt e-post", FieldControl.Text, "Tävlingsledning & Betalning", 2),
             new("contactPhone", "Kontakt telefon", FieldControl.Text, "Tävlingsledning & Betalning", 3),
             new("competitionManagerIds", "Tävlingsledare", FieldControl.Slot, "Tävlingsledning & Betalning", 4,
                 slot: "manager-picker",

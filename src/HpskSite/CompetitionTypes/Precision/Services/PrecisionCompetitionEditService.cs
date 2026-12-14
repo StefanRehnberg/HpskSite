@@ -215,7 +215,7 @@ namespace HpskSite.CompetitionTypes.Precision.Services
                     Label = "Kontakt e-post",
                     FieldType = "text",
                     Section = "Kontakt",
-                    IsRequired = true,
+                    IsRequired = false,
                     Order = 2
                 },
                 new EditableFieldDefinition
@@ -313,8 +313,9 @@ namespace HpskSite.CompetitionTypes.Precision.Services
 
         private string ValidateEmail(object value)
         {
+            // Frivilligt: tom adress är giltig (mejlen faller då tillbaka på klubbens adress).
             if (value == null || string.IsNullOrWhiteSpace(value.ToString()))
-                return "E-post är obligatorisk";
+                return null;
 
             var email = value.ToString().Trim();
 
