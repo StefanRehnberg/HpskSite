@@ -797,9 +797,8 @@
     }
     window.fseKeypadDigit = function(d) {
         if (_kpValue === '0') _kpValue = ''; // ledande nolla ersätts av nästa siffra
-        if (_kpValue.length >= 2) return; // max 2 digits
+        if (_kpValue.length >= 3) return; // max 3 siffror (999)
         _kpValue += String(d);
-        if ((parseInt(_kpValue) || 0) > 50) _kpValue = '50';
         fseKpRender();
     };
     window.fseKeypadBackspace = function() {
@@ -815,7 +814,7 @@
     };
     window.fseKeypadOk = function() {
         // Tom display tar bort resultatet (tillbaka till "—"), "0" sparar en inmatad nolla
-        var val = _kpValue === '' ? null : Math.min(parseInt(_kpValue) || 0, 50);
+        var val = _kpValue === '' ? null : Math.min(parseInt(_kpValue) || 0, 999);
         fseSetPm(_kpMemberId, _kpPmIdx, val);
         document.getElementById('fseKeypad').classList.remove('show');
         fseRenderShooter();
