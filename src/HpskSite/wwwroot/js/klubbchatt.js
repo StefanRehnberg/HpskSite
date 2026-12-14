@@ -753,14 +753,15 @@
         }
         // Kortet tar hela bredden: avatar och meny ligger i kortets övre rad (andras: avatar först, egna: avatar och meny längst till höger), inte vid sidan om det.
         var av = (function () { var a = avatar(m.authorName, m.authorPicture, 'photo'); a.setAttribute('aria-hidden', 'true'); return a; })();
-        var meta = h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time }), m.edited ? h('span', { class: 'kc-help', title: 'Ändrad ' + m.editedDate, text: '(redigerad)' }) : null, seenEl(m));
+        var meta = h('div', { class: 'kc-meta' }, h('b', { text: m.isOwn ? 'Du' : m.authorName }), m.authorIsResponsible ? h('span', { class: 'kc-pill', text: 'Ansvarig' }) : null, h('span', { text: m.time }), m.edited ? h('span', { class: 'kc-help', title: 'Ändrad ' + m.editedDate, text: '(redigerad)' }) : null);
         var head =m.isOwn ? h('div', { class: 'kc-head' }, meta, av, more) : h('div', { class: 'kc-head' }, av, meta, more);
         return h('div', { class: 'kc-msg' + (m.isOwn ? ' own' : '') + (m.isSystem ? ' sys' : ''), 'data-id': m.id },
             h('div', { class: 'kc-body' }, head,
                 m.replyTo ? quoteEl(m.replyTo) : null,
                 m.body ? bodyEl(m) : null,
                 m.image ? imageEl(m) : null,
-                reactionPills(m)));
+                reactionPills(m),
+                seenEl(m)));
     }
 
     // Sett av: antalet ser alla i en kanal som har det påslaget (klubbadmin väljer per kanal). Namnen hämtas först när skribenten, kanalens ansvariga eller sajtadmin trycker på antalet;
@@ -768,9 +769,10 @@
     function seenEl(m) {
         if (!m.seenCount) return null;
         var label = 'Sett av ' + m.seenCount;
-        if (!m.canSeeReaders) return h('span', { class: 'kc-help kc-seen', 'data-seen': m.id, text: label });
-        return h('button', { class: 'btn btn-link btn-sm p-0 kc-help kc-seen', type: 'button', 'data-seen': m.id, title: 'Visa vilka som sett meddelandet', text: label,
-            onclick: function () { seenDialog(m); } });
+        // Längst ned till höger i meddelandet, i liten stil.
+        if (!m.canSeeReaders) return h('div', { class: 'kc-seenrow' }, h('span', { class: 'kc-help kc-seen', 'data-seen': m.id, text: label }));
+        return h('div', { class: 'kc-seenrow' }, h('button', { class: 'btn btn-link btn-sm p-0 kc-help kc-seen', type: 'button', 'data-seen': m.id, title: 'Visa vilka som sett meddelandet', text: label,
+            onclick: function () { seenDialog(m); } }));
     }
     function seenDialog(m) {
         var list = h('div', null, h('p', { class: 'kc-help', text: 'Hämtar…' }));
