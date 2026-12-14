@@ -37,7 +37,7 @@ namespace HpskSite.CompetitionTypes.Faltskytte.Controllers
     public class FaltskytteCardEntryController : SurfaceController
     {
         private const int MaxHitsPerStation = 6;
-        private const int MaxPoangmalScore = 50;
+        private const int MaxPoangmalScore = 999;
 
         private readonly IUmbracoDatabaseFactory _dbFactory;
         private readonly IMemberManager _memberManager;
