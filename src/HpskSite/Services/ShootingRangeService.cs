@@ -210,8 +210,10 @@ namespace HpskSite.Services
 
         private static async Task<List<int>> GetCompetitionIdsWithSectionAsync(NPoco.IDatabase db, int rangeId, int sectionId)
         {
+            // ⚠️ Satsen MÅSTE börja med SELECT: börjar den med något annat (IF …) bygger NPoco en egen "SELECT * FROM <klassnamnet>".
+            if (await db.ExecuteScalarAsync<int>("SELECT CASE WHEN COL_LENGTH('dbo.Competition', 'RangeSectionIds') IS NULL THEN 0 ELSE 1 END") == 0)
+                return new List<int>();
             var rows = await db.FetchAsync<CompetitionSectionRow>(
-                "IF COL_LENGTH('dbo.Competition', 'RangeSectionIds') IS NOT NULL " +
                 "SELECT Id, RangeSectionIds FROM dbo.Competition WHERE RangeId = @0 AND RangeSectionIds IS NOT NULL", rangeId);
             return rows.Where(r => RangeSectionIds.Parse(r.RangeSectionIds).Contains(sectionId)).Select(r => r.Id).ToList();
         }
