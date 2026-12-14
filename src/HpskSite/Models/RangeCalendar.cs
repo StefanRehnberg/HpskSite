@@ -17,8 +17,9 @@ namespace HpskSite.Models
     {
         public int EventId { get; set; }
         public int RangeId { get; set; }
-        /// <summary>Bana/vall på skjutbanan. NULL = hela banan.</summary>
-        public int? RangeSectionId { get; set; }
+        // Vallarna ligger i dbo.RangeBookingSection (RangeBookingSections); kolumnen RangeSectionId är död och läses inte.
+        /// <summary>Händelsens vallar (tom = hela banan). Fylls av <c>RangeCalendarService.GetEventRanges</c>; sparas inte på raden.</summary>
+        [Ignore] public List<int> SectionIds { get; set; } = new();
         public int? UpdatedByMemberId { get; set; }
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
     }
@@ -124,6 +125,13 @@ namespace HpskSite.Models
         /// </summary>
         public static bool SectionsCollide(int? a, int? b)
             => a is not > 0 || b is not > 0 || a == b;
+
+        /// <summary>
+        /// Som <see cref="SectionsCollide"/> för en post på flera vallar: den krockar när NÅGON av dess vallar krockar. Tom lista =
+        /// hela skjutbanan, som en post utan vall (krockar med allt).
+        /// </summary>
+        public static bool SectionsCollideAny(IReadOnlyCollection<int> mine, int? other)
+            => mine.Count == 0 ? SectionsCollide(null, other) : mine.Any(m => SectionsCollide(m, other));
 
         /// <summary>Ett klockslag ("18:00", men också "18" eller "1830", se <see cref="ClockTime"/>) →
         /// minuter från midnatt. null för tomt eller oläsligt.</summary>
@@ -232,6 +240,8 @@ namespace HpskSite.Models
                                     && i.SourceId > 0   // en händelse tittaren inte får se (SourceId 0) går inte att checka in på
                                     && !i.IsCancelled && i.Date == today
                                     && Training.TrainingCourseRules.CheckInCounts(now, now.Date, i.Start, i.End))
+                        // En aktivitet på flera vallar är en post per vall — incheckningen frågar efter aktiviteten, inte vallen.
+                        .GroupBy(i => (i.Kind, i.SourceId)).Select(g => g.First())
                         .ToList();
         }
     }

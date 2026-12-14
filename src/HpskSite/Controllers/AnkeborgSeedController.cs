@@ -2148,6 +2148,7 @@ WHERE MemberId=@1 AND Notes=@2 AND TrainingMatchId IS NULL",
             db.Execute(@"DELETE FROM ClubEventParticipant WHERE OccasionKind=@1
                            AND EventId IN (SELECT Id FROM ClubTraining WHERE ClubId=@0)",
                        club.Id, ClubEvents.OccasionTraining);
+            db.Execute("DELETE FROM RangeBookingSection WHERE BookingKind='training' AND BookingId IN (SELECT Id FROM ClubTraining WHERE ClubId=@0)", club.Id);
             db.Execute("DELETE FROM ClubTraining WHERE ClubId=@0", club.Id);
             db.Execute("DELETE FROM ClubTrainingSchedule WHERE ClubId=@0", club.Id);
             if (seededMemberIds.Count > 0)

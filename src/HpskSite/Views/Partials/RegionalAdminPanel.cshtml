@@ -1044,7 +1044,7 @@
         hpskEventCompLoad('regEvent', eventId);
 
         document.getElementById('regionEventModal').dataset.hpskMode = 'tabs';
-        regionEventPlace({ rangeId: event.rangeId || 0, sectionId: event.rangeSectionId, isNew: false, excludeId: event.id }).then(function () {
+        regionEventPlace({ rangeId: event.rangeId || 0, sectionIds: event.rangeSectionIds, isNew: false, excludeId: event.id }).then(function () {
             new bootstrap.Modal(document.getElementById('regionEventModal')).show();
         });
     };

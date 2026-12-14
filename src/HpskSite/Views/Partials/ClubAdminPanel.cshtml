@@ -4294,7 +4294,7 @@ function editEvent(eventId) {
 
     // Show modal
     document.getElementById('eventModal').dataset.hpskMode = 'tabs';
-    clubEventPlace({ rangeId: event.rangeId || 0, sectionId: event.rangeSectionId, isNew: false, excludeId: event.id }).then(function () {
+    clubEventPlace({ rangeId: event.rangeId || 0, sectionIds: event.rangeSectionIds, isNew: false, excludeId: event.id }).then(function () {
         new bootstrap.Modal(document.getElementById('eventModal')).show();
     });
 }

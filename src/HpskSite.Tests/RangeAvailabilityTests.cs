@@ -23,6 +23,41 @@ namespace HpskSite.Tests
             Assert.Equal("18:00–20:00 (Luleå PK)", r.Single(a => a.SectionId == 1).By);
         }
 
+        // ── Flera vallar per träning/händelse (V4, 2026-12-14): en post per vall ────────────────────────
+        [Theory]
+        [InlineData(new[] { 1, 2 }, 1, true)]   // en av mina vallar är den andras
+        [InlineData(new[] { 1, 2 }, 3, false)]  // ingen av mina vallar
+        [InlineData(new[] { 1, 2 }, null, true)] // den andra upptar hela skjutbanan
+        public void SectionsCollideAny_krockar_nar_nagon_av_vallarna_krockar(int[] mine, int? other, bool expected)
+            => Assert.Equal(expected, RangeCalendarRules.SectionsCollideAny(mine, other));
+
+        [Fact]
+        public void SectionsCollideAny_utan_vallar_ar_hela_skjutbanan_och_krockar_med_allt()
+        {
+            Assert.True(RangeCalendarRules.SectionsCollideAny(Array.Empty<int>(), 3));
+            Assert.True(RangeCalendarRules.SectionsCollideAny(Array.Empty<int>(), null));
+        }
+
+        [Fact]
+        public void En_traning_pa_tva_vallar_upptar_bada_men_inte_den_tredje()
+        {
+            // Kalendern ger en post per vall — tillgängligheten ska se båda upptagna och den tredje ledig.
+            var items = new[] { Item(1, "18:00", "20:00"), Item(2, "18:00", "20:00") };
+            var r = RangeCalendarRules.Availability(Sections, items, "19:00", "21:00");
+            Assert.Equal(SectionAvailability.Busy, Status(r, 1));
+            Assert.Equal(SectionAvailability.Busy, Status(r, 2));
+            Assert.Equal(SectionAvailability.Free, Status(r, 3));
+        }
+
+        [Fact]
+        public void Incheckningen_ser_en_aktivitet_pa_flera_vallar_som_EN()
+        {
+            var now = new DateTime(2026, 12, 20, 18, 30, 0);
+            var a = Item(1, "18:00", "20:00"); a.SourceId = 7; a.Date = "2026-12-20";
+            var b = Item(2, "18:00", "20:00"); b.SourceId = 7; b.Date = "2026-12-20";
+            Assert.Single(RangeCalendarRules.OngoingForCheckIn(new[] { a, b }, now));
+        }
+
         [Fact]
         public void En_post_utan_vall_upptar_alla_vallar()
         {

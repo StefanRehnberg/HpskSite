@@ -13,7 +13,7 @@
     ⚠️ Krock är en VARNING, aldrig en spärr: rutan under väljaren visar vad annat som händer på banan
     samma dag, och markerar det som går omlott i tid och vall. pistol.nu ser bara det som läggs in här.
 
-    Dolda fält med name="rangeId"/"rangeSectionId" följer med en FormData(form) av sig själva; en
+    Dolda fält med name="rangeId"/"rangeSectionIds" ("12,14", tomt = hela banan) följer med en FormData(form) av sig själva; en
     dialog som bygger sin begäran för hand läser hpskRangePlace.value(prefix). JS: /js/range-place.js.
 *@
 <div class="mb-3 hpsk-rp" id="@(p)rpWrap">
@@ -29,13 +29,14 @@
         </div>
     </div>
     <div class="mt-2 d-none" id="@(p)rpSectionWrap">
-        <label class="form-label small mb-1" for="@(p)rpSection">Vall</label>
-        <select class="form-select form-select-sm" id="@(p)rpSection"></select>
-        <div class="invalid-feedback">Välj vall, eller "Hela skjutbanan" om hela anläggningen behövs.</div>
+        <div class="form-label small mb-1" id="@(p)rpSectionsLabel">Vilka vallar behövs?</div>
+        <div class="d-flex flex-wrap gap-3" id="@(p)rpSections" role="group" aria-labelledby="@(p)rpSectionsLabel"></div>
+        <div class="invalid-feedback">Välj vilka vallar ni behöver, eller "Hela skjutbanan" om hela anläggningen behövs.</div>
+        <div class="form-text">Välj en eller flera vallar — de andra är då lediga för andra klubbar.</div>
     </div>
     <div class="form-text" id="@(p)rpHint"></div>
     <div id="@(p)rpDay" class="mt-2" aria-live="polite"></div>
     <input type="hidden" name="rangeId" id="@(p)rangeId" value="">
-    <input type="hidden" name="rangeSectionId" id="@(p)rangeSectionId" value="">
+    <input type="hidden" name="rangeSectionIds" id="@(p)rangeSectionIds" value="">
 </div>
 <script src="~/js/range-place.js" asp-append-version="true"></script>

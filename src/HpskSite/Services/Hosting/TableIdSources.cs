@@ -42,6 +42,7 @@ namespace HpskSite.Services.Hosting
             new("dbo.LedgerProject", "SELECT MAX(SourceId) FROM dbo.LedgerProject WHERE SourceType = 'event'"),
             new("sbx.LedgerProject", "SELECT MAX(SourceId) FROM sbx.LedgerProject WHERE SourceType = 'event'"),
             new("dbo.ClubEventRange", "SELECT MAX(EventId) FROM dbo.ClubEventRange"),
+            new("dbo.RangeBookingSection", "SELECT MAX(BookingId) FROM dbo.RangeBookingSection WHERE BookingKind = 'event'"),
             new("dbo.CompetitionEventLink", "SELECT MAX(EventId) FROM dbo.CompetitionEventLink"),
             new("dbo.PageAddress", "SELECT MAX(TargetId) FROM dbo.PageAddress WHERE TargetKind = 'event'"),
             IdentityFloor.NodesOfType("clubSimpleEvent"),

@@ -86,7 +86,7 @@ namespace HpskSite.Controllers
             // i båda banornas kalender.
             if (input.RangeId is > 0)
             {
-                var rangeError = _rangeCalendar.Validate(input.RangeId.Value, input.RangeSectionId);
+                var rangeError = _rangeCalendar.Validate(input.RangeId.Value, HpskSite.Models.RangeSectionIds.Parse(input.RangeSectionIds));
                 if (rangeError != null) return Json(new { success = false, message = rangeError });
             }
             var (id, error) = _trainings.Save(input, me);

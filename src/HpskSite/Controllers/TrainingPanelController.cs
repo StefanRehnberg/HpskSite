@@ -78,7 +78,8 @@ namespace HpskSite.Controllers
                 {
                     model.RangeId = range.Id;
                     model.RangeName = range.Name;
-                    model.RangeSectionLabel = sections.FirstOrDefault(s => s.Id == t.RangeSectionId)?.Label ?? "";
+                    var mine = _rangeCalendar.SectionIdsFor(HpskSite.Models.RangeCalendarKind.Training, new[] { id }).GetValueOrDefault(id) ?? new List<int>();
+                    model.RangeSectionLabel = string.Join(", ", sections.Where(s => mine.Contains(s.Id)).Select(s => s.Label));
                 }
             }
 

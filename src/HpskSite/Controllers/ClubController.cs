@@ -555,7 +555,7 @@ namespace HpskSite.Controllers
             string pageName = "",
             bool registrationRequired = false, int maxParticipants = 0, bool isMandatory = false, string registrationUrl = "", bool lanevapenOffered = false,
             string registrationDeadline = "", string eventPrices = "", string eventAudience = "",
-            string eventSwishNumber = "", int? rangeId = null, int? rangeSectionId = null, string readVisibility = "")
+            string eventSwishNumber = "", int? rangeId = null, string? rangeSectionIds = null, string readVisibility = "")
         {
             try
             {
@@ -572,7 +572,7 @@ namespace HpskSite.Controllers
                 }
 
                 // Banan prövas FÖRE noden skapas — ett fel efteråt hade lämnat en händelse utan sin bana.
-                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, rangeSectionId) : null;
+                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, HpskSite.Models.RangeSectionIds.Parse(rangeSectionIds)) : null;
                 if (rangeError != null) return Ok(new { success = false, message = rangeError });
 
                 if (UmbracoContext.Content == null)
@@ -625,7 +625,7 @@ namespace HpskSite.Controllers
                     return Ok(new { success = false, message = saveError });
                 }
 
-                _rangeCalendar.SetEventRange(newId, rangeId, rangeSectionId, null);
+                _rangeCalendar.SetEventRange(newId, rangeId, rangeSectionIds, null);
                 return Ok(new
                 {
                     success = true,
@@ -820,7 +820,7 @@ namespace HpskSite.Controllers
                 // Skjutbanan (banans kalender). ⚠️ Måste med — annars förfylls väljaren
                 // med klubbens förval och nästa sparning flyttar händelsen till den banan.
                 rangeId = evRange?.RangeId ?? 0,
-                rangeSectionId = evRange?.RangeSectionId,
+                rangeSectionIds = evRange?.SectionIds ?? new List<int>(),
                 // ⚠️ Personuppgifter bara för ägarens administratör (EventRowPrivacy, S2). Listan svarar utan inloggningskrav.
                 contactPerson = HpskSite.Services.Events.EventRowPrivacy.Contact(evt.ContactPerson, includeContacts),
                 contactEmail = HpskSite.Services.Events.EventRowPrivacy.Contact(evt.ContactEmail, includeContacts),
@@ -1069,7 +1069,7 @@ namespace HpskSite.Controllers
             string pageName = "",
             bool registrationRequired = false, int maxParticipants = 0, bool isMandatory = false, string registrationUrl = "", bool lanevapenOffered = false,
             string registrationDeadline = "", string eventPrices = "", string eventAudience = "",
-            string eventSwishNumber = "", int? rangeId = null, int? rangeSectionId = null, string readVisibility = "")
+            string eventSwishNumber = "", int? rangeId = null, string? rangeSectionIds = null, string readVisibility = "")
         {
             try
             {
@@ -1092,7 +1092,7 @@ namespace HpskSite.Controllers
                     return Ok(new { success = false, message = "Access denied - insufficient permissions" });
                 }
 
-                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, rangeSectionId) : null;
+                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, HpskSite.Models.RangeSectionIds.Parse(rangeSectionIds)) : null;
                 if (rangeError != null) return Ok(new { success = false, message = rangeError });
 
                 ApplyEventFormFields(e, eventName, eventType, description, venue, contactPerson,
@@ -1117,7 +1117,7 @@ namespace HpskSite.Controllers
                     return Ok(new { success = false, message = saveError });
                 }
 
-                _rangeCalendar.SetEventRange(eventId, rangeId, rangeSectionId, null);
+                _rangeCalendar.SetEventRange(eventId, rangeId, rangeSectionIds, null);
                 return Ok(new { success = true, message = "Event updated successfully" });
             }
             catch (Exception ex)
@@ -1882,7 +1882,7 @@ namespace HpskSite.Controllers
             string pageName = "",
             bool registrationRequired = false, int maxParticipants = 0, bool isMandatory = false, string registrationUrl = "", bool lanevapenOffered = false,
             string registrationDeadline = "", string eventPrices = "", string eventAudience = "",
-            string eventSwishNumber = "", int? rangeId = null, int? rangeSectionId = null, string readVisibility = "")
+            string eventSwishNumber = "", int? rangeId = null, string? rangeSectionIds = null, string readVisibility = "")
         {
             try
             {
@@ -1892,7 +1892,7 @@ namespace HpskSite.Controllers
                 }
                 if (IsRetiredNewsType(eventType, null)) return Ok(new { success = false, message = RetiredNewsMessage });
 
-                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, rangeSectionId) : null;
+                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, HpskSite.Models.RangeSectionIds.Parse(rangeSectionIds)) : null;
                 if (rangeError != null) return Ok(new { success = false, message = rangeError });
 
                 if (UmbracoContext.Content == null)
@@ -1942,7 +1942,7 @@ namespace HpskSite.Controllers
                     return Ok(new { success = false, message = saveError });
                 }
 
-                _rangeCalendar.SetEventRange(newId, rangeId, rangeSectionId, null);
+                _rangeCalendar.SetEventRange(newId, rangeId, rangeSectionIds, null);
                 return Ok(new
                 {
                     success = true,
@@ -1973,7 +1973,7 @@ namespace HpskSite.Controllers
             string pageName = "",
             bool registrationRequired = false, int maxParticipants = 0, bool isMandatory = false, string registrationUrl = "", bool lanevapenOffered = false,
             string registrationDeadline = "", string eventPrices = "", string eventAudience = "",
-            string eventSwishNumber = "", int? rangeId = null, int? rangeSectionId = null, string readVisibility = "")
+            string eventSwishNumber = "", int? rangeId = null, string? rangeSectionIds = null, string readVisibility = "")
         {
             try
             {
@@ -1982,7 +1982,7 @@ namespace HpskSite.Controllers
                     return Ok(new { success = false, message = "Event ID and name are required" });
                 }
 
-                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, rangeSectionId) : null;
+                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, HpskSite.Models.RangeSectionIds.Parse(rangeSectionIds)) : null;
                 if (rangeError != null) return Ok(new { success = false, message = rangeError });
 
                 var e = _events.Get(eventId, HpskSite.Services.Events.EventViewer.System);
@@ -2026,7 +2026,7 @@ namespace HpskSite.Controllers
                     return Ok(new { success = false, message = saveError });
                 }
 
-                _rangeCalendar.SetEventRange(eventId, rangeId, rangeSectionId, null);
+                _rangeCalendar.SetEventRange(eventId, rangeId, rangeSectionIds, null);
                 return Ok(new { success = true, message = "Event updated successfully" });
             }
             catch (Exception ex)
@@ -2131,7 +2131,7 @@ namespace HpskSite.Controllers
                         venue = e.Venue,
                         // Skjutbanan — se GetClubEvents. Ägaren behövs för väljarens förval av klubbens banor.
                         rangeId = evRange?.RangeId ?? 0,
-                        rangeSectionId = evRange?.RangeSectionId,
+                        rangeSectionIds = evRange?.SectionIds ?? new List<int>(),
                         ownerClubId = e.OwnerType == HpskSite.Models.Events.ClubEventRecord.OwnerClub ? e.OwnerId : 0,
                         description = e.Description,
                         contactPerson = e.ContactPerson,
@@ -2195,7 +2195,7 @@ namespace HpskSite.Controllers
             bool registrationRequired = false, string registrationUrl = "", string eventEndDate = "",
             bool isMandatory = false, int maxParticipants = 0,
             bool lanevapenOffered = false, string registrationDeadline = "", string eventPrices = "", string eventAudience = "",
-            string eventSwishNumber = "", int? rangeId = null, int? rangeSectionId = null, string readVisibility = "")
+            string eventSwishNumber = "", int? rangeId = null, string? rangeSectionIds = null, string readVisibility = "")
         {
             try
             {
@@ -2204,7 +2204,7 @@ namespace HpskSite.Controllers
                     return Ok(new { success = false, message = "Invalid event ID" });
                 }
 
-                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, rangeSectionId) : null;
+                var rangeError = rangeId is > 0 ? _rangeCalendar.Validate(rangeId.Value, HpskSite.Models.RangeSectionIds.Parse(rangeSectionIds)) : null;
                 if (rangeError != null) return Ok(new { success = false, message = rangeError });
 
                 var e = _events.Get(eventId, HpskSite.Services.Events.EventViewer.System);
@@ -2267,7 +2267,7 @@ namespace HpskSite.Controllers
                 {
                     return Ok(new { success = false, message = saveError });
                 }
-                _rangeCalendar.SetEventRange(eventId, rangeId, rangeSectionId, null);
+                _rangeCalendar.SetEventRange(eventId, rangeId, rangeSectionIds, null);
 
                 return Ok(new { success = true, message = "Event details updated successfully" });
             }

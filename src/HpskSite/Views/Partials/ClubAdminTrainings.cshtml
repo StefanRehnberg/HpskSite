@@ -547,7 +547,7 @@
             // först när valet är inläst — annars kan en snabb sparning skicka "ingen bana".
             mountPlace();
             var placeReady = window.hpskRangePlace
-                ? window.hpskRangePlace.set('ctr', { rangeId: t ? (t.rangeId || 0) : 0, sectionId: t ? t.rangeSectionId : null, isNew: !t, excludeId: t ? t.id : 0 })
+                ? window.hpskRangePlace.set('ctr', { rangeId: t ? (t.rangeId || 0) : 0, sectionIds: t ? t.rangeSectionIds : null, isNew: !t, excludeId: t ? t.id : 0 })
                 : Promise.resolve();
             placeReady.then(function () {
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('ctrTrainingModal')).show();
@@ -585,10 +585,10 @@
         btn.disabled = true;
         var max = document.getElementById('ctrMax').value;
         // null = valet hann inte läsas in → servern rör inte banan.
-        var place = window.hpskRangePlace ? window.hpskRangePlace.value('ctr') : { rangeId: null, sectionId: null };
+        var place = window.hpskRangePlace ? window.hpskRangePlace.value('ctr') : { rangeId: null, sectionIds: null };
         post('/umbraco/surface/ClubTraining/Save', {
             rangeId: place.rangeId,
-            rangeSectionId: place.sectionId,
+            rangeSectionIds: place.sectionIds,
             id: parseInt(document.getElementById('ctrId').value, 10) || 0,
             clubId: clubId(),
             name: document.getElementById('ctrName').value,

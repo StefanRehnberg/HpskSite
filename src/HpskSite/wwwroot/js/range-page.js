@@ -560,7 +560,7 @@
             let r = await post('ShootingRange/DeleteSection', { id: x.id, rangeId: RANGE_ID, force: false });
             // Används vallen frågar servern först: annars blir bokningarna tyst "hela banan" (en post utan vall krockar med alla vallar).
             if (!r.success && r.inUse) {
-                if (!await ask('Vallen används', x.label + ' används av ' + r.usage + '. Tas vallen bort gäller de hela skjutbanan i stället.', 'Ta bort ändå', true)) return;
+                if (!await ask('Vallen används', x.label + ' används av ' + r.usage + '. Tas vallen bort försvinner den ur bokningarna; en bokning som bara hade den vallen gäller hela skjutbanan i stället.', 'Ta bort ändå', true)) return;
                 r = await post('ShootingRange/DeleteSection', { id: x.id, rangeId: RANGE_ID, force: true });
             }
             if (!r.success) fail(r); else reload('banor');

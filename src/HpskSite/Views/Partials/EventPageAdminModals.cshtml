@@ -304,7 +304,7 @@ function loadEventAdminData() {
                         return { date: raw.substring(0, 10), start: raw.length > 10 ? raw.substring(11, 16) : '' };
                     }
                 });
-                window.hpskRangePlace.set('editDetails', { rangeId: d.rangeId || 0, sectionId: d.rangeSectionId, isNew: false, excludeId: eventPageId });
+                window.hpskRangePlace.set('editDetails', { rangeId: d.rangeId || 0, sectionIds: d.rangeSectionIds, isNew: false, excludeId: eventPageId });
             }
             // Säg ifrån i förväg i stället för att låta kryssrutan se ut att fungera och tyst
             // återgå vid nästa laddning: SetValue på en saknad egenskap gör ingenting.
@@ -442,7 +442,7 @@ function saveEventDetails() {
     if (getEditEventTypeValue() !== 'Nyhet' && window.hpskRangePlace) {
         var placeProblem = window.hpskRangePlace.problem('editDetails');
         if (placeProblem) {
-            window.hpskRevealField('#editDetailsModal', document.getElementById('editDetailsrpSection'));
+            window.hpskRevealField('#editDetailsModal', document.getElementById('editDetailsrpSections'));
             alert(placeProblem);
             return;
         }
@@ -473,7 +473,7 @@ function saveEventDetails() {
     var place = window.hpskRangePlace ? window.hpskRangePlace.value('editDetails') : { rangeId: null };
     if (place.rangeId !== null) {
         formData.append('rangeId', getEditEventTypeValue() === 'Nyhet' ? 0 : place.rangeId);
-        if (place.sectionId) formData.append('rangeSectionId', place.sectionId);
+        if (place.sectionIds !== null) formData.append('rangeSectionIds', place.sectionIds);
     }
     hpskEventRegAppend('edit', formData);
     formData.append('__RequestVerificationToken', getAntiForgeryToken());

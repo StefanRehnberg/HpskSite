@@ -608,6 +608,7 @@ FROM dbo.ClubTraining WITH (UPDLOCK, HOLDLOCK) WHERE Id = @0 AND LegacyEventNode
                         row.Bookings = db.Execute(
                             "UPDATE dbo.FirearmBooking SET OccasionKind = @0, OccasionId = @1 WHERE OccasionKind = @2 AND OccasionId = @3",
                             FirearmOccasionKind.Event, row.EventId, FirearmOccasionKind.Training, row.TrainingId);
+                    HpskSite.Services.RangeBookingSections.Delete(db, HpskSite.Models.RangeCalendarKind.Training, row.TrainingId);
                     db.Execute("DELETE FROM dbo.ClubTraining WHERE Id = @0", row.TrainingId);
                     tx.Complete();
                 }

@@ -135,6 +135,8 @@ namespace HpskSite.Services
             await db.ExecuteAsync(
                 "DELETE FROM ClubRangeAllocation WHERE ClubRangeLinkId IN (SELECT Id FROM ClubRangeLink WHERE RangeId = @0)", id);
             await db.ExecuteAsync("DELETE FROM ClubRangeLink WHERE RangeId = @0", id);
+            await db.ExecuteAsync(
+                "DELETE FROM dbo.RangeBookingSection WHERE RangeSectionId IN (SELECT Id FROM RangeSection WHERE RangeId = @0)", id);
             await db.ExecuteAsync("DELETE FROM RangeSection WHERE RangeId = @0", id);
             await db.ExecuteAsync("DELETE FROM RangeSteward WHERE RangeId = @0", id);
             await db.ExecuteAsync("DELETE FROM RangePermit WHERE RangeId = @0", id);
@@ -153,7 +155,7 @@ namespace HpskSite.Services
             await db.ExecuteAsync(
                 "IF OBJECT_ID('ClubEventRange', 'U') IS NOT NULL DELETE FROM ClubEventRange WHERE RangeId = @0", id);
             await db.ExecuteAsync(
-                "IF COL_LENGTH('dbo.ClubTraining', 'RangeSectionId') IS NOT NULL UPDATE dbo.ClubTraining SET RangeId = NULL, RangeSectionId = NULL WHERE RangeId = @0", id);
+                "IF COL_LENGTH('dbo.ClubTraining', 'RangeSectionId') IS NOT NULL UPDATE dbo.ClubTraining SET RangeId = NULL WHERE RangeId = @0", id);
             await db.ExecuteAsync("DELETE FROM ShootingRange WHERE Id = @0", id);
         }
 
@@ -199,8 +201,8 @@ namespace HpskSite.Services
             var usage = new RangeSectionUsage
             {
                 Allocations = Count("SELECT COUNT(*) FROM ClubRangeAllocation WHERE RangeSectionId = @0"),
-                Trainings = Count("IF COL_LENGTH('dbo.ClubTraining', 'RangeSectionId') IS NOT NULL SELECT COUNT(*) FROM dbo.ClubTraining WHERE RangeSectionId = @0 ELSE SELECT 0"),
-                Events = Count("IF OBJECT_ID('ClubEventRange', 'U') IS NOT NULL SELECT COUNT(*) FROM ClubEventRange WHERE RangeSectionId = @0 ELSE SELECT 0"),
+                Trainings = Count("SELECT COUNT(*) FROM dbo.RangeBookingSection WHERE BookingKind = 'training' AND RangeSectionId = @0"),
+                Events = Count("SELECT COUNT(*) FROM dbo.RangeBookingSection WHERE BookingKind = 'event' AND RangeSectionId = @0"),
                 ExternalBookings = Count("IF OBJECT_ID('RangeExternalBooking', 'U') IS NOT NULL SELECT COUNT(*) FROM RangeExternalBooking WHERE RangeSectionId = @0 ELSE SELECT 0"),
                 Sessions = Count("IF OBJECT_ID('RangeActivitySession', 'U') IS NOT NULL SELECT COUNT(*) FROM RangeActivitySession WHERE RangeSectionId = @0 ELSE SELECT 0"),
             };
@@ -241,10 +243,9 @@ namespace HpskSite.Services
             await db.ExecuteAsync("UPDATE ClubRangeAllocation SET RangeSectionId = NULL WHERE RangeSectionId = @0", sectionId);
             // Samma sak för banans kalender: en träning, händelse eller extern bokning på en vall som
             // tas bort ligger kvar på banan, men gäller nu hela banan.
-            await db.ExecuteAsync(
-                "IF COL_LENGTH('dbo.ClubTraining', 'RangeSectionId') IS NOT NULL UPDATE dbo.ClubTraining SET RangeSectionId = NULL WHERE RangeSectionId = @0", sectionId);
-            await db.ExecuteAsync(
-                "IF OBJECT_ID('ClubEventRange', 'U') IS NOT NULL UPDATE ClubEventRange SET RangeSectionId = NULL WHERE RangeSectionId = @0", sectionId);
+            // Träningar och händelser kan ha flera vallar (RangeBookingSection): vallen tas bort ur deras lista. Hade bokningen bara
+            // den vallen blir listan tom och bokningen gäller hela skjutbanan.
+            await db.ExecuteAsync("DELETE FROM dbo.RangeBookingSection WHERE RangeSectionId = @0", sectionId);
             await db.ExecuteAsync(
                 "IF OBJECT_ID('RangeExternalBooking', 'U') IS NOT NULL UPDATE RangeExternalBooking SET RangeSectionId = NULL WHERE RangeSectionId = @0", sectionId);
             await db.ExecuteAsync(

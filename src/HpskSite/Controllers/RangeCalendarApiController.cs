@@ -197,14 +197,17 @@ namespace HpskSite.Controllers
         /// </summary>
         [HttpGet]
         public async Task<IActionResult> GetDay(int rangeId, int? sectionId, string? date, string? start, string? end,
-            string? excludeKind, int excludeId = 0, int clubId = 0)
+            string? excludeKind, int excludeId = 0, int clubId = 0, string? sectionIds = null)
         {
             if (await _ranges.GetCurrentMemberIdAsync() == null)
                 return Json(new { success = false, message = "Inloggning krävs." });
             var day = ParseDay(date);
             if (rangeId <= 0 || day == null) return Json(new { success = true, items = Array.Empty<object>() });
             var viewer = await HttpContext.RequestServices.GetRequiredService<HpskSite.Services.Events.EventViewerFactory>().CurrentAsync();
-            var dayItems = _calendar.Day(rangeId, sectionId, day.Value, Clean(start), Clean(end), excludeKind, excludeId, clubId, viewer);
+            // Flera vallar ("12,14") eller en (sectionId, äldre anrop); tomt = hela skjutbanan.
+            var mine = HpskSite.Models.RangeSectionIds.Parse(sectionIds);
+            if (mine.Count == 0 && sectionId is > 0) mine.Add(sectionId.Value);
+            var dayItems = _calendar.Day(rangeId, mine, day.Value, Clean(start), Clean(end), excludeKind, excludeId, clubId, viewer);
             var items = dayItems.Select(d => new
             {
                 kind = d.Item.Kind, title = d.Item.Title, ownerName = d.Item.OwnerName, clubId = d.Item.ClubId,

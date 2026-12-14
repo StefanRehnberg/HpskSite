@@ -7,8 +7,8 @@
  * API (window.hpskRangePlace):
  *   mount(prefix, opts)  opts: { clubId, venueId, kind: 'training'|'event', read(): {date, start, end},
  *                                watchIds: [...] } — kopplar lyssnare EN gång per prefix.
- *   set(prefix, { rangeId, sectionId, isNew, excludeId }) → Promise. Ny post utan bana får klubbens förval.
- *   value(prefix) → { rangeId, sectionId }  (0 = ingen bana, null = hela banan)
+ *   set(prefix, { rangeId, sectionIds: [id, …], isNew, excludeId }) → Promise. Ny post utan bana får klubbens förval.
+ *   value(prefix) → { rangeId, sectionIds }  (rangeId 0 = ingen bana; sectionIds "12,14", tomt = hela banan; båda null = valet är inte inläst → rör inte)
  *   check(prefix) — läs om dagens läge på banan (krockvarningen).
  *
  * ⚠️ Inga användartexter i onclick: sökträffarna bär ett index i data-attribut.
@@ -78,36 +78,46 @@
         var r = rangeById(st, st.rangeId);
         return r ? (r.sections || []) : [];
     }
+    // st.sectionIds = de valda vallarna (en eller flera); tom lista + st.wholeOk = uttryckligen "Hela skjutbanan".
     function needsChoice(st) {
-        return sectionsOf(st).length >= 2 && !st.sectionId && !st.wholeOk;
+        return sectionsOf(st).length >= 2 && !st.sectionIds.length && !st.wholeOk;
     }
+
+    var VALID_MSG = 'Välj vilka vallar ni behöver, eller "Hela skjutbanan" om hela anläggningen behövs.';
 
     function renderSections(st) {
         var wrap = $(st.prefix, 'rpSectionWrap');
-        var sel = $(st.prefix, 'rpSection');
+        var box = $(st.prefix, 'rpSections');
         var sections = sectionsOf(st);
-        if (!sections.length) { wrap.classList.add('d-none'); sel.innerHTML = ''; sel.required = false; st.sectionId = null; st.wholeOk = false; return; }
-        if (st.sectionId && !sections.some(function (s) { return s.id === st.sectionId; })) st.sectionId = null;
-        var choice = needsChoice(st);
-        // "0" = hela skjutbanan (uttryckligt val). Platshållaren är inte valbar och gör fältet obligatoriskt, så de dialoger
-        // som kontrollerar sitt formulär (checkValidity) stoppar en sparning utan val.
-        sel.innerHTML = (choice ? '<option value="" selected disabled>Välj vall…</option>' : '') +
-            '<option value="0">Hela skjutbanan' + (sections.length > 1 ? ' (alla vallar)' : '') + '</option>' +
+        // Med EN vall (eller ingen) finns inget att välja mellan: ingen lista, och bokningen gäller hela skjutbanan.
+        if (sections.length < 2) { wrap.classList.add('d-none'); box.innerHTML = ''; st.sectionIds = []; st.wholeOk = false; return; }
+        st.sectionIds = st.sectionIds.filter(function (id) { return sections.some(function (s) { return s.id === id; }); });
+        // "Hela skjutbanan" och enskilda vallar utesluter varandra. "Hela skjutbanan" bär giltigheten (setCustomValidity), så de
+        // dialoger som kontrollerar sitt formulär (checkValidity) stoppar en sparning utan val.
+        box.innerHTML = '<div class="form-check"><input class="form-check-input" type="checkbox" id="' + st.prefix + 'rpSecAll" data-whole="1"' +
+            (st.wholeOk ? ' checked' : '') + '><label class="form-check-label" for="' + st.prefix + 'rpSecAll"><strong>Hela skjutbanan</strong> (alla vallar)</label></div>' +
             sections.map(function (s) {
-                return '<option value="' + s.id + '">' + esc(s.label) + (s.distanceMeters ? ' · ' + s.distanceMeters + ' m' : '') + '</option>';
+                var id = st.prefix + 'rpSec' + s.id;
+                return '<div class="form-check"><input class="form-check-input" type="checkbox" id="' + id + '" value="' + s.id + '"' +
+                    (st.sectionIds.indexOf(s.id) >= 0 ? ' checked' : '') + '><label class="form-check-label" for="' + id + '">' +
+                    esc(s.label) + (s.distanceMeters ? ' · ' + s.distanceMeters + ' m' : '') + '</label></div>';
             }).join('');
-        sel.required = choice;
-        if (!choice) sel.value = st.sectionId ? String(st.sectionId) : '0';
+        applyValidity(st);
         wrap.classList.remove('d-none');
+    }
+
+    function applyValidity(st) {
+        var all = $(st.prefix, 'rpSecAll');
+        if (all) all.setCustomValidity(needsChoice(st) ? VALID_MSG : '');
     }
 
     /** Fel som hindrar sparandet (en vall måste väljas), eller null. Dialoger som sparar med egen kod anropar den. */
     function problem(prefix) {
         var st = states[prefix];
         if (!st || !st.ready || !needsChoice(st)) return null;
-        var sel = $(prefix, 'rpSection');
-        if (sel) { sel.classList.add('is-invalid'); try { sel.focus(); } catch (e) { } }
-        return 'Välj vall, eller "Hela skjutbanan" om hela anläggningen behövs.';
+        var box = $(prefix, 'rpSections');
+        if (box) { box.classList.add('is-invalid'); var first = box.querySelector('input'); try { if (first) first.focus(); } catch (e) { } }
+        return VALID_MSG;
     }
 
     function renderHint(st) {
@@ -123,7 +133,7 @@
 
     function syncHidden(st) {
         var h = $(st.prefix, 'rangeId'); if (h) h.value = String(st.rangeId || 0);
-        var hs = $(st.prefix, 'rangeSectionId'); if (hs) hs.value = st.sectionId ? String(st.sectionId) : '';
+        var hs = $(st.prefix, 'rangeSectionIds'); if (hs) hs.value = st.sectionIds.slice().sort(function (a, b) { return a - b; }).join(',');
     }
 
     // Platsens fritext fylls med banans namn när den är tom — eller när den fortfarande bär namnet
@@ -140,9 +150,9 @@
 
     function choose(st, rangeId, fromUser) {
         // Ett byte av skjutbana nollar vallen och det uttryckliga "hela skjutbanan": valet gällde den förra banan.
-        if (fromUser && (rangeId || 0) !== (st.rangeId || 0)) { st.sectionId = null; st.wholeOk = false; }
+        if (fromUser && (rangeId || 0) !== (st.rangeId || 0)) { st.sectionIds = []; st.wholeOk = false; }
         st.rangeId = rangeId || 0;
-        if (!rangeById(st, st.rangeId)) { st.sectionId = null; st.wholeOk = false; }
+        if (!rangeById(st, st.rangeId)) { st.sectionIds = []; st.wholeOk = false; }
         renderSelect(st);
         renderSections(st);
         renderHint(st);
@@ -205,7 +215,7 @@
         st.checkTimer = setTimeout(function () {
             var seq = ++st.checkSeq;
             var q = 'rangeId=' + st.rangeId + '&date=' + encodeURIComponent(w.date) +
-                (st.sectionId ? '&sectionId=' + st.sectionId : '') +
+                (st.sectionIds.length ? '&sectionIds=' + st.sectionIds.join(',') : '') +
                 (w.start ? '&start=' + encodeURIComponent(w.start) : '') +
                 (w.end ? '&end=' + encodeURIComponent(w.end) : '') +
                 (st.excludeId ? '&excludeKind=' + st.kind + '&excludeId=' + st.excludeId : '') +
@@ -268,7 +278,7 @@
             opts = opts || {};
             var st = states[prefix];
             if (!st) {
-                st = states[prefix] = { prefix: prefix, ranges: [], extra: [], rangeId: 0, sectionId: null, autoVenue: '', checkSeq: 0 };
+                st = states[prefix] = { prefix: prefix, ranges: [], extra: [], rangeId: 0, sectionIds: [], wholeOk: false, autoVenue: '', checkSeq: 0 };
                 var sel = $(prefix, 'rpRange');
                 if (!sel) return;
                 sel.addEventListener('change', function () {
@@ -280,12 +290,20 @@
                     }
                     choose(st, parseInt(sel.value, 10) || 0, true);
                 });
-                $(prefix, 'rpSection').addEventListener('change', function () {
-                    var picked = $(prefix, 'rpSection').value;
-                    st.sectionId = parseInt(picked, 10) || null;
-                    st.wholeOk = picked === '0';          // uttryckligt "hela skjutbanan"
-                    $(prefix, 'rpSection').classList.remove('is-invalid');
-                    renderSections(st);                   // platshållaren försvinner när ett val är gjort
+                $(prefix, 'rpSections').addEventListener('change', function (e) {
+                    var c = e.target;
+                    if (!c || c.type !== 'checkbox') return;
+                    var box = $(prefix, 'rpSections');
+                    if (c.hasAttribute('data-whole')) {
+                        // "Hela skjutbanan" avmarkerar vallarna; avmarkeras den utan att något annat valts gäller inget val (kravet kommer tillbaka).
+                        st.wholeOk = c.checked;
+                        if (c.checked) st.sectionIds = [];
+                    } else {
+                        st.sectionIds = [].slice.call(box.querySelectorAll('input[type=checkbox]:not([data-whole]):checked')).map(function (x) { return parseInt(x.value, 10); });
+                        if (st.sectionIds.length) st.wholeOk = false;
+                    }
+                    box.classList.remove('is-invalid');
+                    renderSections(st);
                     syncHidden(st);
                     check(prefix);
                 });
@@ -312,7 +330,7 @@
             // en sparning i mellantiden får aldrig nolla en lagrad bana.
             st.ready = false;
             $(prefix, 'rangeId').value = '';
-            $(prefix, 'rangeSectionId').value = '';
+            $(prefix, 'rangeSectionIds').value = '';
             st.excludeId = v.excludeId || 0;
             st.autoVenue = '';
             $(prefix, 'rpSearchWrap').classList.add('d-none');
@@ -323,9 +341,9 @@
                 });
                 st.extra = [];
                 var target = v.rangeId > 0 ? v.rangeId : (v.isNew ? (d.defaultRangeId || 0) : 0);
-                st.sectionId = v.rangeId > 0 && v.sectionId ? v.sectionId : null;
+                st.sectionIds = v.rangeId > 0 && v.sectionIds ? v.sectionIds.map(Number).filter(function (n) { return n > 0; }) : [];
                 // En sparad post utan vall betyder "hela skjutbanan" — det är ett val som redan är gjort. En NY post har inget val än.
-                st.wholeOk = v.rangeId > 0 && !v.sectionId;
+                st.wholeOk = v.rangeId > 0 && !st.sectionIds.length;
                 return addExtra(st, target).then(function () {
                     st.ready = true;
                     choose(st, target, false);
@@ -337,7 +355,8 @@
 
         value: function (prefix) {
             var st = states[prefix];
-            return st && st.ready ? { rangeId: st.rangeId || 0, sectionId: st.sectionId || null } : { rangeId: null, sectionId: null };
+            // sectionIds = "12,14" (tomt = hela skjutbanan); null medan valet läses in ("rör inte").
+            return st && st.ready ? { rangeId: st.rangeId || 0, sectionIds: st.sectionIds.slice().sort(function (a, b) { return a - b; }).join(',') } : { rangeId: null, sectionIds: null };
         },
 
         problem: problem,

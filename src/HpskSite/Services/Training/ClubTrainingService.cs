@@ -60,8 +60,8 @@ namespace HpskSite.Services.Training
             public string? Venue { get; set; }
             /// <summary>Skjutbanan (banans kalender). null = ingen bana vald.</summary>
             public int? RangeId { get; set; }
-            /// <summary>Bana/vall på skjutbanan. null = hela banan.</summary>
-            public int? RangeSectionId { get; set; }
+            /// <summary>Vallarna på skjutbanan (en eller flera). Tom = hela banan.</summary>
+            public List<int> RangeSectionIds { get; set; } = new();
             public string? Description { get; set; }
             public int? SkjutledareMemberId { get; set; }
             public string SkjutledareName { get; set; } = "";
@@ -177,6 +177,7 @@ WHERE OccasionKind = @0 AND OccasionId IN (@1) AND Status IN (@2) GROUP BY Occas
                 "WHERE ClubId = @0 AND ScheduleId IS NOT NULL AND [Date] >= @1", clubId, DateTime.Today)
                 .GroupBy(x => x.ScheduleId!.Value).ToDictionary(g => g.Key, g => g.Select(x => x.Date.Date).ToList());
             var seriesNames = SeriesNames(db, clubId);
+            var sectionsOf = RangeBookingSections.Load(db, HpskSite.Models.RangeCalendarKind.Training, trainings.Select(x => x.Id));
             int Following(ClubTraining t) => t.ScheduleId is int sid && seriesDates.TryGetValue(sid, out var ds)
                 ? ds.Count(d => d > t.Date.Date) : 0;
 
@@ -192,7 +193,7 @@ WHERE OccasionKind = @0 AND OccasionId IN (@1) AND Status IN (@2) GROUP BY Occas
                 DisciplineLabel = ActivityDiscipline.Label(t.Discipline),
                 Venue = t.Venue,
                 RangeId = t.RangeId,
-                RangeSectionId = t.RangeSectionId,
+                RangeSectionIds = sectionsOf.GetValueOrDefault(t.Id) ?? new List<int>(),
                 Description = t.Description,
                 SkjutledareMemberId = t.SkjutledareMemberId,
                 SkjutledareName = NameOf(t.SkjutledareMemberId),
@@ -226,8 +227,8 @@ WHERE OccasionKind = @0 AND OccasionId IN (@1) AND Status IN (@2) GROUP BY Occas
             /// vallen hör till den innan något sparas.
             /// </summary>
             public int? RangeId { get; set; }
-            /// <summary>Bana/vall. Läses bara när <see cref="RangeId"/> skickas; 0/null = hela banan.</summary>
-            public int? RangeSectionId { get; set; }
+            /// <summary>Vallarna, "12,14" (<see cref="HpskSite.Models.RangeSectionIds"/>). Läses bara när <see cref="RangeId"/> skickas; tomt = hela banan.</summary>
+            public string? RangeSectionIds { get; set; }
             public string? Description { get; set; }
             public int? SkjutledareMemberId { get; set; }
             /// <summary>Strängar ("1"/"0"), eftersom "1" inte binder till bool i ASP.NET Core.</summary>
@@ -289,10 +290,11 @@ WHERE OccasionKind = @0 AND OccasionId IN (@1) AND Status IN (@2) GROUP BY Occas
             t.EndTime = end;
             t.Discipline = NormaliseDiscipline(input.Discipline);
             t.Venue = Blank(input.Venue);
+            var setSections = false;
             if (input.RangeId != null)
             {
                 t.RangeId = input.RangeId > 0 ? input.RangeId : null;
-                t.RangeSectionId = t.RangeId != null && input.RangeSectionId is > 0 ? input.RangeSectionId : null;
+                setSections = true;
             }
             t.Description = Blank(input.Description);
             t.SkjutledareMemberId = input.SkjutledareMemberId is > 0 ? input.SkjutledareMemberId : null;
@@ -308,6 +310,10 @@ WHERE OccasionKind = @0 AND OccasionId IN (@1) AND Status IN (@2) GROUP BY Occas
             t.UpdatedDate = DateTime.Now;
 
             if (t.Id > 0) db.Update(t); else db.Insert(t);
+            // Vallarna: ingen bana = inga vallar; annars de valda (kontrollern har prövat att de hör till banan).
+            if (setSections)
+                RangeBookingSections.Replace(db, HpskSite.Models.RangeCalendarKind.Training, t.Id,
+                    t.RangeId != null ? HpskSite.Models.RangeSectionIds.Parse(input.RangeSectionIds) : new List<int>());
             FeedChanged();
             return (t.Id, null);
         }
@@ -586,7 +592,7 @@ WHERE OccasionKind = @0 AND OccasionId IN (@1) AND Status IN (@2) GROUP BY Occas
                 {
                     ClubId = src.ClubId, ScheduleId = seriesId, Date = day,
                     StartTime = src.StartTime, EndTime = src.EndTime, Discipline = src.Discipline, Name = src.Name,
-                    Venue = src.Venue, RangeId = src.RangeId, RangeSectionId = src.RangeSectionId,
+                    Venue = src.Venue, RangeId = src.RangeId,
                     SkjutledareMemberId = leader is > 0 ? leader : src.SkjutledareMemberId,
                     Description = src.Description, IsCancelled = false,
                     RegistrationRequired = src.RegistrationRequired, MaxParticipants = src.MaxParticipants,
@@ -596,6 +602,7 @@ WHERE OccasionKind = @0 AND OccasionId IN (@1) AND Status IN (@2) GROUP BY Occas
                     CreatedByMemberId = actingMemberId, CreatedDate = now, UpdatedDate = now
                 };
                 db.Insert(copy);
+                RangeBookingSections.Copy(db, HpskSite.Models.RangeCalendarKind.Training, src.Id, copy.Id);
                 taken.Add(day);
                 result.CreatedIds.Add(copy.Id);
                 result.CreatedDates.Add(day.ToString("yyyy-MM-dd"));
@@ -666,13 +673,17 @@ WHERE s.Id = @0", seriesId);
             // Banan och vallen följer med: en serie flyttar till en annan bana i sin helhet.
             var changed = db.Execute(@"UPDATE dbo.ClubTraining SET Name = @2, StartTime = @3, EndTime = @4, Discipline = @5,
     Venue = @6, Description = @7, RegistrationRequired = @8, MaxParticipants = @9, LoanWeaponsOffered = @10,
-    IsMandatory = @11, RangeId = @12, RangeSectionId = @13,
-    RegistrationDeadline = CASE WHEN @14 IS NULL THEN NULL ELSE DATEADD(day, -@14, [Date]) END, UpdatedDate = GETDATE()
+    IsMandatory = @11, RangeId = @12,
+    RegistrationDeadline = CASE WHEN @13 IS NULL THEN NULL ELSE DATEADD(day, -CAST(@13 AS int), [Date]) END, UpdatedDate = GETDATE()
 WHERE ScheduleId = @0 AND [Date] > @1 AND [Date] >= CAST(GETDATE() AS date)",
                 t.ScheduleId, t.Date.Date, t.Name, t.StartTime, t.EndTime, t.Discipline, t.Venue, t.Description,
-                t.RegistrationRequired, t.MaxParticipants, t.LoanWeaponsOffered, t.IsMandatory, t.RangeId, t.RangeSectionId,
+                t.RegistrationRequired, t.MaxParticipants, t.LoanWeaponsOffered, t.IsMandatory, t.RangeId,
                 // Dagar före träningen följer med, så "dagen före" gäller varje tillfälle i serien.
                 t.RegistrationDeadline is DateTime rd ? (object)(t.Date.Date - rd.Date).Days : DBNull.Value);
+            // Vallarna följer med (en vall-lista per tillfälle).
+            var mine = RangeBookingSections.Load(db, HpskSite.Models.RangeCalendarKind.Training, new[] { t.Id }).GetValueOrDefault(t.Id) ?? new List<int>();
+            foreach (var fid in db.Fetch<int>("SELECT Id FROM dbo.ClubTraining WHERE ScheduleId = @0 AND [Date] > @1 AND [Date] >= CAST(GETDATE() AS date)", t.ScheduleId, t.Date.Date))
+                RangeBookingSections.Replace(db, HpskSite.Models.RangeCalendarKind.Training, fid, t.RangeId != null ? mine : new List<int>());
             FeedChanged();
             return changed;
         }
@@ -760,6 +771,7 @@ WHERE ScheduleId = @0 AND [Date] > @1 AND [Date] >= CAST(GETDATE() AS date)",
             db.Execute("DELETE FROM dbo.ClubEventParticipant WHERE OccasionKind = @0 AND EventId = @1", ClubEvents.OccasionTraining, trainingId);
             db.Execute("DELETE FROM dbo.TrainingCourseNote WHERE TrainingId = @0", trainingId);
             db.Execute("DELETE FROM dbo.TrainingCourseSeries WHERE TrainingId = @0", trainingId);
+            RangeBookingSections.Delete(db, HpskSite.Models.RangeCalendarKind.Training, trainingId);
             var n = db.Execute("DELETE FROM dbo.ClubTraining WHERE Id = @0", trainingId);
             tx.Complete();
             if (n == 1 && !impact.IsEmpty)

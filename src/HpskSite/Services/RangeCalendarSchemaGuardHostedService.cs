@@ -51,7 +51,7 @@ namespace HpskSite.Services
                 }
                 _logger.LogCritical(
                     "BANANS KALENDER ÄR TRASIG: {Missing} saknas i databasen. Varje sparning av en träning faller. "
-                    + "Kör Migrations/create-range-calendar-tables.sql (guardad, säker att köra om).",
+                    + "Kör Migrations/create-range-calendar-tables.sql resp. Migrations/create-range-booking-section.sql (guardade, säkra att köra om).",
                     string.Join(", ", missing));
             }
             catch (Exception ex)

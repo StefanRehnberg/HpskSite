@@ -72,8 +72,8 @@ namespace HpskSite.Services
         {
             using var db = _databaseFactory.CreateDatabase();
             var missing = new List<string>();
-            if (db.ExecuteScalar<int>("SELECT CASE WHEN COL_LENGTH('dbo.ClubTraining', 'RangeSectionId') IS NULL THEN 0 ELSE 1 END") == 0)
-                missing.Add("ClubTraining.RangeSectionId");
+            if (db.ExecuteScalar<int>("SELECT CASE WHEN OBJECT_ID('dbo.RangeBookingSection', 'U') IS NULL THEN 0 ELSE 1 END") == 0)
+                missing.Add("RangeBookingSection");
             if (db.ExecuteScalar<int>("SELECT CASE WHEN OBJECT_ID('dbo.ClubEventRange', 'U') IS NULL THEN 0 ELSE 1 END") == 0)
                 missing.Add("ClubEventRange");
             if (db.ExecuteScalar<int>("SELECT CASE WHEN OBJECT_ID('dbo.RangeExternalBooking', 'U') IS NULL THEN 0 ELSE 1 END") == 0)
@@ -89,15 +89,27 @@ namespace HpskSite.Services
         /// banornas kalender.
         /// </summary>
         public string? Validate(int rangeId, int? sectionId)
+            => Validate(rangeId, sectionId is > 0 ? new[] { sectionId.Value } : Array.Empty<int>());
+
+        /// <summary>Som ovan för flera vallar: varje vall måste höra till banan. Tom lista = hela skjutbanan.</summary>
+        public string? Validate(int rangeId, IReadOnlyCollection<int> sectionIds)
         {
             if (rangeId <= 0) return null;
             using var db = _databaseFactory.CreateDatabase();
             if (db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.ShootingRange WHERE Id = @0", rangeId) == 0)
                 return "Skjutbanan finns inte längre. Välj en annan bana.";
-            if (sectionId is > 0 &&
-                db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.RangeSection WHERE Id = @0 AND RangeId = @1", sectionId, rangeId) == 0)
-                return "Banan/vallen hör inte till den valda skjutbanan.";
+            var wanted = sectionIds.Where(i => i > 0).Distinct().ToList();
+            if (wanted.Count > 0 &&
+                db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.RangeSection WHERE RangeId = @0 AND Id IN (@1)", rangeId, wanted) != wanted.Count)
+                return "Vallen hör inte till den valda skjutbanan.";
             return null;
+        }
+
+        /// <summary>Vallarna för träningar eller händelser (<see cref="RangeCalendarKind"/>) — EN fråga. Saknas bokningen i svaret gäller hela skjutbanan.</summary>
+        public Dictionary<int, List<int>> SectionIdsFor(string kind, IEnumerable<int> bookingIds)
+        {
+            using var db = _databaseFactory.CreateDatabase();
+            return RangeBookingSections.Load(db, kind, bookingIds);
         }
 
         /// <summary>Banans namn och vallar — för väljaren och för kalendersidans rubrik.</summary>
@@ -154,6 +166,9 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                 foreach (var chunk in ids.Chunk(1000)) // IN (@0) tar slut kring 2100 parametrar
                     foreach (var r in db.Fetch<ClubEventRange>("WHERE EventId IN (@0)", chunk))
                         result[r.EventId] = r;
+                var sections = RangeBookingSections.Load(db, RangeCalendarKind.Event, result.Keys);
+                foreach (var r in result.Values)
+                    r.SectionIds = sections.GetValueOrDefault(r.EventId) ?? new List<int>();
                 return result;
             }
             catch (Exception ex)
@@ -172,7 +187,10 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
         /// skickar fältet får aldrig nolla ett val); 0 = ingen bana; &gt; 0 = den banan.
         /// Returnerar ett färdigt felmeddelande, eller null.
         /// </summary>
-        public string? SetEventRange(int eventId, int? rangeId, int? sectionId, int? byMemberId)
+        public string? SetEventRange(int eventId, int? rangeId, string? sectionIds, int? byMemberId)
+            => SetEventRange(eventId, rangeId, RangeSectionIds.Parse(sectionIds), byMemberId);
+
+        public string? SetEventRange(int eventId, int? rangeId, IReadOnlyCollection<int> sectionIds, int? byMemberId)
         {
             if (eventId <= 0 || rangeId == null) return null;
             try
@@ -181,20 +199,21 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                 if (rangeId <= 0)
                 {
                     db.Execute("DELETE FROM dbo.ClubEventRange WHERE EventId = @0", eventId);
+                    RangeBookingSections.Delete(db, RangeCalendarKind.Event, eventId);
                     return null;
                 }
-                var error = Validate(rangeId.Value, sectionId);
+                var error = Validate(rangeId.Value, sectionIds);
                 if (error != null) return error;
-                int? section = sectionId is > 0 ? sectionId : null;
                 var n = db.Execute(
-                    "UPDATE dbo.ClubEventRange SET RangeId = @1, RangeSectionId = @2, UpdatedByMemberId = @3, UpdatedAt = GETDATE() WHERE EventId = @0",
-                    eventId, rangeId, section, byMemberId);
+                    "UPDATE dbo.ClubEventRange SET RangeId = @1, UpdatedByMemberId = @2, UpdatedAt = GETDATE() WHERE EventId = @0",
+                    eventId, rangeId, byMemberId);
                 if (n == 0)
                     db.Insert(new ClubEventRange
                     {
-                        EventId = eventId, RangeId = rangeId.Value, RangeSectionId = section,
+                        EventId = eventId, RangeId = rangeId.Value,
                         UpdatedByMemberId = byMemberId, UpdatedAt = DateTime.Now
                     });
+                RangeBookingSections.Replace(db, RangeCalendarKind.Event, eventId, sectionIds);
                 return null;
             }
             catch (Exception ex)
@@ -208,7 +227,7 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
         public void CopyEventRange(int fromEventId, int toEventId)
         {
             var src = GetEventRange(fromEventId);
-            if (src != null) SetEventRange(toEventId, src.RangeId, src.RangeSectionId, src.UpdatedByMemberId);
+            if (src != null) SetEventRange(toEventId, src.RangeId, src.SectionIds, src.UpdatedByMemberId);
         }
 
         /// <summary>En borttagen händelse ska inte stå kvar i banans kalender.</summary>
@@ -218,6 +237,7 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
             {
                 using var db = _databaseFactory.CreateDatabase();
                 db.Execute("DELETE FROM dbo.ClubEventRange WHERE EventId = @0", eventId);
+                RangeBookingSections.Delete(db, RangeCalendarKind.Event, eventId);
             }
             catch (Exception ex)
             {
@@ -287,22 +307,26 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
             var rows = db.Fetch<ClubTraining>(
                 "WHERE RangeId = @0 AND [Date] >= @1 AND [Date] <= @2", rangeId, from, to);
             var names = new Dictionary<int, string>();
+            var sectionsOf = RangeBookingSections.Load(db, RangeCalendarKind.Training, rows.Select(r => r.Id));
             foreach (var t in rows)
             {
                 if (!names.TryGetValue(t.ClubId, out var club)) names[t.ClubId] = club = ClubShort(t.ClubId);
-                yield return new RangeCalendarItem
-                {
-                    Kind = RangeCalendarKind.Training,
-                    SourceId = t.Id,
-                    Title = string.IsNullOrWhiteSpace(t.Name) ? "Träning" : t.Name,
-                    ClubId = t.ClubId,
-                    OwnerName = club,
-                    Date = Ymd(t.Date),
-                    Start = t.StartTime,
-                    End = t.EndTime,
-                    SectionId = t.RangeSectionId,
-                    IsCancelled = t.IsCancelled
-                };
+                // Ingen vall = hela skjutbanan (en post utan vall). Annars en post PER vall, som tävlingen.
+                var sections = sectionsOf.TryGetValue(t.Id, out var ids) && ids.Count > 0 ? ids.Select(s => (int?)s).ToList() : new List<int?> { null };
+                foreach (var sectionId in sections)
+                    yield return new RangeCalendarItem
+                    {
+                        Kind = RangeCalendarKind.Training,
+                        SourceId = t.Id,
+                        Title = string.IsNullOrWhiteSpace(t.Name) ? "Träning" : t.Name,
+                        ClubId = t.ClubId,
+                        OwnerName = club,
+                        Date = Ymd(t.Date),
+                        Start = t.StartTime,
+                        End = t.EndTime,
+                        SectionId = sectionId,
+                        IsCancelled = t.IsCancelled
+                    };
             }
         }
 
@@ -364,7 +388,11 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
             var result = new List<RangeCalendarItem>();
             List<ClubEventRange> links;
             using (var db = _databaseFactory.CreateDatabase())
+            {
                 links = db.Fetch<ClubEventRange>("WHERE RangeId = @0", rangeId);
+                var sectionsOf = RangeBookingSections.Load(db, RangeCalendarKind.Event, links.Select(l => l.EventId));
+                foreach (var l in links) l.SectionIds = sectionsOf.GetValueOrDefault(l.EventId) ?? new List<int>();
+            }
             if (links.Count == 0) return result;
 
             using var cref = _contextFactory.EnsureUmbracoContext();
@@ -386,22 +414,22 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                 var (clubId, owner) = OwnerOf(ev, content);
                 var seen = viewer.CanSee(ev);
                 var startTime = start.Value.TimeOfDay == TimeSpan.Zero ? null : RangeCalendarRules.Hhmm(start.Value.TimeOfDay);
+                var sections = link.SectionIds.Count > 0 ? link.SectionIds.Select(s => (int?)s).ToList() : new List<int?> { null };
                 foreach (var day in Days(start.Value.Date, end?.Date, from, to))
-                {
-                    result.Add(new RangeCalendarItem
-                    {
-                        Kind = RangeCalendarKind.Event,
-                        SourceId = seen ? ev.Id : 0,
-                        Title = !seen ? "Upptaget" : string.IsNullOrWhiteSpace(ev.DisplayName) ? "Händelse" : ev.DisplayName,
-                        ClubId = clubId,
-                        OwnerName = owner,
-                        Date = Ymd(day),
-                        // Klockslaget hör till första dagen; följande dagar av en flerdagars händelse saknar det.
-                        Start = day == start.Value.Date ? startTime : null,
-                        SectionId = link.RangeSectionId,
-                        Url = seen ? ev.Url : null
-                    });
-                }
+                    foreach (var sectionId in sections)
+                        result.Add(new RangeCalendarItem
+                        {
+                            Kind = RangeCalendarKind.Event,
+                            SourceId = seen ? ev.Id : 0,
+                            Title = !seen ? "Upptaget" : string.IsNullOrWhiteSpace(ev.DisplayName) ? "Händelse" : ev.DisplayName,
+                            ClubId = clubId,
+                            OwnerName = owner,
+                            Date = Ymd(day),
+                            // Klockslaget hör till första dagen; följande dagar av en flerdagars händelse saknar det.
+                            Start = day == start.Value.Date ? startTime : null,
+                            SectionId = sectionId,
+                            Url = seen ? ev.Url : null
+                        });
             }
             return result;
         }
@@ -540,7 +568,7 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
         /// förhåller sig till den: krockar i tid och vall, samma dag men oklar tid, eller en annan vall.
         /// <paramref name="excludeKind"/>/<paramref name="excludeId"/> = posten själv (vid redigering).
         /// </summary>
-        public List<DayItem> Day(int rangeId, int? sectionId, DateTime date, string? start, string? end,
+        public List<DayItem> Day(int rangeId, IReadOnlyCollection<int> sectionIds, DateTime date, string? start, string? end,
             string? excludeKind, int excludeId, int ownClubId, HpskSite.Services.Events.EventViewer viewer)
         {
             var result = new List<DayItem>();
@@ -551,7 +579,7 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                     continue;
                 var own = ownClubId > 0 && i.ClubId == ownClubId;
                 string relation;
-                if (!RangeCalendarRules.SectionsCollide(sectionId, i.SectionId)) relation = "otherSection";
+                if (!RangeCalendarRules.SectionsCollideAny(sectionIds, i.SectionId)) relation = "otherSection";
                 else relation = RangeCalendarRules.Relate(start, end, i.Start, i.End) switch
                 {
                     TimeRelation.Overlap => "overlap",
@@ -562,22 +590,24 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                 if (i.Kind == RangeCalendarKind.Competition && relation == "sameDay") relation = "overlap";
                 result.Add(new DayItem { Item = i, Relation = relation, OwnClub = own });
             }
-            // En tävling på flera banor ger en post per bana: i krockvarningen räcker EN rad per tävling —
-            // den som krockar om någon gör det, annars den första.
-            var seen = new Dictionary<int, DayItem>();
+            // En tävling, träning eller händelse på flera vallar ger en post per vall: i krockvarningen räcker EN rad per
+            // bokning — den som krockar om någon gör det, annars den första. Nyckeln bär sorten (id-lagen).
+            var seen = new Dictionary<string, DayItem>();
             var deduped = new List<DayItem>();
             foreach (var d in result)
             {
-                if (d.Item.Kind != RangeCalendarKind.Competition || d.Item.SourceId <= 0) { deduped.Add(d); continue; }
-                if (!seen.TryGetValue(d.Item.SourceId, out var first))
+                if (d.Item.SourceId <= 0 || !(d.Item.Kind == RangeCalendarKind.Competition || d.Item.Kind == RangeCalendarKind.Training || d.Item.Kind == RangeCalendarKind.Event))
+                { deduped.Add(d); continue; }
+                var key = d.Item.Kind + ":" + d.Item.SourceId;
+                if (!seen.TryGetValue(key, out var first))
                 {
-                    seen[d.Item.SourceId] = d;
+                    seen[key] = d;
                     deduped.Add(d);
                 }
                 else if (first.Relation == "otherSection" && d.Relation != "otherSection")
                 {
                     deduped[deduped.IndexOf(first)] = d;
-                    seen[d.Item.SourceId] = d;
+                    seen[key] = d;
                 }
             }
             return deduped;
@@ -654,9 +684,15 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
             sb.Append("REFRESH-INTERVAL;VALUE=DURATION:PT6H\r\nX-PUBLISHED-TTL:PT6H\r\n");
             var page = $"{siteBaseUrl.TrimEnd('/')}/skjutbana/{rangeId}#vy=kalender";
 
+            // En träning eller händelse på flera vallar är en post per vall i kalendern men EN kalenderhändelse i filen
+            // (UID:t ändras inte, så prenumeranter får inga dubbletter); vallarna står i platsraden.
+            var multi = items.Where(i => (i.Kind == RangeCalendarKind.Training || i.Kind == RangeCalendarKind.Event) && i.SourceId > 0)
+                .GroupBy(i => (i.Kind, i.SourceId, i.Date)).ToDictionary(g => g.Key, g => g.Select(x => x.SectionLabel).Where(l => !string.IsNullOrWhiteSpace(l)).ToList());
+            var emitted = new HashSet<(string, int, string)>();
             foreach (var i in items)
             {
                 if (i.Kind == RangeCalendarKind.Allocation) continue;
+                if ((i.Kind == RangeCalendarKind.Training || i.Kind == RangeCalendarKind.Event) && i.SourceId > 0 && !emitted.Add((i.Kind, i.SourceId, i.Date))) continue;
                 if (!DateTime.TryParseExact(i.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) continue;
                 sb.Append("BEGIN:VEVENT\r\n");
                 // En tävling på flera banor är en post per bana: banan i UID:t, annars blir de samma kalenderhändelse.
@@ -680,7 +716,9 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                 }
                 var who = string.IsNullOrWhiteSpace(i.OwnerName) ? "" : $" ({i.OwnerName})";
                 ScheduleIcsBuilder.AppendLine(sb, "SUMMARY", i.Title + who);
-                ScheduleIcsBuilder.AppendLine(sb, "LOCATION", string.IsNullOrWhiteSpace(i.SectionLabel) ? rangeName : $"{rangeName}, {i.SectionLabel}");
+                var labels = multi.TryGetValue((i.Kind, i.SourceId, i.Date), out var ls) ? ls : new List<string?>();
+                var where = labels.Count > 0 ? string.Join(", ", labels) : i.SectionLabel;
+                ScheduleIcsBuilder.AppendLine(sb, "LOCATION", string.IsNullOrWhiteSpace(where) ? rangeName : $"{rangeName}, {where}");
                 if (i.IsCancelled) sb.Append("STATUS:CANCELLED\r\n");
                 ScheduleIcsBuilder.AppendLine(sb, "URL", page);
                 sb.Append("END:VEVENT\r\n");
