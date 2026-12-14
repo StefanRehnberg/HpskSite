@@ -69,6 +69,11 @@ namespace HpskSite.Models
                 list.Add(new RangeTodoItem(RangeTodoItem.Info, "Banan saknar position på kartan, så ingen kan få en vägbeskrivning.", "redigera"));
             if (i.SectionCount == 0)
                 list.Add(new RangeTodoItem(RangeTodoItem.Info, "Inga banor eller vallar är inlagda.", "banor"));
+            // En ensam vall ligger vid skjutbanans punkt och behöver ingen egen plats; med flera vallar går de inte att skilja åt på kartan.
+            if (i.SectionCount >= 2 && i.SectionsWithoutPosition > 0)
+                list.Add(new RangeTodoItem(RangeTodoItem.Info, i.SectionsWithoutPosition == 1
+                    ? "1 vall saknar plats på kartan."
+                    : $"{i.SectionsWithoutPosition} vallar saknar plats på kartan.", "banor"));
 
             // Det som brådskar först, sedan i den ordning reglerna står.
             return list.Select((t, n) => (t, n)).OrderBy(x => x.t.Severity switch
@@ -113,6 +118,8 @@ namespace HpskSite.Models
         public bool HasSkjutbanechef { get; set; }
         public bool HasPosition { get; set; }
         public int SectionCount { get; set; }
+        /// <summary>Vallar utan egen plats (Latitude/Longitude saknas).</summary>
+        public int SectionsWithoutPosition { get; set; }
         /// <summary>Banans besiktningsintervall (null = inget angivet).</summary>
         public int? InspectionIntervalYears { get; set; }
         /// <summary>Finns någon aktiv besiktning registrerad?</summary>

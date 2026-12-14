@@ -921,6 +921,10 @@ namespace HpskSite.Controllers
                     .GroupBy(a => a.ClubRangeLinkId)
                     .ToDictionary(g => g.Key, g => g.ToList());
 
+                // Vallarna ritas på bankortets karta (2026-12-14). Ett fåtal banor per klubb, så en läsning per bana.
+                var sectionsByRange = new Dictionary<int, List<RangeSection>>();
+                foreach (var r in ranges) sectionsByRange[r.Id] = await _rangeService.GetSectionsAsync(r.Id);
+
                 var items = ranges.Select(r =>
                 {
                     bool canManage = isSiteAdmin || stewarded.Contains(r.Id);
@@ -938,6 +942,12 @@ namespace HpskSite.Controllers
                         relationType = links.FirstOrDefault(l => l.RangeId == r.Id)?.RelationType,
                         latitude = showCoords ? r.Latitude : null,
                         longitude = showCoords ? r.Longitude : null,
+                        // Vallens plats följer skjutbanans sekretess, som på banans egen sida.
+                        sections = sectionsByRange[r.Id].Select(s =>
+                        {
+                            var pos = RangeSectionRules.VisiblePosition(s, r.LocationSensitivity, canManage);
+                            return new { id = s.Id, label = s.Label, latitude = pos.Latitude, longitude = pos.Longitude };
+                        }).ToList(),
                         allocations = allocs.Select(a => new
                         {
                             dayOfWeek = a.DayOfWeek,
@@ -1070,7 +1080,8 @@ namespace HpskSite.Controllers
                     ShotsThisYear = shots,
                     HasSkjutbanechef = !string.IsNullOrWhiteSpace(range.SkjutbanechefName),
                     HasPosition = range.Latitude.HasValue && range.Longitude.HasValue,
-                    SectionCount = sections.Count
+                    SectionCount = sections.Count,
+                    SectionsWithoutPosition = sections.Count(x => !x.Latitude.HasValue || !x.Longitude.HasValue)
                 };
                 var items = RangeTodoRules.Build(input);
                 return Json(new

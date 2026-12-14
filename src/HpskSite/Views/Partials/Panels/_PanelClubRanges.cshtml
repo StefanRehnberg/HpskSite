@@ -22,7 +22,7 @@
                         let ranges = [];
                         function drawMaps() {
                             if (!document.getElementById('clubRanges').classList.contains('active') || !window.hpskRangeMap) return;
-                            ranges.forEach(r => window.hpskRangeMap.render(document.getElementById('crMap' + r.id), r));
+                            ranges.forEach(r => { const el = document.getElementById('crMap' + r.id); if (el) window.hpskRangeMap.render(el, r, r.sections); });
                         }
                         async function load() {
                             try {
@@ -32,6 +32,7 @@
                                 ranges = d.ranges;
                                 document.getElementById('clubRangesList').innerHTML = ranges.map(r => {
                                     const pos = window.hpskRangeMap && window.hpskRangeMap.hasPos(r);
+                                    const mapShown = pos || (window.hpskRangeMap && window.hpskRangeMap.placed(r.sections).length > 0);
                                     const addr = window.hpskRangeMap ? window.hpskRangeMap.addressText(r) : (r.city || '');
                                     const times = r.allocations.length
                                         ? '<ul class="list-unstyled mb-0">' + r.allocations.slice().sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime))
@@ -48,7 +49,7 @@
                                             </div></div>
                                         <div class="row g-3">
                                             <div class="col-md-7">${addr ? `<div class="mb-2"><i class="bi bi-geo-alt-fill text-danger me-1"></i>${esc(addr)}</div>` : ''}
-                                                ${pos ? `<div id="crMap${r.id}" style="height:220px;border-radius:.5rem;border:1px solid var(--bs-border-color)"></div>` : '<div class="text-muted small">Banan har ingen plats på kartan ännu.</div>'}</div>
+                                                ${mapShown ? `<div id="crMap${r.id}" style="height:220px;border-radius:.5rem;border:1px solid var(--bs-border-color)"></div>` : '<div class="text-muted small">Banan har ingen plats på kartan ännu.</div>'}</div>
                                             <div class="col-md-5"><div class="fw-semibold mb-1">Klubbens tider</div>${times}</div>
                                         </div></div></div>`;
                                 }).join('');

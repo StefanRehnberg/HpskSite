@@ -26,6 +26,20 @@ namespace HpskSite.Tests
         };
 
         [Fact]
+        public void Flera_vallar_utan_plats_ger_en_paminnelse_men_en_ensam_vall_gor_det_inte()
+        {
+            var i = Ok();
+            i.SectionCount = 2; i.SectionsWithoutPosition = 2;
+            RangeTodoRules.Build(i).Should().ContainSingle(t => t.Text == "2 vallar saknar plats på kartan." && t.GoTo == "banor" && t.Severity == RangeTodoItem.Info);
+            i.SectionsWithoutPosition = 1;
+            RangeTodoRules.Build(i).Should().ContainSingle(t => t.Text == "1 vall saknar plats på kartan.");
+            i.SectionsWithoutPosition = 0;
+            RangeTodoRules.Build(i).Should().BeEmpty();
+            i.SectionCount = 1; i.SectionsWithoutPosition = 1;
+            RangeTodoRules.Build(i).Should().BeEmpty();
+        }
+
+        [Fact]
         public void En_bana_i_ordning_har_ingenting_att_gora()
             => RangeTodoRules.Build(Ok()).Should().BeEmpty();
 
