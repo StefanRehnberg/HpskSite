@@ -18,6 +18,7 @@
 *@
 <div class="mb-3 hpsk-rp" id="@(p)rpWrap">
     <label class="form-label" for="@(p)rpRange"><i class="bi bi-geo-alt me-1"></i>Skjutbana</label>
+    <div class="form-text mt-0 mb-1">Skjutbanan är anläggningen. Har den flera vallar väljer du vilken du bokar.</div>
     <select class="form-select" id="@(p)rpRange">
         <option value="0">Laddar…</option>
     </select>
@@ -28,8 +29,9 @@
         </div>
     </div>
     <div class="mt-2 d-none" id="@(p)rpSectionWrap">
-        <label class="form-label small mb-1" for="@(p)rpSection">Bana / vall</label>
+        <label class="form-label small mb-1" for="@(p)rpSection">Vall</label>
         <select class="form-select form-select-sm" id="@(p)rpSection"></select>
+        <div class="invalid-feedback">Välj vall, eller "Hela skjutbanan" om hela anläggningen behövs.</div>
     </div>
     <div class="form-text" id="@(p)rpHint"></div>
     <div id="@(p)rpDay" class="mt-2" aria-live="polite"></div>

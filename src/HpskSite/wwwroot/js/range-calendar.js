@@ -38,12 +38,27 @@
     var ymd = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     var parse = function (s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); };
 
+    // Måndag i veckan som innehåller d (kl. 00:00) — Per vall visar en vecka i taget.
+    function mondayOf(d) {
+        var m = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
+        return m;
+    }
+    function isoWeek(d) {
+        var t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+        var y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+        return Math.ceil(((t - y0) / 86400000 + 1) / 7);
+    }
+
     var state = {
-        view: 'month',
+        view: 'month',   // month | list | sections (Per vall, en vecka)
         month: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+        week: mondayOf(new Date()),
         data: null,
         selected: null,
-        colors: {}
+        colors: {},
+        autoPicked: false
     };
     var loadSeq = 0;
 
@@ -65,6 +80,10 @@
 
     // ── Fönstret ──────────────────────────────────────────────────────────
     function windowFor() {
+        if (state.view === 'sections') {
+            var wk = new Date(state.week); var wkEnd = new Date(wk); wkEnd.setDate(wk.getDate() + 6);
+            return { from: wk, to: wkEnd };
+        }
         if (state.view === 'list') {
             var t = new Date(); t.setHours(0, 0, 0, 0);
             var to = new Date(t); to.setMonth(to.getMonth() + 6);
@@ -82,7 +101,10 @@
         var seq = ++loadSeq;
         document.getElementById('rcMonthLabel').textContent = state.view === 'list'
             ? 'Kommande sex månader'
-            : MONTHS[state.month.getMonth()].replace(/^./, function (c) { return c.toUpperCase(); }) + ' ' + state.month.getFullYear();
+            : state.view === 'sections'
+                ? 'Vecka ' + isoWeek(w.from) + ' · ' + w.from.getDate() + (w.from.getMonth() !== w.to.getMonth() ? ' ' + MONTHS[w.from.getMonth()].slice(0, 3) : '') +
+                  '–' + w.to.getDate() + ' ' + MONTHS[w.to.getMonth()].slice(0, 3) + ' ' + w.to.getFullYear()
+                : MONTHS[state.month.getMonth()].replace(/^./, function (c) { return c.toUpperCase(); }) + ' ' + state.month.getFullYear();
         fetch('/umbraco/surface/RangeCalendarApi/GetCalendar?rangeId=' + rangeId + '&from=' + ymd(w.from) + '&to=' + ymd(w.to), { credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
             .then(function (d) {
@@ -92,7 +114,7 @@
                     return;
                 }
                 state.data = d;
-                head(d);
+                if (head(d)) return;   // vyn byttes (Per vall finns inte / är förvald) och läses om
                 render();
             });
     }
@@ -105,12 +127,32 @@
         var sec = document.getElementById('rcSection');
         if ((d.sections || []).length) {
             var keep = sec.value;
-            sec.innerHTML = '<option value="">Alla banor/vallar</option>' + d.sections.map(function (s) {
+            sec.innerHTML = '<option value="">Alla vallar</option>' + d.sections.map(function (s) {
                 return '<option value="' + s.id + '">' + esc(s.label) + '</option>';
             }).join('');
             sec.value = keep && d.sections.some(function (s) { return String(s.id) === keep; }) ? keep : '';
-            secWrap.classList.remove('d-none');
+            // Per vall visar redan alla vallar; filtret är till för månad och lista.
+            secWrap.classList.toggle('d-none', state.view === 'sections');
         } else secWrap.classList.add('d-none');
+
+        // "Per vall" finns bara när skjutbanan har minst två vallar — annars finns inget att fördela på.
+        var many = (d.sections || []).length >= 2;
+        ['rcViewSections', 'rcViewSectionsLabel'].forEach(function (id) { document.getElementById(id).classList.toggle('d-none', !many); });
+        if (!many && state.view === 'sections') { setView('month'); return true; }
+        // Första besöket på en skjutbana med flera vallar: börja i Per vall (den som inte valt vy hittar vallarna direkt).
+        var chosen = null;
+        try { chosen = localStorage.getItem('hpsk_rc_view'); } catch (e) { }
+        if (many && !chosen && !state.autoPicked && state.view === 'month') { state.autoPicked = true; setView('sections'); return true; }
+        return false;
+    }
+
+    /** Byter vy, uppdaterar knapparna och läser om. Returnerar inget; anroparen avbryter sin egen ritning. */
+    function setView(v) {
+        state.view = v;
+        var radio = { month: 'rcViewMonth', list: 'rcViewList', sections: 'rcViewSections' }[v];
+        if (radio) document.getElementById(radio).checked = true;
+        document.querySelectorAll('[data-rc="prev"],[data-rc="next"],[data-rc="today"]').forEach(function (x) { x.classList.toggle('d-none', v === 'list'); });
+        load();
     }
 
     // ── Färger: en per klubb, stabil inom sidan ───────────────────────────
@@ -126,7 +168,8 @@
         var d = state.data;
         if (!d) return [];
         var mine = document.getElementById('rcMine').checked;
-        var sec = parseInt(document.getElementById('rcSection').value, 10) || 0;
+        // Per vall visar alla vallar; vallfiltret gäller månad och lista och får inte dölja poster där i smyg.
+        var sec = state.view === 'sections' ? 0 : (parseInt(document.getElementById('rcSection').value, 10) || 0);
         return (d.items || []).filter(function (i) {
             var k = document.getElementById('rcK_' + i.kind);
             if (k && !k.checked) return false;
@@ -141,20 +184,26 @@
         if (!i.start) return 'hela dagen';
         return i.start + (i.end ? '–' + i.end : '');
     }
-    function chipText(i) {
+    function manySections() { return !!(state.data && (state.data.sections || []).length >= 2); }
+
+    /**
+     * Posten som en rad i en ruta. Vallen står FÖRST (avkortningen tar slutet): på en skjutbana med flera vallar är det
+     * det viktigaste att se, och en post utan vall visas som "Alla vallar" så att det syns att den upptar hela anläggningen.
+     * I Per vall står vallen redan i kolumnen (<paramref name="inSection"/>).
+     */
+    function chipText(i, inSection) {
         var k = KINDS[i.kind] || {};
         var who = i.ownerName ? i.ownerName : '';
         var what = i.kind === 'allocation' ? 'fast tid' : i.title;
-        // En tävling på flera banor är en post per bana och annars identiska: banan står först (avkortningen tar slutet).
-        var bana = i.kind === 'competition' && i.sectionLabel ? i.sectionLabel + ' · ' : '';
-        return (i.start ? i.start + ' ' : '') + bana + who + (who && what ? ' · ' : '') + what;
+        var vall = inSection || !manySections() ? '' : (i.sectionLabel ? i.sectionLabel : 'Alla vallar') + ' · ';
+        return (i.start ? i.start + ' ' : '') + vall + who + (who && what ? ' · ' : '') + what;
     }
-    function chip(i) {
+    function chip(i, inSection) {
         var k = KINDS[i.kind] || {};
         var cls = 'kc-chip rc-chip' + (i.kind === 'allocation' ? ' rc-alloc' : '') + (i.isCancelled ? ' kc-cancelled' : '');
         var title = (k.label || '') + ': ' + i.title + (i.ownerName ? ' (' + i.ownerName + ')' : '') + ', ' + timeText(i) +
             (i.sectionLabel ? ', ' + i.sectionLabel : '') + (i.isCancelled ? ' — inställd' : '');
-        return '<span class="' + cls + '" style="--rc-c:' + colorOf(i) + '" title="' + esc(title) + '"><i class="bi ' + (k.icon || '') + '"></i>' + esc(chipText(i)) + '</span>';
+        return '<span class="' + cls + '" style="--rc-c:' + colorOf(i) + '" title="' + esc(title) + '"><i class="bi ' + (k.icon || '') + '"></i>' + esc(chipText(i, inSection)) + '</span>';
     }
 
     function legend(items) {
@@ -173,8 +222,54 @@
         assignColors(all);
         var items = visible();
         legend(items);
-        if (state.view === 'list') renderList(items); else renderMonth(items);
+        if (state.view === 'list') renderList(items);
+        else if (state.view === 'sections') renderSectionsWeek(items);
+        else renderMonth(items);
         renderDay();
+    }
+
+    // ── Per vall: en vecka, en kolumn per vall ────────────────────────────
+    // Dator: tabell (dag × vall). Telefon: ett block per dag med vallarna som rubriker — kolumner ryms inte på 360 px.
+    // En post utan vall upptar ALLA vallar (SectionsCollide) och ligger därför i en egen kolumn/rubrik, "Hela skjutbanan".
+    function byStart(a, b) { return (a.start || '') < (b.start || '') ? -1 : (a.start || '') > (b.start || '') ? 1 : 0; }
+
+    function renderSectionsWeek(items) {
+        var w = windowFor();
+        var sections = (state.data && state.data.sections) || [];
+        var today = ymd(new Date());
+        var days = [];
+        for (var d = new Date(w.from); d <= w.to; d.setDate(d.getDate() + 1)) days.push(new Date(d));
+        var wholeItems = items.filter(function (i) { return !i.sectionId; });
+        var hasWhole = wholeItems.length > 0;
+        function cell(day, sectionId) {
+            return items.filter(function (i) { return i.date === day && (sectionId ? i.sectionId === sectionId : !i.sectionId); }).sort(byStart);
+        }
+        function dayLabel(d) { return DOW[(d.getDay() + 6) % 7] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3); }
+
+        var head = '<th scope="col" class="rc-dayhead">Dag</th>' + (hasWhole ? '<th scope="col" class="rc-wholecol">Hela skjutbanan</th>' : '') +
+            sections.map(function (s) { return '<th scope="col">' + esc(s.label) + (s.distanceMeters ? ' <span class="text-muted fw-normal">' + esc(s.distanceMeters) + ' m</span>' : '') + '</th>'; }).join('');
+        var rows = days.map(function (d) {
+            var key = ymd(d);
+            var cls = key === today ? ' class="rc-today"' : '';
+            var tds = (hasWhole ? '<td class="rc-wholecol">' + cell(key, 0).map(function (i) { return chip(i, true); }).join('') + '</td>' : '') +
+                sections.map(function (s) { return '<td>' + cell(key, s.id).map(function (i) { return chip(i, true); }).join('') + '</td>'; }).join('');
+            return '<tr' + cls + '><th scope="row" class="rc-dayhead">' + esc(dayLabel(d)) + '</th>' + tds + '</tr>';
+        }).join('');
+        var table = '<div class="table-responsive d-none d-md-block"><table class="table table-sm align-top rc-weektable mb-1"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+            (hasWhole ? '<div class="form-text d-none d-md-block mb-2">Poster i kolumnen <strong>Hela skjutbanan</strong> upptar alla vallar.</div>' : '');
+
+        var cards = days.map(function (d) {
+            var key = ymd(d);
+            var parts = [];
+            if (hasWhole && cell(key, 0).length) parts.push('<div class="rc-sec-title">Hela skjutbanan <span class="text-muted fw-normal">(alla vallar)</span></div>' + cell(key, 0).map(dayLine).join(''));
+            sections.forEach(function (s) {
+                var list = cell(key, s.id);
+                if (list.length) parts.push('<div class="rc-sec-title">' + esc(s.label) + '</div>' + list.map(dayLine).join(''));
+            });
+            return '<div class="rc-daycard' + (key === today ? ' rc-today' : '') + '"><h4 class="h6 mb-1">' + esc(dayLabel(d)) + '</h4>' +
+                (parts.length ? parts.join('') : '<div class="text-muted small">Inget inlagt.</div>') + '</div>';
+        }).join('');
+        document.getElementById('rcBody').innerHTML = table + '<div class="d-md-none">' + cards + '</div>';
     }
 
     function byDate(items) {
@@ -290,7 +385,7 @@
         var secWrap = document.getElementById('rcExtSectionWrap');
         var sec = document.getElementById('rcExtSection');
         if ((d.sections || []).length) {
-            sec.innerHTML = '<option value="">Hela banan</option>' + d.sections.map(function (s) {
+            sec.innerHTML = '<option value="">Hela skjutbanan</option>' + d.sections.map(function (s) {
                 return '<option value="' + s.id + '">' + esc(s.label) + '</option>';
             }).join('');
             sec.value = item && item.sectionId ? String(item.sectionId) : '';
@@ -349,10 +444,11 @@
         if (!b) return;
         var act = b.getAttribute('data-rc');
         if (act === 'prev' || act === 'next') {
-            state.month = new Date(state.month.getFullYear(), state.month.getMonth() + (act === 'next' ? 1 : -1), 1);
+            if (state.view === 'sections') { state.week = new Date(state.week.getFullYear(), state.week.getMonth(), state.week.getDate() + (act === 'next' ? 7 : -7)); }
+            else state.month = new Date(state.month.getFullYear(), state.month.getMonth() + (act === 'next' ? 1 : -1), 1);
             state.selected = null; load();
         } else if (act === 'today') {
-            var t = new Date(); state.month = new Date(t.getFullYear(), t.getMonth(), 1);
+            var t = new Date(); state.month = new Date(t.getFullYear(), t.getMonth(), 1); state.week = mondayOf(t);
             state.selected = ymd(t); load();
         } else if (act === 'subscribe') openIcs();
         else if (act === 'external-new') openExternal(b.getAttribute('data-date') || state.selected || ymd(new Date()));
@@ -377,10 +473,8 @@
     document.getElementById('rcExtSave').addEventListener('click', saveExternal);
     document.querySelectorAll('input[name="rcView"]').forEach(function (r) {
         r.addEventListener('change', function () {
-            state.view = r.value;
-            try { localStorage.setItem('hpsk_rc_view', state.view); } catch (e) { }
-            document.querySelectorAll('[data-rc="prev"],[data-rc="next"],[data-rc="today"]').forEach(function (x) { x.classList.toggle('d-none', state.view === 'list'); });
-            load();
+            try { localStorage.setItem('hpsk_rc_view', r.value); } catch (e) { }   // ett eget val minns och gäller före förvalet
+            setView(r.value);
         });
     });
     document.getElementById('rcFilters').addEventListener('change', function () {
@@ -396,10 +490,15 @@
     try {
         var saved = JSON.parse(localStorage.getItem('hpsk_rc_filters') || 'null');
         if (saved) Object.keys(saved).forEach(function (id) { var c = document.getElementById(id); if (c) c.checked = !!saved[id]; });
-        if (localStorage.getItem('hpsk_rc_view') === 'list') {
+        var savedView = localStorage.getItem('hpsk_rc_view');
+        if (savedView === 'list') {
             state.view = 'list';
             document.getElementById('rcViewList').checked = true;
             document.querySelectorAll('[data-rc="prev"],[data-rc="next"],[data-rc="today"]').forEach(function (x) { x.classList.add('d-none'); });
+        } else if (savedView === 'sections') {
+            // Gäller bara om skjutbanan har flera vallar — head() byter tillbaka till månad annars.
+            state.view = 'sections';
+            document.getElementById('rcViewSections').checked = true;
         }
     } catch (e) { }
 

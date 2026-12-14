@@ -154,6 +154,13 @@ namespace HpskSite.Models
         public string? AllowedWeaponsCalibers { get; set; }
         public string? Notes { get; set; }
         public int SortOrder { get; set; }
+        /// <summary>
+        /// Vallens plats (2026-12-14). NULL = ligger vid skjutbanans punkt och visas inte som egen prick. Båda eller ingen.
+        /// ⚠️ Visas bara genom <see cref="RangeSectionRules.VisiblePosition"/> — samma sekretessregel som skjutbanans plats
+        /// (<c>Restricted</c> döljs för den som inte förvaltar banan).
+        /// </summary>
+        public double? Latitude { get; set; }
+        public double? Longitude { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
     }

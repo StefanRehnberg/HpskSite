@@ -220,17 +220,24 @@ namespace HpskSite.Controllers
                         source = range.Source,
                         osmRef = range.OsmRef
                     },
-                    sections = sections.Select(s => new
+                    sections = sections.Select(s =>
                     {
-                        id = s.Id,
-                        label = s.Label,
-                        banaType = s.BanaType,
-                        distanceMeters = s.DistanceMeters,
-                        directionDegrees = s.DirectionDegrees,
-                        firingPoints = s.FiringPoints,
-                        kulfangSpec = s.KulfangSpec,
-                        allowedWeaponsCalibers = s.AllowedWeaponsCalibers,
-                        notes = s.Notes
+                        // Vallens plats följer skjutbanans sekretess (Restricted + inte förvaltare = inget läge).
+                        var pos = RangeSectionRules.VisiblePosition(s, range.LocationSensitivity, canManage);
+                        return new
+                        {
+                            id = s.Id,
+                            label = s.Label,
+                            banaType = s.BanaType,
+                            distanceMeters = s.DistanceMeters,
+                            directionDegrees = s.DirectionDegrees,
+                            firingPoints = s.FiringPoints,
+                            kulfangSpec = s.KulfangSpec,
+                            allowedWeaponsCalibers = s.AllowedWeaponsCalibers,
+                            notes = s.Notes,
+                            latitude = pos.Latitude,
+                            longitude = pos.Longitude
+                        };
                     }).ToList(),
                     clubs,
                     stewards = stewards.Select(s => new
@@ -425,8 +432,13 @@ namespace HpskSite.Controllers
                 if (!isSiteAdmin && !await _authService.IsClubAdminForClub(req.ClubId))
                     return Json(new { success = false, message = "Du är inte administratör för den valda klubben." });
 
-                await _rangeService.ClaimAsync(req.RangeId, req.ClubId, memberId.Value);
+                await _rangeService.ClaimAsync(req.RangeId, req.ClubId, memberId.Value, isSiteAdmin);
                 return Json(new { success = true });
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Förutsebara nekanden ("har redan en förvaltare") visas som de är.
+                return Json(new { success = false, message = ex.Message });
             }
             catch (Exception ex)
             {
@@ -449,6 +461,8 @@ namespace HpskSite.Controllers
                     return Json(new { success = false, message = "Behörighet saknas." });
                 if (string.IsNullOrWhiteSpace(req.Label))
                     return Json(new { success = false, message = "Etikett krävs." });
+                if (!RangeSectionRules.IsValidPosition(req.Latitude, req.Longitude))
+                    return Json(new { success = false, message = "Platsen på kartan är ogiltig. Peka ut vallen igen." });
 
                 if (req.Id > 0)
                 {
@@ -476,7 +490,7 @@ namespace HpskSite.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> DeleteSection([FromBody] IdRangeRequest req)
+        public async Task<IActionResult> DeleteSection([FromBody] DeleteSectionRequest req)
         {
             try
             {
@@ -485,7 +499,35 @@ namespace HpskSite.Controllers
                 if (!await _rangeService.CanManageRangeAsync(req.RangeId, memberId))
                     return Json(new { success = false, message = "Behörighet saknas." });
 
-                await _rangeService.DeleteSectionAsync(req.Id);
+                // Vallen tas bara bort genom SIN bana (K1): behörigheten ovan gäller req.RangeId, så vallen måste höra dit.
+                var result = await _rangeService.DeleteSectionAsync(req.RangeId, req.Id, req.Force);
+                if (result.NotFound)
+                    return Json(new { success = false, message = "Vallen hittades inte." });
+                if (!result.Deleted)
+                    return Json(new
+                    {
+                        success = false,
+                        inUse = true,
+                        usage = result.Usage.Describe(),
+                        message = $"Vallen används av {result.Usage.Describe()}. De blir \"hela banan\" om vallen tas bort."
+                    });
+
+                // Tävlingarna skrivs genom tävlingslagringen (cache, ändringslogg): ta bort vallen ur deras lista.
+                foreach (var competitionId in result.Usage.CompetitionIds)
+                {
+                    try
+                    {
+                        _competitions.Update(competitionId, null, c =>
+                            c.RangeSectionIds = HpskSite.Models.RangeSectionIds.Format(
+                                HpskSite.Models.RangeSectionIds.Parse(c.RangeSectionIds).Where(i => i != req.Id)));
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Kunde inte ta bort vall {SectionId} ur tävling {CompetitionId}", req.Id, competitionId);
+                    }
+                }
+                if (result.Usage.CompetitionIds.Count > 0)
+                    AppCaches.RuntimeCache.Clear(RangeCalendarService.CompetitionIndexKey);
                 return Json(new { success = true });
             }
             catch (Exception ex)
@@ -778,6 +820,7 @@ namespace HpskSite.Controllers
 
                 bool canManage = await _rangeService.CanManageRangeAsync(rangeId, memberId);
                 bool showCoords = range.LocationSensitivity != RangeConstants.SensRestricted || canManage;
+                var sections = await _rangeService.GetSectionsAsync(rangeId);
 
                 return Json(new
                 {
@@ -785,6 +828,8 @@ namespace HpskSite.Controllers
                     hasRange = true,
                     // Valda banor/vallar på skjutbanan (Competition.RangeSectionIds); tom = hela skjutbanan.
                     sectionIds = HpskSite.Models.RangeSectionIds.Parse(comp.RangeSectionIds),
+                    // Skjutbanans vallar med plats (efter sekretessen) — tävlingssidans karta ritar de valda som framhävda prickar.
+                    sections = sections.Select(s => RangeSectionRules.View(s, range, canManage)),
                     range = new
                     {
                         id = range.Id,
@@ -826,7 +871,13 @@ namespace HpskSite.Controllers
 
                 // Genom tävlingslagringen (C3-planen S5); en saknad doktypsegenskap kastar där.
                 HpskSite.Services.Competitions.CompetitionUpdateResult<HpskSite.Models.Competitions.CompetitionInfo> saved;
-                try { saved = _competitions.Update(req.CompetitionId, null, c => c.RangeId = req.RangeId > 0 ? req.RangeId : 0); }
+                // Byter tävlingen skjutbana gäller de gamla vallarna inte längre — annars blir de tyst "hela banan" (Expertgruppen 2026-12-14).
+                try { saved = _competitions.Update(req.CompetitionId, null, c =>
+                    {
+                        var newRangeId = req.RangeId > 0 ? req.RangeId : 0;
+                        if (c.RangeId != newRangeId) c.RangeSectionIds = null;
+                        c.RangeId = newRangeId;
+                    }); }
                 catch (InvalidOperationException)
                 {
                     return Json(new { success = false, message = "Egenskapen 'rangeId' saknas på tävlingsdoctypen. Lägg till den i backoffice." });
@@ -1722,6 +1773,9 @@ namespace HpskSite.Controllers
             s.KulfangSpec = Trim(req.KulfangSpec);
             s.AllowedWeaponsCalibers = Trim(req.AllowedWeaponsCalibers);
             s.Notes = Trim(req.Notes);
+            // Läget: dialogen skickar alltid båda eller ingen (ingen = lämnar vallen vid skjutbanans punkt). Validerat i SaveSection.
+            s.Latitude = req.Latitude;
+            s.Longitude = req.Longitude;
         }
 
         private static string? Trim(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
@@ -1785,12 +1839,15 @@ namespace HpskSite.Controllers
             public string? KulfangSpec { get; set; }
             public string? AllowedWeaponsCalibers { get; set; }
             public string? Notes { get; set; }
+            public double? Latitude { get; set; }
+            public double? Longitude { get; set; }
         }
 
         public class ClaimRangeRequest { public int RangeId { get; set; } public int ClubId { get; set; } }
         public class AddClubLinkRequest { public int RangeId { get; set; } public int ClubId { get; set; } public string? RelationType { get; set; } }
         public class LinkIdRequest { public int LinkId { get; set; } }
         public class IdRangeRequest { public int Id { get; set; } public int RangeId { get; set; } }
+        public class DeleteSectionRequest { public int Id { get; set; } public int RangeId { get; set; } public bool Force { get; set; } }
         public class IdOnlyRequest { public int Id { get; set; } }
         public class SaveInspectionRequest
         {

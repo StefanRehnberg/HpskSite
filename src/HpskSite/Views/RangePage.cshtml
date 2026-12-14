@@ -99,6 +99,15 @@
     .rc-day-row .rc-sw { margin-top: .2rem; }
     .rc-filters .form-check { margin-right: 1rem; }
     .rc-cancel { text-decoration: line-through; opacity: .65; }
+    /* Per vall: en vecka, en kolumn per vall (dator) / ett block per dag med vallen som rubrik (telefon). */
+    .rc-weektable th, .rc-weektable td { vertical-align: top; min-width: 9rem; }
+    .rc-weektable .rc-dayhead { min-width: 6.5rem; white-space: nowrap; font-weight: 600; }
+    .rc-weektable .rc-wholecol, .rc-weektable th.rc-wholecol { background: color-mix(in srgb, var(--bs-warning) 10%, var(--bs-body-bg)); }
+    .rc-weektable tr.rc-today > * { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--bs-primary) 45%, transparent); }
+    .rc-weektable .rc-chip { display: block; margin-bottom: .2rem; white-space: normal; }
+    .rc-daycard { padding: .5rem 0; border-top: 1px solid var(--bs-border-color); }
+    .rc-daycard.rc-today h4 { color: var(--bs-primary); }
+    .rc-sec-title { font-weight: 600; font-size: .85rem; margin: .35rem 0 0; }
     @@media (max-width: 575.98px) { .rc-day-time { width: 4.6rem; } .rp-week-row .tm { width: 4.6rem; } }
 </style>
 
@@ -141,6 +150,8 @@
                             <div class="btn-group btn-group-sm ms-auto" role="group" aria-label="Visning">
                                 <input type="radio" class="btn-check" name="rcView" id="rcViewMonth" value="month" checked>
                                 <label class="btn btn-outline-primary" for="rcViewMonth">Månad</label>
+                                <input type="radio" class="btn-check d-none" name="rcView" id="rcViewSections" value="sections">
+                                <label class="btn btn-outline-primary d-none" for="rcViewSections" id="rcViewSectionsLabel">Per vall</label>
                                 <input type="radio" class="btn-check" name="rcView" id="rcViewList" value="list">
                                 <label class="btn btn-outline-primary" for="rcViewList">Lista</label>
                             </div>
@@ -153,7 +164,7 @@
                             <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="rcK_external" checked><label class="form-check-label" for="rcK_external"><i class="bi bi-person-badge me-1"></i>Andras bokningar</label></div>
                             <div class="form-check form-switch d-none" id="rcMineWrap"><input class="form-check-input" type="checkbox" id="rcMine"><label class="form-check-label" for="rcMine">Bara min klubb</label></div>
                             <div class="d-none ms-sm-auto" id="rcSectionWrap">
-                                <label class="visually-hidden" for="rcSection">Bana / vall</label>
+                                <label class="visually-hidden" for="rcSection">Vall</label>
                                 <select class="form-select form-select-sm" id="rcSection"></select>
                             </div>
                         </div>
@@ -251,7 +262,7 @@
                 </div>
                 <div class="form-text mb-3">Utan tider gäller bokningen hela dagen.</div>
                 <div class="mb-3 d-none" id="rcExtSectionWrap">
-                    <label class="form-label" for="rcExtSection">Bana / vall</label>
+                    <label class="form-label" for="rcExtSection">Vall</label>
                     <select class="form-select" id="rcExtSection"></select>
                 </div>
                 <div class="mb-2">

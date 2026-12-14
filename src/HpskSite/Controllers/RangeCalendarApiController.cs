@@ -79,6 +79,7 @@ namespace HpskSite.Controllers
 
             var links = await _ranges.GetClubLinksAsync(clubId);
             var rangesById = (await _ranges.GetByIdsAsync(links.Select(l => l.RangeId))).ToDictionary(r => r.Id);
+            var canManageRange = await CanManageCheckAsync();
             var sections = _calendar.SectionsFor(rangesById.Keys);
             var ordered = links
                 .Where(l => rangesById.ContainsKey(l.RangeId))
@@ -101,10 +102,13 @@ namespace HpskSite.Controllers
                 ranges = ordered.Select(l =>
                 {
                     var r = rangesById[l.RangeId];
+                    var manage = canManageRange(r.Id);
+                    var pos = RangeSectionRules.VisibleRangePosition(r, manage);
                     return new
                     {
                         id = r.Id, name = r.Name, city = r.City, relation = l.RelationType,
-                        sections = (sections.GetValueOrDefault(r.Id) ?? new()).Select(s => new { id = s.Id, label = s.Label })
+                        latitude = pos.Latitude, longitude = pos.Longitude,
+                        sections = (sections.GetValueOrDefault(r.Id) ?? new()).Select(s => RangeSectionRules.View(s, r, manage))
                     };
                 })
             });
@@ -124,12 +128,27 @@ namespace HpskSite.Controllers
                 return Json(new { success = false, message = "Inloggning krävs." });
             var (range, sections) = _calendar.GetRangeWithSections(rangeId);
             if (range == null) return Json(new { success = false, message = "Skjutbanan finns inte." });
+            var manage = (await CanManageCheckAsync())(range.Id);
+            var pos = RangeSectionRules.VisibleRangePosition(range, manage);
             return Json(new
             {
                 success = true,
-                range = new { id = range.Id, name = range.Name, city = range.City },
-                sections = sections.Select(s => new { id = s.Id, label = s.Label })
+                range = new { id = range.Id, name = range.Name, city = range.City, latitude = pos.Latitude, longitude = pos.Longitude },
+                sections = sections.Select(s => RangeSectionRules.View(s, range, manage))
             });
+        }
+
+        /// <summary>
+        /// Får den som frågar förvalta banan (sajtadmin eller förvaltare)? Hämtas EN gång per anrop, så en lista med många banor inte
+        /// ställer en fråga per bana. Styr bara vad som visas (Restricted-banors plats), aldrig vad som får skrivas.
+        /// </summary>
+        private async Task<Func<int, bool>> CanManageCheckAsync()
+        {
+            var me = await _ranges.GetCurrentMemberIdAsync();
+            if (me == null) return _ => false;
+            if (await _ranges.IsSiteAdminAsync()) return _ => true;
+            var stewarded = await _ranges.GetStewardedRangeIdsAsync(me.Value);
+            return stewarded.Contains;
         }
 
         /// <summary>Banans kalender för [from, to]. Inloggad medlem.</summary>
@@ -162,7 +181,7 @@ namespace HpskSite.Controllers
             {
                 success = true,
                 range = new { id = range.Id, name = range.Name, city = range.City, municipality = range.Municipality },
-                sections = sections.Select(s => new { id = s.Id, label = s.Label }),
+                sections = sections.Select(s => RangeSectionRules.View(s, range, canManage)),
                 from = f.ToString("yyyy-MM-dd"), to = t.ToString("yyyy-MM-dd"),
                 items = _calendar.Build(rangeId, f, t, await HttpContext.RequestServices.GetRequiredService<HpskSite.Services.Events.EventViewerFactory>().CurrentAsync()),
                 canManage,
@@ -184,14 +203,27 @@ namespace HpskSite.Controllers
                 return Json(new { success = false, message = "Inloggning krävs." });
             var day = ParseDay(date);
             if (rangeId <= 0 || day == null) return Json(new { success = true, items = Array.Empty<object>() });
-            var items = _calendar.Day(rangeId, sectionId, day.Value, Clean(start), Clean(end), excludeKind, excludeId, clubId, await HttpContext.RequestServices.GetRequiredService<HpskSite.Services.Events.EventViewerFactory>().CurrentAsync())
-                .Select(d => new
-                {
-                    kind = d.Item.Kind, title = d.Item.Title, ownerName = d.Item.OwnerName, clubId = d.Item.ClubId,
-                    start = d.Item.Start, end = d.Item.End, sectionLabel = d.Item.SectionLabel,
-                    relation = d.Relation, ownClub = d.OwnClub
-                });
-            return Json(new { success = true, items });
+            var viewer = await HttpContext.RequestServices.GetRequiredService<HpskSite.Services.Events.EventViewerFactory>().CurrentAsync();
+            var dayItems = _calendar.Day(rangeId, sectionId, day.Value, Clean(start), Clean(end), excludeKind, excludeId, clubId, viewer);
+            var items = dayItems.Select(d => new
+            {
+                kind = d.Item.Kind, title = d.Item.Title, ownerName = d.Item.OwnerName, clubId = d.Item.ClubId,
+                start = d.Item.Start, end = d.Item.End, sectionLabel = d.Item.SectionLabel,
+                relation = d.Relation, ownClub = d.OwnClub
+            });
+            // Vilka vallar är lediga vid tiden? Bara när banan har fler än en vall — annars finns inget att välja mellan.
+            var (_, sections) = _calendar.GetRangeWithSections(rangeId);
+            // Råa poster, inte Day(): en tävling på flera vallar är en post per vall där, och Day() slår ihop dem till EN rad.
+            var raw = sections.Count > 1
+                ? _calendar.Build(rangeId, day.Value, day.Value, viewer)
+                    .Where(i => !(excludeId > 0 && string.Equals(i.Kind, excludeKind, StringComparison.OrdinalIgnoreCase) && i.SourceId == excludeId))
+                    .ToList()
+                : new List<RangeCalendarItem>();
+            var availability = sections.Count > 1
+                ? RangeCalendarRules.Availability(sections.Select(s => (s.Id, s.Label)), raw, Clean(start), Clean(end))
+                    .Select(a => new { sectionId = a.SectionId, label = a.Label, status = a.Status, by = a.By })
+                : null;
+            return Json(new { success = true, items, availability });
         }
 
         public class SaveExternalRequest

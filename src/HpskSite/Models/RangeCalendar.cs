@@ -177,6 +177,44 @@ namespace HpskSite.Models
             }
         }
 
+        /// <summary>
+        /// Är varje vall ledig vid tiden? Underlaget för "Vall A: upptagen 18–20 (Luleå PK) · Vall B: ledig" när någon bokar.
+        /// En post utan vall (hela banan) upptar alla vallar (<see cref="SectionsCollide"/>). Saknas klockslag på någon sida går
+        /// det inte att avgöra → "maybe" (aldrig "busy": krock är en varning, och ett falskt upptaget är lika fel som ett falskt ledigt).
+        /// En tävling saknar klockslag men upptar banan hela dagen, så den räknas som upptagen (samma regel som <c>Day</c>).
+        /// </summary>
+        public static List<SectionAvailability> Availability(
+            IEnumerable<(int Id, string Label)> sections, IEnumerable<RangeCalendarItem> dayItems, string? start, string? end)
+        {
+            var items = dayItems.Where(i => !i.IsCancelled).ToList();
+            var result = new List<SectionAvailability>();
+            foreach (var (id, label) in sections)
+            {
+                var status = SectionAvailability.Free;
+                string? by = null;
+                foreach (var i in items)
+                {
+                    if (!SectionsCollide(id, i.SectionId)) continue;
+                    var rel = Relate(start, end, i.Start, i.End);
+                    if (i.Kind == RangeCalendarKind.Competition && rel == TimeRelation.SameDay) rel = TimeRelation.Overlap;
+                    if (rel == TimeRelation.Overlap)
+                    {
+                        status = SectionAvailability.Busy;
+                        var time = i.Start != null ? i.Start + (i.End != null ? "–" + i.End : "") : "hela dagen";
+                        by = string.IsNullOrWhiteSpace(i.OwnerName) ? time : $"{time} ({i.OwnerName})";
+                        break;
+                    }
+                    if (rel == TimeRelation.SameDay && status == SectionAvailability.Free)
+                    {
+                        status = SectionAvailability.Maybe;
+                        by = i.OwnerName;
+                    }
+                }
+                result.Add(new SectionAvailability { SectionId = id, Label = label, Status = status, By = by });
+            }
+            return result;
+        }
+
         public static string Hhmm(TimeSpan t) => t.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
 
         /// <summary>
@@ -199,4 +237,17 @@ namespace HpskSite.Models
     }
 
     public enum TimeRelation { None, SameDay, Overlap }
+
+    /// <summary>En valls läge vid en viss tid (se <see cref="RangeCalendarRules.Availability"/>).</summary>
+    public class SectionAvailability
+    {
+        public const string Free = "free";
+        public const string Busy = "busy";
+        public const string Maybe = "maybe";
+        public int SectionId { get; set; }
+        public string Label { get; set; } = "";
+        public string Status { get; set; } = Free;
+        /// <summary>"18:00–20:00 (Luleå PK)" när upptagen; vem som kan ligga där när tiden är oviss.</summary>
+        public string? By { get; set; }
+    }
 }

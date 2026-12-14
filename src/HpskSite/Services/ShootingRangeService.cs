@@ -181,8 +181,59 @@ namespace HpskSite.Services
             await db.UpdateAsync(section);
         }
 
-        public async Task DeleteSectionAsync(int sectionId)
+        public async Task<RangeSection?> GetSectionAsync(int sectionId)
         {
+            using var db = _databaseFactory.CreateDatabase();
+            return await db.SingleOrDefaultAsync<RangeSection>("WHERE Id = @0", sectionId);
+        }
+
+        /// <summary>
+        /// Hur många poster som pekar på vallen, per sort (vallen får inte försvinna tyst: en post utan vall betyder
+        /// "hela banan", så en borttagen vall vidgar bokningen till alla vallar). Tävlingarna räknas ur
+        /// <c>Competition.RangeSectionIds</c> genom <see cref="RangeSectionIds.Parse"/>, aldrig med LIKE ('%1%' träffar 12).
+        /// </summary>
+        public async Task<RangeSectionUsage> GetSectionUsageAsync(int rangeId, int sectionId)
+        {
+            using var db = _databaseFactory.CreateDatabase();
+            int Count(string sql) => db.ExecuteScalar<int>(sql, sectionId);
+            var usage = new RangeSectionUsage
+            {
+                Allocations = Count("SELECT COUNT(*) FROM ClubRangeAllocation WHERE RangeSectionId = @0"),
+                Trainings = Count("IF COL_LENGTH('dbo.ClubTraining', 'RangeSectionId') IS NOT NULL SELECT COUNT(*) FROM dbo.ClubTraining WHERE RangeSectionId = @0 ELSE SELECT 0"),
+                Events = Count("IF OBJECT_ID('ClubEventRange', 'U') IS NOT NULL SELECT COUNT(*) FROM ClubEventRange WHERE RangeSectionId = @0 ELSE SELECT 0"),
+                ExternalBookings = Count("IF OBJECT_ID('RangeExternalBooking', 'U') IS NOT NULL SELECT COUNT(*) FROM RangeExternalBooking WHERE RangeSectionId = @0 ELSE SELECT 0"),
+                Sessions = Count("IF OBJECT_ID('RangeActivitySession', 'U') IS NOT NULL SELECT COUNT(*) FROM RangeActivitySession WHERE RangeSectionId = @0 ELSE SELECT 0"),
+            };
+            usage.CompetitionIds = await GetCompetitionIdsWithSectionAsync(db, rangeId, sectionId);
+            return usage;
+        }
+
+        private static async Task<List<int>> GetCompetitionIdsWithSectionAsync(NPoco.IDatabase db, int rangeId, int sectionId)
+        {
+            var rows = await db.FetchAsync<CompetitionSectionRow>(
+                "IF COL_LENGTH('dbo.Competition', 'RangeSectionIds') IS NOT NULL " +
+                "SELECT Id, RangeSectionIds FROM dbo.Competition WHERE RangeId = @0 AND RangeSectionIds IS NOT NULL", rangeId);
+            return rows.Where(r => RangeSectionIds.Parse(r.RangeSectionIds).Contains(sectionId)).Select(r => r.Id).ToList();
+        }
+
+        private class CompetitionSectionRow { public int Id { get; set; } public string? RangeSectionIds { get; set; } }
+
+        /// <summary>
+        /// Tar bort en vall — bara genom DESS EGEN bana (<paramref name="rangeId"/>): en vall på en annan bana rörs aldrig
+        /// (Expertgruppen 2026-12-14, K1: förut raderades <c>req.Id</c> efter en behörighetskontroll av ett ANNAT id).
+        /// Används vallen och <paramref name="force"/> inte är satt görs ingenting och användningen returneras; med
+        /// <paramref name="force"/> blir posterna "hela banan". Tävlingarnas fält skrivs om av anroparen (tävlingslagringen).
+        /// </summary>
+        public async Task<SectionDeleteResult> DeleteSectionAsync(int rangeId, int sectionId, bool force)
+        {
+            var section = await GetSectionAsync(sectionId);
+            if (!RangeAccessRules.SectionBelongsToRange(section, rangeId))
+                return new SectionDeleteResult { NotFound = true };
+
+            var usage = await GetSectionUsageAsync(rangeId, sectionId);
+            if (usage.Total > 0 && !force)
+                return new SectionDeleteResult { Usage = usage };
+
             using var db = _databaseFactory.CreateDatabase();
             // Null out any allocations scoped to this section (don't delete the slot, just un-scope it).
             await db.ExecuteAsync("UPDATE ClubRangeAllocation SET RangeSectionId = NULL WHERE RangeSectionId = @0", sectionId);
@@ -194,7 +245,10 @@ namespace HpskSite.Services
                 "IF OBJECT_ID('ClubEventRange', 'U') IS NOT NULL UPDATE ClubEventRange SET RangeSectionId = NULL WHERE RangeSectionId = @0", sectionId);
             await db.ExecuteAsync(
                 "IF OBJECT_ID('RangeExternalBooking', 'U') IS NOT NULL UPDATE RangeExternalBooking SET RangeSectionId = NULL WHERE RangeSectionId = @0", sectionId);
-            await db.ExecuteAsync("DELETE FROM RangeSection WHERE Id = @0", sectionId);
+            await db.ExecuteAsync(
+                "IF OBJECT_ID('RangeActivitySession', 'U') IS NOT NULL UPDATE RangeActivitySession SET RangeSectionId = NULL WHERE RangeSectionId = @0", sectionId);
+            await db.ExecuteAsync("DELETE FROM RangeSection WHERE Id = @0 AND RangeId = @1", sectionId, rangeId);
+            return new SectionDeleteResult { Deleted = true, Usage = usage };
         }
 
         // ── Club links ──────────────────────────────────────────────────────
@@ -377,10 +431,16 @@ namespace HpskSite.Services
         /// club (PrimaryUser), and flips the range Active. Caller must already be verified as a club
         /// admin for <paramref name="clubId"/> (or site admin) by the controller.
         /// </summary>
-        public async Task ClaimAsync(int rangeId, int clubId, int memberId)
+        public async Task ClaimAsync(int rangeId, int clubId, int memberId, bool isSiteAdmin = false)
         {
             var range = await GetByIdAsync(rangeId);
             if (range == null) throw new InvalidOperationException("Skjutbanan hittades inte.");
+
+            // Expertgruppen 2026-12-14 (K2): en bana som redan har en förvaltare tas inte över av en klubbadmin —
+            // förvaltarskapet ger rätt till tillstånd, dokument och skottliggare. Sajtadmin får alltid.
+            var stewards = await GetStewardsAsync(rangeId);
+            if (!RangeAccessRules.CanClaim(stewards.Count, isSiteAdmin))
+                throw new InvalidOperationException("Skjutbanan har redan en förvaltare. Be förvaltaren eller en administratör lägga till dig.");
 
             await AddStewardAsync(rangeId, memberId, memberId);
             await AddLinkAsync(rangeId, clubId, RangeConstants.RelationPrimaryUser, memberId);

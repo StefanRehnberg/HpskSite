@@ -579,6 +579,9 @@
     }
     function saveTraining(scope) {
         var btn = document.getElementById(scope === 'following' ? 'ctrSaveFollowing' : 'ctrSaveTraining');
+        // En skjutbana med flera vallar kräver ett val (en post utan vall krockar med alla vallar).
+        var placeProblem = window.hpskRangePlace ? window.hpskRangePlace.problem('ctr') : null;
+        if (placeProblem) { document.getElementById('ctrTrainingErr').textContent = placeProblem; return; }
         btn.disabled = true;
         var max = document.getElementById('ctrMax').value;
         // null = valet hann inte läsas in → servern rör inte banan.

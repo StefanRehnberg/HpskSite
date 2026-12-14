@@ -438,6 +438,15 @@ function saveEventDetails() {
         alert('Händelsenamn krävs.');
         return;
     }
+    // En skjutbana med flera vallar kräver ett val (en post utan vall krockar med alla vallar). En nyhet har ingen bana.
+    if (getEditEventTypeValue() !== 'Nyhet' && window.hpskRangePlace) {
+        var placeProblem = window.hpskRangePlace.problem('editDetails');
+        if (placeProblem) {
+            window.hpskRevealField('#editDetailsModal', document.getElementById('editDetailsrpSection'));
+            alert(placeProblem);
+            return;
+        }
+    }
 
     var formData = new FormData();
     formData.append('eventId', eventPageId);

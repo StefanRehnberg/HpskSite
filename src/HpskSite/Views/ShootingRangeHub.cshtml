@@ -62,7 +62,7 @@
             <ul class="dropdown-menu dropdown-menu-end" style="min-width:260px">
                 <li><h6 class="dropdown-header">Lägg till</h6></li>
                 <li><button class="dropdown-item" type="button" data-rh="new"><i class="bi bi-plus-circle me-2"></i>Ny skjutbana…</button></li>
-                <li><button class="dropdown-item" type="button" data-rh="place"><i class="bi bi-geo-alt me-2"></i>Placera en ny bana på kartan</button></li>
+                <li><button class="dropdown-item" type="button" data-rh="place"><i class="bi bi-geo-alt me-2"></i>Placera en ny skjutbana på kartan</button></li>
                 <li class="d-none" data-rh-admin><hr class="dropdown-divider"></li>
                 <li class="d-none" data-rh-admin><h6 class="dropdown-header">Sajtadministratör</h6></li>
                 <li class="d-none" data-rh-admin><button class="dropdown-item" type="button" data-rh="import"><i class="bi bi-cloud-upload me-2"></i>Läs in banor från OpenStreetMap…</button></li>
@@ -70,8 +70,8 @@
         </div>
     </div>
     <p class="text-muted">
-        Sveriges skjutbanor. Öppna en bana för karta och vägbeskrivning, banans kalender och klubbarnas tider —
-        och, för banans förvaltare, tillstånd, dokument och aktivitet.
+        Sveriges skjutbanor. En skjutbana är anläggningen; har den flera vallar bokar ni en vall. Öppna en skjutbana för karta och
+        vägbeskrivning, kalender och klubbarnas tider — och, för förvaltaren, tillstånd, dokument och aktivitet.
     </p>
 
     @* Filtren står ÖVER listan, med antalet — samma form som klubbens Träningar. *@
@@ -79,7 +79,7 @@
         <input type="search" class="form-control" id="rhSearch" placeholder="Sök på namn, ort eller kommun" style="max-width:20rem" autocomplete="off" aria-label="Sök skjutbana">
         <select class="form-select w-auto" id="rhFilter" aria-label="Vilka banor">
             <option value="mine">Mina klubbars banor</option>
-            <option value="all">Alla banor</option>
+            <option value="all">Alla skjutbanor</option>
             <option value="managed">Banor jag förvaltar</option>
             <option value="unclaimed">Banor utan förvaltare</option>
         </select>
@@ -164,7 +164,7 @@
         if (!rows.length) {
             const f = $('rhFilter').value;
             $('rhList').innerHTML = `<div class="text-center text-muted py-4 border rounded">${f === 'mine'
-                ? 'Ingen av dina klubbar är kopplad till en skjutbana. Välj <strong>Alla banor</strong> och sök upp er bana.'
+                ? 'Ingen av dina klubbar är kopplad till en skjutbana. Välj <strong>Alla skjutbanor</strong> och sök upp er skjutbana.'
                 : 'Ingen skjutbana matchar sökningen.'}</div>`;
             return;
         }

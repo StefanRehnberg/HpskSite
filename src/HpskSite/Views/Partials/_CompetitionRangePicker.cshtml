@@ -23,12 +23,13 @@
         <label class="form-label small fw-bold mb-1"><i class="bi bi-geo-alt me-1"></i>Tävlingsplats (skjutbana)</label>
         <div class="small mb-2" id="@(prefix)rngPickCurrent"><span class="text-muted">Ingen skjutbana vald (valfritt).</span></div>
 
-        @* Banor/vallar på den valda skjutbanan (Michael 2026-11-30): en tävling kan uppta flera banor, och de övriga är då
-           lediga i banans kalender. Visas bara när skjutbanan har banor inlagda. Ingen vald = hela skjutbanan. *@
+        @* Vallar på den valda skjutbanan (Michael 2026-11-30): en tävling kan uppta flera vallar, och de övriga är då
+           lediga i banans kalender. Visas bara när skjutbanan har vallar inlagda. Har skjutbanan flera vallar måste ni välja —
+           antingen vallarna ni behöver eller uttryckligen "Hela skjutbanan" (annars upptar tävlingen alla vallar utan att någon bestämt det). *@
         <div id="@(prefix)rngPickSectionsWrap" class="mb-2 d-none">
-            <div class="small fw-semibold mb-1">Vilka banor upptar tävlingen?</div>
+            <div class="small fw-semibold mb-1">Vilka vallar upptar tävlingen?</div>
             <div id="@(prefix)rngPickSections" class="d-flex flex-wrap gap-2"></div>
-            <div class="form-text small">Välj de banor ni behöver. Är ingen vald räknas hela skjutbanan som upptagen.</div>
+            <div class="form-text small">Välj de vallar ni behöver — de andra är då lediga för andra klubbar. Behövs hela anläggningen väljer ni "Hela skjutbanan".</div>
         </div>
 
         @* Club-linked ranges — quick pick (shown once a club with linked ranges is selected) *@
@@ -89,8 +90,14 @@
         var hid = document.getElementById(prefix + 'rangeSectionIds');
         var box = document.getElementById(prefix + 'rngPickSections');
         if (!hid || !box) return;
-        var ids = [].slice.call(box.querySelectorAll('input[type=checkbox]:checked')).map(function (c) { return c.value; });
+        var all = box.querySelector('input[data-whole]');
+        var ids = [].slice.call(box.querySelectorAll('input[type=checkbox]:checked:not([data-whole])')).map(function (c) { return c.value; });
+        // "Hela skjutbanan" och enskilda vallar utesluter varandra; hela skjutbanan lagras som tomt (= alla vallar).
+        if (all && all.checked && ids.length) { all.checked = false; }
         hid.value = ids.join(',');
+        // Flera vallar kräver ett val. setCustomValidity gör att formulärets checkValidity() stoppar sparandet och att
+        // guidens/redigeringens hoppar till rätt steg, som för ett obligatoriskt fält.
+        if (all) all.setCustomValidity(!ids.length && !all.checked ? 'Välj vilka vallar tävlingen upptar, eller "Hela skjutbanan".' : '');
     }
 
     // Läser skjutbanans banor och ritar en kryssruta per bana. selected = redan valda id:n (vid redigering).
@@ -118,14 +125,30 @@
                 var sections = d.sections || [];
                 if (!sections.length) return;
                 var chosen = (selected || []).map(String);
-                box.innerHTML = sections.map(function (s) {
-                    var id = prefix + 'rngSec' + s.id;
-                    return '<div class="form-check"><input class="form-check-input" type="checkbox" id="' + id + '" value="' + s.id + '"' +
-                        (chosen.indexOf(String(s.id)) >= 0 ? ' checked' : '') + '>' +
-                        '<label class="form-check-label" for="' + id + '">' + esc(s.label) + '</label></div>';
-                }).join('');
+                // Sparad tävling utan vallar (selected = []) = "hela skjutbanan" är redan valt; ett nytt val av skjutbana har inget val än.
+                var wholeStored = Array.isArray(selected) && !chosen.length;
+                // Med EN vall finns inget att välja mellan: ingen "Hela skjutbanan", och ingen tvingad kryssruta.
+                var withWhole = sections.length >= 2;
+                box.innerHTML = (withWhole
+                    ? '<div class="form-check"><input class="form-check-input" type="checkbox" id="' + prefix + 'rngSecAll" data-whole="1"' +
+                      (wholeStored ? ' checked' : '') + '><label class="form-check-label" for="' + prefix + 'rngSecAll"><strong>Hela skjutbanan</strong> (alla vallar)</label></div>'
+                    : '') +
+                    sections.map(function (s) {
+                        var id = prefix + 'rngSec' + s.id;
+                        return '<div class="form-check"><input class="form-check-input" type="checkbox" id="' + id + '" value="' + s.id + '"' +
+                            (chosen.indexOf(String(s.id)) >= 0 ? ' checked' : '') + '>' +
+                            '<label class="form-check-label" for="' + id + '">' + esc(s.label) + (s.distanceMeters ? ' · ' + esc(s.distanceMeters) + ' m' : '') + '</label></div>';
+                    }).join('');
                 box.querySelectorAll('input[type=checkbox]').forEach(function (c) {
-                    c.addEventListener('change', function () { syncSectionsHidden(prefix); });
+                    c.addEventListener('change', function () {
+                        // En enskild vall avmarkerar "Hela skjutbanan"; "Hela skjutbanan" avmarkerar vallarna.
+                        if (c.hasAttribute('data-whole') && c.checked)
+                            box.querySelectorAll('input[type=checkbox]:not([data-whole])').forEach(function (o) { o.checked = false; });
+                        else if (!c.hasAttribute('data-whole') && c.checked) {
+                            var w = box.querySelector('input[data-whole]'); if (w) w.checked = false;
+                        }
+                        syncSectionsHidden(prefix);
+                    });
                 });
                 wrap.classList.remove('d-none');
                 syncSectionsHidden(prefix);

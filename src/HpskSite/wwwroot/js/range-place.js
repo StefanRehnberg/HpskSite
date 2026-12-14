@@ -71,18 +71,43 @@
         sel.value = String(st.rangeId || 0);
     }
 
+    // En post utan vall betyder "hela skjutbanan" och krockar med varje vall. Därför är det inget tyst förval när banan har
+    // flera vallar: den som bokar väljer en vall eller säger uttryckligen "Hela skjutbanan" (Expertgruppen 2026-12-14 —
+    // 14 av 18 tävlingar på banor med vallar saknade vall när "Hela banan" var förvalet).
+    function sectionsOf(st) {
+        var r = rangeById(st, st.rangeId);
+        return r ? (r.sections || []) : [];
+    }
+    function needsChoice(st) {
+        return sectionsOf(st).length >= 2 && !st.sectionId && !st.wholeOk;
+    }
+
     function renderSections(st) {
         var wrap = $(st.prefix, 'rpSectionWrap');
         var sel = $(st.prefix, 'rpSection');
-        var r = rangeById(st, st.rangeId);
-        var sections = r ? (r.sections || []) : [];
-        if (!sections.length) { wrap.classList.add('d-none'); sel.innerHTML = ''; st.sectionId = null; return; }
-        sel.innerHTML = '<option value="">Hela banan</option>' + sections.map(function (s) {
-            return '<option value="' + s.id + '">' + esc(s.label) + '</option>';
-        }).join('');
+        var sections = sectionsOf(st);
+        if (!sections.length) { wrap.classList.add('d-none'); sel.innerHTML = ''; sel.required = false; st.sectionId = null; st.wholeOk = false; return; }
         if (st.sectionId && !sections.some(function (s) { return s.id === st.sectionId; })) st.sectionId = null;
-        sel.value = st.sectionId ? String(st.sectionId) : '';
+        var choice = needsChoice(st);
+        // "0" = hela skjutbanan (uttryckligt val). Platshållaren är inte valbar och gör fältet obligatoriskt, så de dialoger
+        // som kontrollerar sitt formulär (checkValidity) stoppar en sparning utan val.
+        sel.innerHTML = (choice ? '<option value="" selected disabled>Välj vall…</option>' : '') +
+            '<option value="0">Hela skjutbanan' + (sections.length > 1 ? ' (alla vallar)' : '') + '</option>' +
+            sections.map(function (s) {
+                return '<option value="' + s.id + '">' + esc(s.label) + (s.distanceMeters ? ' · ' + s.distanceMeters + ' m' : '') + '</option>';
+            }).join('');
+        sel.required = choice;
+        if (!choice) sel.value = st.sectionId ? String(st.sectionId) : '0';
         wrap.classList.remove('d-none');
+    }
+
+    /** Fel som hindrar sparandet (en vall måste väljas), eller null. Dialoger som sparar med egen kod anropar den. */
+    function problem(prefix) {
+        var st = states[prefix];
+        if (!st || !st.ready || !needsChoice(st)) return null;
+        var sel = $(prefix, 'rpSection');
+        if (sel) { sel.classList.add('is-invalid'); try { sel.focus(); } catch (e) { } }
+        return 'Välj vall, eller "Hela skjutbanan" om hela anläggningen behövs.';
     }
 
     function renderHint(st) {
@@ -114,8 +139,10 @@
     }
 
     function choose(st, rangeId, fromUser) {
+        // Ett byte av skjutbana nollar vallen och det uttryckliga "hela skjutbanan": valet gällde den förra banan.
+        if (fromUser && (rangeId || 0) !== (st.rangeId || 0)) { st.sectionId = null; st.wholeOk = false; }
         st.rangeId = rangeId || 0;
-        if (!rangeById(st, st.rangeId)) st.sectionId = null;
+        if (!rangeById(st, st.rangeId)) { st.sectionId = null; st.wholeOk = false; }
         renderSelect(st);
         renderSections(st);
         renderHint(st);
@@ -187,7 +214,7 @@
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     if (seq !== st.checkSeq) return;
-                    renderDay(st, (d && d.success && d.items) || []);
+                    renderDay(st, (d && d.success && d.items) || [], (d && d.success && d.availability) || null);
                 })
                 .catch(function () { if (seq === st.checkSeq) box.innerHTML = ''; });
         }, 300);
@@ -201,13 +228,24 @@
             (i.sectionLabel ? ' · ' + esc(i.sectionLabel) : '') + '</li>';
     }
 
-    function renderDay(st, items) {
+    // "Vall A: upptagen 18:00–20:00 (Luleå PK) · Vall B: ledig" — det som behövs för att välja vall. Visas bara när banan har flera.
+    function availabilityHtml(av) {
+        if (!av || av.length < 2) return '';
+        var icon = { free: 'bi-check-circle text-success', busy: 'bi-x-circle text-danger', maybe: 'bi-question-circle text-warning' };
+        var text = { free: 'ledig', busy: 'upptagen', maybe: 'kanske upptagen' };
+        return '<ul class="list-unstyled small mb-2" aria-label="Vallarnas läge vid tiden">' + av.map(function (a) {
+            return '<li><i class="bi ' + (icon[a.status] || icon.free) + ' me-1"></i><strong>' + esc(a.label) + '</strong>: ' +
+                (text[a.status] || '') + (a.by ? ' <span class="text-muted">' + esc(a.by) + '</span>' : '') + '</li>';
+        }).join('') + '</ul>';
+    }
+
+    function renderDay(st, items, availability) {
         var box = $(st.prefix, 'rpDay');
         // Egen klubbs fasta tid är ingen krock — den är beskedet att banan är er.
         var own = items.filter(function (i) { return i.ownClub && i.kind === 'allocation' && i.relation !== 'otherSection'; });
         var clash = items.filter(function (i) { return i.relation === 'overlap' && !(i.ownClub && i.kind === 'allocation'); });
         var rest = items.filter(function (i) { return clash.indexOf(i) < 0 && own.indexOf(i) < 0; });
-        var html = '';
+        var html = availabilityHtml(availability);
         if (clash.length) {
             html += '<div class="alert alert-warning py-2 mb-2 small"><i class="bi bi-exclamation-triangle me-1"></i>' +
                 '<strong>Samtidigt på banan:</strong><ul class="mb-1 ps-3">' + clash.map(line).join('') + '</ul>' +
@@ -243,7 +281,11 @@
                     choose(st, parseInt(sel.value, 10) || 0, true);
                 });
                 $(prefix, 'rpSection').addEventListener('change', function () {
-                    st.sectionId = parseInt($(prefix, 'rpSection').value, 10) || null;
+                    var picked = $(prefix, 'rpSection').value;
+                    st.sectionId = parseInt(picked, 10) || null;
+                    st.wholeOk = picked === '0';          // uttryckligt "hela skjutbanan"
+                    $(prefix, 'rpSection').classList.remove('is-invalid');
+                    renderSections(st);                   // platshållaren försvinner när ett val är gjort
                     syncHidden(st);
                     check(prefix);
                 });
@@ -282,6 +324,8 @@
                 st.extra = [];
                 var target = v.rangeId > 0 ? v.rangeId : (v.isNew ? (d.defaultRangeId || 0) : 0);
                 st.sectionId = v.rangeId > 0 && v.sectionId ? v.sectionId : null;
+                // En sparad post utan vall betyder "hela skjutbanan" — det är ett val som redan är gjort. En NY post har inget val än.
+                st.wholeOk = v.rangeId > 0 && !v.sectionId;
                 return addExtra(st, target).then(function () {
                     st.ready = true;
                     choose(st, target, false);
@@ -295,6 +339,8 @@
             var st = states[prefix];
             return st && st.ready ? { rangeId: st.rangeId || 0, sectionId: st.sectionId || null } : { rangeId: null, sectionId: null };
         },
+
+        problem: problem,
 
         check: check
     };

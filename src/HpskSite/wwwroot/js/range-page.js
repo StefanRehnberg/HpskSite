@@ -187,7 +187,7 @@
     // =====================================================================
     const cm = () => !!(D && D.canManage);
     function parts() {
-        const list = [['oversikt', 'Översikt'], ['kalender', 'Kalender'], ['banor', 'Banor och vallar'], ['klubbar', 'Klubbar och tider']];
+        const list = [['oversikt', 'Översikt'], ['kalender', 'Kalender'], ['banor', 'Vallar'], ['klubbar', 'Klubbar och tider']];
         if (cm()) list.push({ group: 'Förvaltning' }, ['tillstand', 'Tillstånd och dokument'], ['aktivitet', 'Aktivitet'], ['incheckning', 'Incheckning'], ['forvaltare', 'Förvaltare']);
         return list;
     }
@@ -287,13 +287,17 @@
 
         // Hitta hit
         const pos = window.hpskRangeMap && window.hpskRangeMap.hasPos(r);
+        // Vallar med egen plats ritas som prickar; kartan visas även om bara en vall har plats.
+        const placedSecs = window.hpskRangeMap ? window.hpskRangeMap.placed(D.sections) : [];
+        const showMap = !!(pos || placedSecs.length);
+        const unplaced = placedSecs.length ? (D.sections || []).length - placedSecs.length : 0;
         const addr = window.hpskRangeMap ? window.hpskRangeMap.addressText(r) : '';
         h += `<div class="rp-card"><div class="rp-cardh"><h2>Hitta hit</h2>${pos ? `<a class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener" href="${esc(window.hpskRangeMap.directionsUrl(r))}"><i class="bi bi-signpost-2 me-1"></i>Vägbeskrivning</a>` : ''}</div>
             ${addr ? `<div class="mb-2"><i class="bi bi-geo-alt-fill text-danger me-1"></i>${esc(addr)}</div>` : ''}
-            ${pos ? '<div class="rp-map" id="rpMap"></div>'
+            ${showMap ? '<div class="rp-map" id="rpMap"></div>' + (unplaced ? `<p class="rp-help small mt-2 mb-0">${unplaced} ${unplaced === 1 ? 'vall saknar' : 'vallar saknar'} plats och finns bara i listan under Vallar.</p>` : '')
                 : (r.locationSensitivity === 'Restricted' && !cm()
-                    ? '<p class="rp-help mb-0">Banans plats visas bara för banans förvaltare.</p>'
-                    : `<p class="rp-help mb-0">Banan har ingen plats på kartan ännu.${D.canEdit ? ' Välj <strong>Ändra banans uppgifter</strong> under Åtgärder och klicka ut den.' : ''}</p>`)}
+                    ? '<p class="rp-help mb-0">Skjutbanans plats visas bara för förvaltaren.</p>'
+                    : `<p class="rp-help mb-0">Skjutbanan har ingen plats på kartan ännu.${D.canEdit ? ' Välj <strong>Ändra banans uppgifter</strong> under Åtgärder och klicka ut den.' : ''}</p>`)}
             ${r.description ? `<p class="mt-3 mb-0" style="white-space:pre-line">${esc(r.description)}</p>` : ''}</div>`;
 
         // Om banan
@@ -304,14 +308,14 @@
             <div class="col-sm-6"><dt>Ägare</dt><dd>${owner ? esc(owner) : '<span class="rp-help">Inte angivet</span>'}</dd></div>
             <div class="col-sm-6"><dt>Skjutbanechef</dt><dd>${chef ? esc(chef) : '<span class="rp-help">Inte angivet</span>'}</dd></div>
             <div class="col-sm-6"><dt>Klubbar på banan</dt><dd>${clubs.length ? clubs.map(c => esc(c.clubName) + ` <span class="rp-help">(${esc((RELATION[c.relationType] || c.relationType || '').toLowerCase())})</span>`).join('<br>') : '<span class="rp-help">Ingen klubb är kopplad</span>'}</dd></div>
-            <div class="col-sm-6"><dt>Banor och vallar</dt><dd>${(D.sections || []).length ? (D.sections || []).map(s => esc(s.label)).join(', ') : '<span class="rp-help">Inga inlagda</span>'}</dd></div>
+            <div class="col-sm-6"><dt>Vallar</dt><dd>${(D.sections || []).length ? (D.sections || []).map(s => esc(s.label)).join(', ') : '<span class="rp-help">Inga inlagda</span>'}</dd></div>
         </dl></div>`;
 
         h += '<div id="rpCheckIn"></div>';
         h += '<div class="rp-card" id="rpWeek"><h2>Den här veckan på banan</h2>' + spinner() + '</div>';
         body().innerHTML = h;
 
-        if (pos) window.hpskRangeMap.render($('rpMap'), r);
+        if (showMap) window.hpskRangeMap.render($('rpMap'), r, D.sections);
         if (cm()) loadTodo();
         loadCheckIn();
         loadWeek();
@@ -450,15 +454,15 @@
     //  BANOR OCH VALLAR
     // =====================================================================
     function viewBanor() {
-        setHead('Banor och vallar', 'Banorna och vallarna på skjutbanan. Träningar, händelser och fasta tider kan läggas på en bestämd vall — då kan två klubbar skjuta samtidigt på olika vallar.');
-        setActions([cm() ? { label: 'Lägg till bana eller vall…', icon: 'bi-plus-lg', fn: () => sectionDialog(null) } : null]);
+        setHead('Vallar', 'Skjutbanan är anläggningen; vallarna är delarna man bokar. Träningar, händelser och fasta tider läggs på en vall — då kan två klubbar skjuta samtidigt på olika vallar. Lägg inte in en ny skjutbana för varje vall.');
+        setActions([cm() ? { label: 'Lägg till vall…', icon: 'bi-plus-lg', fn: () => sectionDialog(null) } : null]);
         const s = D.sections || [];
         if (!s.length) {
-            body().innerHTML = `<div class="rp-card"><p class="mb-0 rp-help">Inga banor eller vallar är inlagda.${cm() ? ' Välj <strong>Lägg till bana eller vall</strong> under Åtgärder.' : ''}</p></div>`;
+            body().innerHTML = `<div class="rp-card"><p class="mb-0 rp-help">Inga vallar är inlagda.${cm() ? ' Välj <strong>Lägg till vall</strong> under Åtgärder.' : ''}</p></div>`;
             return;
         }
         body().innerHTML = `<div class="rp-card"><div class="table-responsive"><table class="table align-middle rp-table mb-0">
-            <thead><tr><th>Bana / vall</th><th>Typ</th><th class="d-none d-md-table-cell">Avstånd</th><th class="d-none d-md-table-cell">Skjutplatser</th><th class="d-none d-lg-table-cell">Kulfång</th><th></th></tr></thead><tbody>
+            <thead><tr><th>Vall</th><th>Typ</th><th class="d-none d-md-table-cell">Avstånd</th><th class="d-none d-md-table-cell">Skjutplatser</th><th class="d-none d-lg-table-cell">Kulfång</th><th></th></tr></thead><tbody>
             ${s.map(x => `<tr>
                 <td><div class="fw-semibold">${esc(x.label)}</div>
                     <div class="small rp-help d-md-none">${esc([x.distanceMeters ? x.distanceMeters + ' m' : '', x.firingPoints ? x.firingPoints + ' skjutplatser' : ''].filter(Boolean).join(' · '))}</div>
@@ -477,7 +481,7 @@
     function sectionDialog(x) {
         const v = k => esc(x && x[k] != null ? x[k] : '');
         formModal({
-            title: x ? 'Ändra ' + x.label : 'Ny bana eller vall', wide: true,
+            title: x ? 'Ändra ' + x.label : 'Ny vall', wide: true,
             html: `<div class="row g-3">
                 <div class="col-md-6"><label class="form-label" for="sLabel">Namn *</label><input class="form-control" id="sLabel" value="${v('label')}" placeholder="Till exempel Vall A eller 25 m pistol" autocomplete="off"></div>
                 <div class="col-md-6"><label class="form-label" for="sType">Typ</label><input class="form-control" id="sType" value="${v('banaType')}" placeholder="Pistol 25 m, Gevär 300 m …" autocomplete="off"></div>
@@ -486,13 +490,25 @@
                 <div class="col-4"><label class="form-label" for="sDir">Riktning (°)</label><input type="number" class="form-control" id="sDir" value="${v('directionDegrees')}"></div>
                 <div class="col-12"><label class="form-label" for="sWeap">Tillåtna vapen och kalibrar</label><input class="form-control" id="sWeap" value="${v('allowedWeaponsCalibers')}" autocomplete="off"></div>
                 <div class="col-12"><label class="form-label" for="sKul">Kulfång</label><textarea class="form-control" id="sKul" rows="2">${v('kulfangSpec')}</textarea></div>
-                <div class="col-12"><label class="form-label" for="sNotes">Anteckningar</label><textarea class="form-control" id="sNotes" rows="2">${v('notes')}</textarea></div></div>`,
+                <div class="col-12"><label class="form-label" for="sNotes">Anteckningar</label><textarea class="form-control" id="sNotes" rows="2">${v('notes')}</textarea></div>
+                <div class="col-12"><label class="form-label">Plats på kartan</label>
+                    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                        <span class="small" id="sPosText"></span>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="sPosPick"><i class="bi bi-geo-alt me-1"></i>Peka ut på kartan</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="sPosClear">Ta bort platsen</button>
+                    </div>
+                    <div id="sPosMap" class="d-none" style="height:300px;border-radius:.5rem;border:1px solid var(--bs-border-color)"></div>
+                    <div class="form-text">Zooma in och klicka där vallen ligger. Utan plats visas vallen inte som egen prick på kartan.</div>
+                    <input type="hidden" id="sLat" value="${v('latitude')}"><input type="hidden" id="sLng" value="${v('longitude')}"></div></div>`,
+            onOpen: b => wireSectionPosition(b),
             onOk: async b => {
                 if (!val(b, '#sLabel')) return 'Skriv ett namn.';
+                const lat = val(b, '#sLat'), lng = val(b, '#sLng');
                 const r = await post('ShootingRange/SaveSection', {
                     id: x ? x.id : 0, rangeId: RANGE_ID, label: val(b, '#sLabel'), banaType: val(b, '#sType'),
                     distanceMeters: intOrNull(val(b, '#sDist')), firingPoints: intOrNull(val(b, '#sPts')), directionDegrees: intOrNull(val(b, '#sDir')),
-                    allowedWeaponsCalibers: val(b, '#sWeap'), kulfangSpec: val(b, '#sKul'), notes: val(b, '#sNotes')
+                    allowedWeaponsCalibers: val(b, '#sWeap'), kulfangSpec: val(b, '#sKul'), notes: val(b, '#sNotes'),
+                    latitude: lat && lng ? parseFloat(lat) : null, longitude: lat && lng ? parseFloat(lng) : null
                 });
                 if (!r.success) return r.message || 'Det gick inte att spara.';
                 reload('banor');
@@ -500,9 +516,55 @@
             }
         });
     }
+    // Vallens plats: en liten karta i dialogen. Klick sätter platsen; vallens prick ritas ovanpå skjutbanans.
+    function wireSectionPosition(b) {
+        const latEl = b.querySelector('#sLat'), lngEl = b.querySelector('#sLng');
+        const text = b.querySelector('#sPosText'), pick = b.querySelector('#sPosPick'), clear = b.querySelector('#sPosClear');
+        const mapEl = b.querySelector('#sPosMap');
+        let map = null, marker = null;
+        const has = () => latEl.value !== '' && lngEl.value !== '';
+        function paint() {
+            text.textContent = has() ? 'Plats utpekad (' + Number(latEl.value).toFixed(5) + ', ' + Number(lngEl.value).toFixed(5) + ')' : 'Ingen plats utpekad — vallen ligger vid skjutbanans punkt.';
+            clear.classList.toggle('d-none', !has());
+            pick.textContent = '';
+            pick.insertAdjacentHTML('beforeend', '<i class="bi bi-geo-alt me-1"></i>' + (has() ? 'Flytta på kartan' : 'Peka ut på kartan'));
+        }
+        function draw() {
+            if (!map) return;
+            if (marker) { map.removeLayer(marker); marker = null; }
+            if (has()) marker = L.circleMarker([+latEl.value, +lngEl.value], { radius: 8, color: '#fff', weight: 2, fillColor: '#0d6efd', fillOpacity: 1 }).addTo(map);
+        }
+        function openMap() {
+            if (typeof L === 'undefined') { text.textContent = 'Kartan kunde inte laddas.'; return; }
+            mapEl.classList.remove('d-none');
+            if (!map) {
+                const r = D.range || {};
+                const start = has() ? [+latEl.value, +lngEl.value] : (r.latitude != null && r.longitude != null ? [r.latitude, r.longitude] : [62, 15]);
+                map = L.map(mapEl, { scrollWheelZoom: false }).setView(start, has() ? 18 : (r.latitude != null ? 17 : 5));
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+                if (r.latitude != null && r.longitude != null)
+                    L.circleMarker([r.latitude, r.longitude], { radius: 7, color: '#fff', weight: 2, fillColor: '#dc3545', fillOpacity: 1 }).addTo(map).bindTooltip('Skjutbanan');
+                map.on('click', e => { latEl.value = e.latlng.lat.toFixed(7); lngEl.value = e.latlng.lng.toFixed(7); draw(); paint(); });
+                draw();
+            }
+            setTimeout(() => map.invalidateSize(), 80);
+        }
+        pick.addEventListener('click', openMap);
+        clear.addEventListener('click', () => { latEl.value = ''; lngEl.value = ''; draw(); paint(); });
+        paint();
+    }
+
     async function deleteSection(x) {
-        if (!await ask('Ta bort ' + x.label + '?', 'Träningar, händelser och fasta tider som ligger på vallen ligger sedan på hela banan.', 'Ta bort', true)) return;
-        post('ShootingRange/DeleteSection', { id: x.id, rangeId: RANGE_ID }).then(r => { if (!r.success) fail(r); else reload('banor'); }).catch(() => { });
+        if (!await ask('Ta bort ' + x.label + '?', 'Vallen tas bort från skjutbanan.', 'Ta bort', true)) return;
+        try {
+            let r = await post('ShootingRange/DeleteSection', { id: x.id, rangeId: RANGE_ID, force: false });
+            // Används vallen frågar servern först: annars blir bokningarna tyst "hela banan" (en post utan vall krockar med alla vallar).
+            if (!r.success && r.inUse) {
+                if (!await ask('Vallen används', x.label + ' används av ' + r.usage + '. Tas vallen bort gäller de hela skjutbanan i stället.', 'Ta bort ändå', true)) return;
+                r = await post('ShootingRange/DeleteSection', { id: x.id, rangeId: RANGE_ID, force: true });
+            }
+            if (!r.success) fail(r); else reload('banor');
+        } catch (e) { /* post visar själv felet */ }
     }
 
     // =====================================================================
@@ -546,7 +608,7 @@
                     { label: 'Ändra klubbens roll på banan…', fn: () => relationDialog(c) },
                     { divider: true },
                     { label: 'Ta bort klubben från banan…', danger: true, fn: () => removeLink(c) }]) : ''}</div>
-                ${allocs.length ? `<div class="table-responsive"><table class="table align-middle rp-table mb-0"><thead><tr><th>Dag</th><th>Tid</th><th class="d-none d-sm-table-cell">Bana / vall</th><th>Notering</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+                ${allocs.length ? `<div class="table-responsive"><table class="table align-middle rp-table mb-0"><thead><tr><th>Dag</th><th>Tid</th><th class="d-none d-sm-table-cell">Vall</th><th>Notering</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
                     : `<p class="rp-help mb-0">Inga fasta tider.${cm() ? ' ' : ''}</p>${cm() ? '<div class="mt-2">' + btn('Lägg till en tid', () => allocDialog(c, null), 'btn-outline-primary btn-sm', 'bi-plus-lg') + '</div>' : ''}`}
             </div>`;
         }).join('');
@@ -609,7 +671,7 @@
                 <div class="col-12"><label class="form-label" for="aDay">Veckodag</label><select class="form-select" id="aDay">${[1, 2, 3, 4, 5, 6, 7].map(d => `<option value="${d}"${a && a.dayOfWeek === d ? ' selected' : ''}>${DAYS[d]}</option>`).join('')}</select></div>
                 <div class="col-6"><label class="form-label" for="aStart">Från</label><input class="form-control" id="aStart" placeholder="18" value="${esc(a ? a.startTime : '')}" autocomplete="off" data-hpsk-time inputmode="decimal"></div>
                 <div class="col-6"><label class="form-label" for="aEnd">Till</label><input class="form-control" id="aEnd" placeholder="21" value="${esc(a ? a.endTime : '')}" autocomplete="off" data-hpsk-time inputmode="decimal"></div>
-                ${secs.length ? `<div class="col-12"><label class="form-label" for="aSec">Bana / vall</label><select class="form-select" id="aSec"><option value="">Hela banan</option>${secs.map(s => `<option value="${s.id}"${a && a.rangeSectionId === s.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select></div>` : ''}
+                ${secs.length ? `<div class="col-12"><label class="form-label" for="aSec">Vall</label><select class="form-select" id="aSec"><option value="">Hela skjutbanan</option>${secs.map(s => `<option value="${s.id}"${a && a.rangeSectionId === s.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select></div>` : ''}
                 <div class="col-12"><label class="form-label" for="aNote">Notering (valfri)</label><input class="form-control" id="aNote" value="${esc(a ? a.note || '' : '')}" placeholder="Till exempel Juniorträning" autocomplete="off"></div></div>`,
             onOk: async b => {
                 // Samma tolkning som servern (time-input.js / ClockTime): "18", "1830", "18.30".
