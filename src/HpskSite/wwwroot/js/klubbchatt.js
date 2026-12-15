@@ -147,6 +147,7 @@
             (r.channels || []).forEach(function (c) { var x = {}; Object.keys(c).forEach(function (k) { x[k] = c[k]; }); x.isRegion = true; x.regionName = r.name; st.channels.push(x); });
         });
     }
+    function regionNeedsDpa(st) { return !!(st && st.regionOwner && st.region && st.region.available === false && st.region.canAccept); }
     function regionCanOpen(st) { return !!(st && st.regionOwner && st.region && (st.region.canOpenRegion || st.region.canOpenBoard)); }
 
     function load(thenRoute) {
@@ -200,6 +201,7 @@
             else {
                 if (!s.clubChannelOpened) out.push({ s: s, label: 'Hela klubben', logo: s.logoUrl, sub: 'Inte startad', note: s.canOpenClub ? 'Starta' : null });
                 if (s.canOpenBoard) out.push({ s: s, label: 'Styrelsen', logo: null, sub: 'Inte startad', note: 'Starta' });
+                if (s.regionOwner && s.region && s.region.available === false) out.push({ s: s, region: true, label: 'Hela kretsen', logo: null, sub: 'Kretsens avtal är inte godkänt', note: 'Godkänn' });
                 if (s.regionOwner && s.region && s.region.canOpenRegion) out.push({ s: s, region: true, label: 'Hela kretsen', logo: null, sub: 'Inte startad', note: 'Starta' });
                 if (s.regionOwner && s.region && s.region.canOpenBoard) out.push({ s: s, region: true, label: 'Kretsstyrelsen', logo: null, sub: 'Inte startad', note: 'Starta' });
             }
@@ -411,6 +413,29 @@
                 btn, err));
     }
 
+    // Kretsens administratör godkänner samma PUB-avtal för kretsen. Ser ingen annan: State.region är null för alla utom kretsens egen administratör.
+    function viewAcceptRegionDpa(st) {
+        var err = h('div', { class: 'text-danger small mt-2', id: 'kcRegDpaErr', role: 'alert' });
+        var chk = h('input', { type: 'checkbox', id: 'kcRegDpaOk', class: 'form-check-input mt-1' });
+        var btn = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcRegDpaAccept', disabled: true, text: 'Godkänn avtalet för kretsen' });
+        chk.addEventListener('change', function () { btn.disabled = !chk.checked; });
+        btn.addEventListener('click', function () {
+            btn.disabled = true; err.textContent = '';
+            post('AcceptRegionDpa', { clubId: st.clubId, accepted: 'true' }).then(function (r) {
+                if (!r.success) { err.textContent = r.message || 'Det gick inte att godkänna avtalet. Försök igen.'; btn.disabled = false; return; }
+                S.flash = { text: 'Avtalet är godkänt. Nu startar du kretsens kanaler här.', kind: 'success' };
+                load();
+            });
+        });
+        return card('Starta kretschatten för ' + st.region.name,
+            'För att starta kretschatten måste kretsen först godkänna samma personuppgiftsavtal (PUB) med pistol.nu som klubbarna. Det är ett vanligt GDPR-avtal. Du godkänner det här, på kretsens vägnar.',
+            h('div', { class: 'mt-3' },
+                h('p', { class: 'mb-3' }, h('a', { href: '/personuppgiftsbitradesavtal', target: '_blank', rel: 'noopener', text: 'Läs avtalet (öppnas i ny flik)' })),
+                h('label', { class: 'd-flex gap-2 align-items-start mb-3', for: 'kcRegDpaOk' }, chk,
+                    h('span', { text: 'Jag har behörighet att ingå avtalet för kretsens räkning. Det är kretsens ansvar att rätt person godkänner (till exempel efter beslut i kretsstyrelsen).' })),
+                btn, err));
+    }
+
     function viewStart() {
         var st = S.st, body = $('kcBody'); clear(body);
         $('kcTitle').textContent = st.clubName; $('kcSub').textContent = 'Klubbchatt';
@@ -425,7 +450,7 @@
             }
             return;
         }
-        if ((!st.clubChannelOpened && st.canOpenClub) || st.canOpenBoard || regionCanOpen(st)) return viewOpen();
+        if ((!st.clubChannelOpened && st.canOpenClub) || st.canOpenBoard || regionCanOpen(st) || regionNeedsDpa(st)) return viewOpen();
         if (!st.clubChannelOpened) {
             body.appendChild(card('Chatten är nästan klar',
                 'Klubbens styrelse eller klubbadmin behöver starta den. Det syns här så fort den är öppen.', h('div', { class: 'mt-3' }, askButton(st))));
@@ -493,9 +518,11 @@
     function viewOpen() {
         var st = S.st, body = $('kcBody'); clear(body);
         $('kcTitle').textContent = 'Öppna klubbchatten'; $('kcSub').textContent = st.clubName;
+        if (regionNeedsDpa(st)) body.appendChild(viewAcceptRegionDpa(st));
         var canClub = !st.clubChannelOpened && st.canOpenClub, canBoard = st.canOpenBoard;
         var canReg = !!(st.regionOwner && st.region && st.region.canOpenRegion), canRegBoard = !!(st.regionOwner && st.region && st.region.canOpenBoard);
         if (!canClub && !canBoard && !canReg && !canRegBoard) {
+            if (regionNeedsDpa(st)) return;
             body.appendChild(card(st.clubChannelOpened ? 'Allt är öppnat' : 'Kanalen är inte öppnad än',
                 st.clubChannelOpened ? 'Hela klubbens kanal är öppen.' : 'Klubbens styrelse eller klubbadmin öppnar kanalen när den är redo. Du får se den här så fort den är öppen.'));
             return;

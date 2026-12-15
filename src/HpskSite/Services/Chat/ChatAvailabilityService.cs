@@ -15,6 +15,9 @@ namespace HpskSite.Services.Chat
             _regionSwitch = regionSwitch;
         }
 
+        /// <summary>Är sajtbrytaren för kretschatten på? Skiljer "avtalet saknas" från "funktionen är av" (det senare avslöjas aldrig för någon).</summary>
+        public bool RegionEnabled => _regionSwitch.IsEnabled;
+
         public async Task<ChatAvailability> AvailabilityAsync(int clubId)
             => ChatMode.Availability((await _dpa.GetStatusForClubAsync(clubId)).Accepted);
 

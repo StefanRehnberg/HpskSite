@@ -394,6 +394,29 @@ namespace HpskSite.Controllers
         }
 
         /// <summary>
+        /// Kretsens administratör godkänner PUB-avtalet för kretsen (samma avtal och version som klubbens). Kretsen härleds ur en av anroparens egna klubbar,
+        /// och bara kretsens EGEN administratör får göra det (aldrig sajt- eller klubbadmin). Av med <c>Chat:RegionEnabled</c>.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kretsens egen administratör (IsOwnRegionAdmin); kretsen härleds ur anroparens klubb; ChatAccess mot kretsen")]
+        public async Task<IActionResult> AcceptRegionDpa(int clubId, bool accepted)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
+            if (!accepted) return Fail("Du måste godkänna avtalet.", "notaccepted");
+            if (!_availability.RegionEnabled) return Fail("Du har inte tillgång till kretschatten.", "denied");
+            var clubs = _props.Read(new[] { "primaryClubId", "memberClubIds" }, new[] { memberId }).FirstOrDefault()?.AllClubIds ?? new List<int>();
+            var regionId = clubs.Contains(clubId) ? _regions.RegionOfClub(clubId) : 0;
+            if (regionId <= 0) return Fail("Du har inte tillgång till kretschatten.", "denied");
+            var v = await _actors.ResolveAsync(memberId, ChatOwner.Region(regionId));
+            if (v == null || v.Access != ChatAccessDecision.Allowed || !v.IsClubAdmin) return Fail("Bara kretsens administratör kan godkänna avtalet.", "denied");
+            if (Throttled($"chat-regiondpa:{memberId}", 10, TimeSpan.FromDays(1))) return Fail("För många försök.", "rate");
+            await _dpa.RecordRegionAcceptanceAsync(regionId, memberId, v.DisplayName, HttpContext.Connection.RemoteIpAddress?.ToString());
+            return Json(new { success = true });
+        }
+
+        /// <summary>
         /// Kretsens egen sektion i State (Stefans beslut 2026-12-15: samma sida, kretsens kanaler som egen sektion). Null när klubben saknar krets, kretschatten inte är
         /// öppen (avtal OCH <c>Chat:RegionEnabled</c>) eller betraktaren inte har tillgång — sidan visar då ingenting, och ingen krets avslöjas. Läser bara; de som kan
         /// skapa och skriva kommer med skrivvägarna. Kanalerna körs genom SAMMA regler som klubbens (<see cref="ChatChannelRules.CanRead"/>).
@@ -403,9 +426,14 @@ namespace HpskSite.Controllers
             var regionId = _regions.RegionOfClub(clubId);
             if (regionId <= 0) return null;
             var owner = ChatOwner.Region(regionId);
-            if (await _availability.AvailabilityAsync(owner) != ChatAvailability.Available) return null;
             var viewer = await _actors.ResolveAsync(memberId, owner);
             if (viewer == null || viewer.Access != ChatAccessDecision.Allowed) return null;
+            if (await _availability.AvailabilityAsync(owner) != ChatAvailability.Available)
+            {
+                // Avtalet saknas: bara kretsens EGEN administratör får veta det (och godkänna det). Är funktionen av, eller är du någon annan, visas ingenting.
+                if (!_availability.RegionEnabled || !viewer.IsClubAdmin) return null;
+                return new { id = regionId, name = _regions.NameOf(regionId) ?? "", available = false, canAccept = true };
+            }
 
             var accessCache = new Dictionary<int, bool>();
             var channels = new List<object>();
