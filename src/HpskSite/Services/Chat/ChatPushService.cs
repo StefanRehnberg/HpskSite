@@ -27,14 +27,15 @@ namespace HpskSite.Services.Chat
         private readonly ChatPresence _presence;
         private readonly ILogger<ChatPushService> _logger;
         private readonly ChatMetrics _metrics;
+        private readonly IChatRegionDirectory _regions;
 
         /// <summary>Så många utskick som pågår samtidigt. Varje utskick är en HTTP-förfrågan till Google/Mozilla/Apple; en i taget gav minuter för en stor kanal.</summary>
         public const int SendParallelism = 16;
 
         public ChatPushService(ChatStore store, ChatActors actors, ChatAvailabilityService availability, ClubRosterService roster,
-            MemberNotificationPreferenceService prefs, WebPushService push, RateCounterService rate, ChatPresence presence, ChatMetrics metrics, ILogger<ChatPushService> logger)
+            MemberNotificationPreferenceService prefs, WebPushService push, RateCounterService rate, ChatPresence presence, ChatMetrics metrics, IChatRegionDirectory regions, ILogger<ChatPushService> logger)
         {
-            _metrics = metrics;
+            _metrics = metrics; _regions = regions;
             _store = store; _actors = actors; _availability = availability; _roster = roster; _prefs = prefs; _push = push; _rate = rate; _presence = presence; _logger = logger;
         }
 
@@ -53,14 +54,20 @@ namespace HpskSite.Services.Chat
                 if (ct.IsCancellationRequested) break;
                 // Taket kapade varvet: resten tas nästa varv, och utskicket ska köras igen (förut bröts det utan att säga det, så de väntade på minutvarvet).
                 if (planned >= ChatPushRules.MaxPerRound) { waiting = true; break; }
-                if (ch.OwnerType != "Club") continue;
-                if (await _availability.AvailabilityAsync(ch.OwnerId) != ChatAvailability.Available) continue;
+                bool isRegion = ch.OwnerType == "Region";
+                if (ch.OwnerType != "Club" && !isRegion) continue;
+                // Kretsens egna kanaler (Custom) finns inte än, och deras kandidater läses ur klubbens medlemskap: de hoppas över tills de är genomgångna.
+                if (isRegion && ch.Kind is not ("Region" or "RegionBoard")) continue;
+                if (await _availability.AvailabilityAsync(isRegion ? ChatOwner.Region(ch.OwnerId) : ChatOwner.Club(ch.OwnerId)) != ChatAvailability.Available) continue;
                 var watch = Stopwatch.StartNew();
 
                 var candidates = ch.Kind switch
                 {
                     "Club" => _roster.ActiveMemberIds(ch.OwnerId),
                     "Board" => _store.BoardMemberIds(ch.OwnerId),
+                    // Kretsen: alla aktiva i kretsens klubbar (Hela kretsen) respektive kretsstyrelsens ledamöter. EligibleAdults nedan tar bort dem som inte får chatta.
+                    "Region" => _roster.ActiveInClubs(_regions.ClubsIn(ch.OwnerId)).Select(e => e.MemberId).ToList(),
+                    "RegionBoard" => _store.RegionBoardMemberIds(ch.OwnerId),
                     _ => _store.CustomPushCandidates(ch.Id, ch.OwnerId),   // egna kanaler (och senare direktsamtal): aktiva kanalmedlemmar som fortfarande är aktiva i klubben
                 };
                 candidates = candidates.Distinct().ToList();
@@ -111,7 +118,8 @@ namespace HpskSite.Services.Chat
                 if (toSend.Count > 0)
                 {
                     var subs = _push.GetSubscriptionsFor(toSend.Select(t => t.MemberId));
-                    var url = $"/klubbchatt?clubId={ch.OwnerId}#vy=kanal&id={ch.Id}";
+                    // Klubbens länk bär klubben; kretsens gör det inte (mottagarna är med i olika klubbar), sidan hittar kanalen på id:t.
+                    var url = isRegion ? $"/klubbchatt#vy=kanal&id={ch.Id}" : $"/klubbchatt?clubId={ch.OwnerId}#vy=kanal&id={ch.Id}";
                     var tag = ChatPushRules.Tag(ch.Id);
                     using var gate = new SemaphoreSlim(SendParallelism);
                     var results = await Task.WhenAll(toSend.Select(async t =>
