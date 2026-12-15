@@ -128,13 +128,19 @@ namespace HpskSite.Controllers
         }
 
         /// <summary>Kanalens gate för läs/skriv/moderera. Alla fel utom "logga in" och "stängt" svarar som "finns inte".</summary>
-        private async Task<ChannelCtx> ChannelGateAsync(int channelId, ChannelNeed need = ChannelNeed.Read)
+        /// <param name="allowRegion">
+        /// Släpper in en KRETSKANAL. Av som förval: nästan alla åtgärder läser <c>Channel.OwnerId</c> som ett klubbid (klubbens namn, mejl, kvot, push), och ett kretsid är aldrig ett klubbid.
+        /// Bara åtgärder som är genomgångna för kretsen sätter den (Messages, Pulse, Send, EditMessage, Delete, MarkRead, Mute, DismissBand, Mentionables).
+        /// </param>
+        private async Task<ChannelCtx> ChannelGateAsync(int channelId, ChannelNeed need = ChannelNeed.Read, bool allowRegion = false)
         {
             var memberId = await CurrentMemberIdAsync();
             if (memberId == 0) return new ChannelCtx(Fail("Logga in för att använda klubbchatten.", "login"));
             if (channelId <= 0) return new ChannelCtx(NotFoundJson());
             var ch = _store.GetChannel(channelId);
-            if (ch == null || ch.OwnerType != "Club") return new ChannelCtx(NotFoundJson());
+            bool isRegion = ch != null && ch.OwnerType == "Region";
+            if (ch == null || (ch.OwnerType != "Club" && !(isRegion && allowRegion))) return new ChannelCtx(NotFoundJson());
+            if (isRegion) return await RegionGateAsync(memberId, ch, channelId, need);
             // ⚠️ Ordningen är medveten (Expertgruppen 1b K6): medlemskap och läsrätt FÖRE tillgängligheten. Annars skiljer "Klubbchatten är inte öppen" en kanal som
             // finns (i en klubb där chatten är av) från en som saknas, och en inloggad användare kan lista kanal-id och klubbarnas pilotläge. Allt som inte är läsbart
             // för anroparen svarar exakt som en kanal som inte finns.
@@ -151,6 +157,26 @@ namespace HpskSite.Controllers
             };
             if (!related) return new ChannelCtx(NotFoundJson());
             if (await AvailabilityAsync(ch.OwnerId) != ChatAvailability.Available) return new ChannelCtx(Fail("Klubbchatten är inte öppen.", "unavailable"));
+            return new ChannelCtx(null, memberId, viewer, ch, cf, vf, ChatChannelRules.CanModerate(cf, vf), view);
+        }
+
+        /// <summary>Kretskanalens gate: samma ordning och samma regler som klubbens, mot kretsens betraktare, vy och tillgänglighet.</summary>
+        private async Task<ChannelCtx> RegionGateAsync(int memberId, ChatChannelRow ch, int channelId, ChannelNeed need)
+        {
+            var owner = ChatOwner.Region(ch.OwnerId);
+            var viewer = await _actors.ResolveAsync(memberId, owner);
+            if (viewer == null) return new ChannelCtx(NotFoundJson());
+            var view = _store.ChannelViewRegion(ch.OwnerId, memberId, channelId);
+            if (view == null) return new ChannelCtx(NotFoundJson());
+            var (cf, vf) = await FactsOfAsync(view, viewer, new Dictionary<int, bool>());
+            bool related = need switch
+            {
+                ChannelNeed.Invitee => ChatCustomChannelRules.CanRespondToInvite(cf, vf, ChatCustomChannelRules.ParseState(view.MyState)),
+                ChannelNeed.ReadOrExistence => ChatChannelRules.CanRead(cf, vf) || ChatChannelRules.CanSeeExistence(cf, vf),
+                _ => ChatChannelRules.CanRead(cf, vf),
+            };
+            if (!related) return new ChannelCtx(NotFoundJson());
+            if (await _availability.AvailabilityAsync(owner) != ChatAvailability.Available) return new ChannelCtx(Fail("Kretschatten är inte öppen.", "unavailable"));
             return new ChannelCtx(null, memberId, viewer, ch, cf, vf, ChatChannelRules.CanModerate(cf, vf), view);
         }
 
@@ -336,6 +362,38 @@ namespace HpskSite.Controllers
         }
 
         /// <summary>
+        /// Öppnar Hela kretsen eller Kretsstyrelsen (ansvarsförbindelsen, som klubbens OpenChannel). Kretsen härleds ur klubben anroparen är medlem i, aldrig ur ett id i anropet.
+        /// Kretsstyrelsen öppnas bara av en ledamot i kretsstyrelsen; Hela kretsen av en ledamot eller kretsens egen administratör (aldrig sajt- eller klubbadmin).
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; ledamot i kretsstyrelsen eller (Hela kretsen) kretsens egen administratör; ChatAccess mot kretsen; kretsen härleds ur anroparens klubb")]
+        public async Task<IActionResult> OpenRegionChannel(int clubId, string kind, bool accepted)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
+            if (!accepted) return Fail("Du måste godkänna ansvaret för att öppna kanalen.", "notaccepted");
+            if (kind != "Region" && kind != "RegionBoard") return Fail("Okänd kanal.");
+            // Klubben måste vara en av anroparens egna: annars kunde vem som helst peka på en annan krets via ett klubbid.
+            var clubs = _props.Read(new[] { "primaryClubId", "memberClubIds" }, new[] { memberId }).FirstOrDefault()?.AllClubIds ?? new List<int>();
+            if (!clubs.Contains(clubId)) return Fail("Du har inte tillgång till kretschatten.", "denied");
+            var regionId = _regions.RegionOfClub(clubId);
+            if (regionId <= 0) return Fail("Du har inte tillgång till kretschatten.", "denied");
+            var owner = ChatOwner.Region(regionId);
+            if (await _availability.AvailabilityAsync(owner) != ChatAvailability.Available) return Fail("Kretschatten är inte öppen.", "unavailable");
+            var v = await _actors.ResolveAsync(memberId, owner);
+            if (v == null || v.Access != ChatAccessDecision.Allowed) return Fail("Du har inte tillgång till kretschatten.", "denied");
+            bool may = kind == "RegionBoard" ? v.IsBoardMember : (v.IsBoardMember || v.IsClubAdmin);
+            if (!may) return Fail("Bara kretsens styrelse eller kretsadmin kan öppna kanalen.", "denied");
+            if (Throttled($"chat-open:{memberId}", 20, TimeSpan.FromDays(1))) return Fail("För många försök.", "rate");
+
+            var ch = _store.EnsureRegionKindChannel(regionId, kind, memberId);
+            if (_store.CurrentResponsibility(ch.Id) == null)
+                _store.AcceptResponsibility(ch.Id, "Board", null, memberId, v.DisplayName);
+            return Json(new { success = true, channelId = ch.Id });
+        }
+
+        /// <summary>
         /// Kretsens egen sektion i State (Stefans beslut 2026-12-15: samma sida, kretsens kanaler som egen sektion). Null när klubben saknar krets, kretschatten inte är
         /// öppen (avtal OCH <c>Chat:RegionEnabled</c>) eller betraktaren inte har tillgång — sidan visar då ingenting, och ingen krets avslöjas. Läser bara; de som kan
         /// skapa och skriva kommer med skrivvägarna. Kanalerna körs genom SAMMA regler som klubbens (<see cref="ChatChannelRules.CanRead"/>).
@@ -365,7 +423,13 @@ namespace HpskSite.Controllers
                     muted = ch.Muted ?? false, memberCount = ch.Kind == "Custom" ? ch.MemberCount : (int?)null,
                 });
             }
-            return new { id = regionId, name = _regions.NameOf(regionId) ?? "", channels };
+            bool hasRegionChannel = channels.Count > 0 || _store.GetRegionKindChannel(regionId, "Region") != null;
+            return new
+            {
+                id = regionId, name = _regions.NameOf(regionId) ?? "", channels,
+                canOpenRegion = !hasRegionChannel && (viewer.IsBoardMember || viewer.IsClubAdmin),
+                canOpenBoard = viewer.IsBoardMember && _store.GetRegionKindChannel(regionId, "RegionBoard") == null,
+            };
         }
 
         // ── Öppna kanalen (ansvarsförbindelsen) ──
@@ -399,7 +463,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanRead per anrop, kanalens klubb ur kanalen")]
         public async Task<IActionResult> Messages(int channelId, int after = 0, int before = 0, bool visible = false)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (Throttled($"chat-poll:{g.MemberId}", PollLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
             // Fliken är framme och kanalen öppen: då ser medlemmen meddelandena här och ska inte också få en notis om dem. Närvaron sparas bara i minnet (ChatPresence).
@@ -407,7 +471,7 @@ namespace HpskSite.Controllers
 
             var floor = FloorFor(g.Viewer!, g.View!);
             var rows = _store.ListMessages(channelId, floor, after > 0 ? after : null, before > 0 ? before : null);
-            var left = _roster.LeftMemberIds(g.Channel!.OwnerId, rows.Where(r => r.AuthorMemberId.HasValue).Select(r => r.AuthorMemberId!.Value).Distinct().ToList());
+            var left = LeftOf(g.Channel!, rows.Where(r => r.AuthorMemberId.HasValue).Select(r => r.AuthorMemberId!.Value).Distinct().ToList());
             var hasOlder = rows.Count > 0 && _store.HasOlder(channelId, floor, rows[0].Id);
             var images = _store.ImagesFor(channelId, rows.Select(r => r.Id).ToList());
             var marker = g.View;
@@ -416,7 +480,7 @@ namespace HpskSite.Controllers
             var pictures = PicturesOf(rows.Where(r => r.Kind != "System" && r.AuthorMemberId.HasValue && !left.Contains(r.AuthorMemberId.Value)).Select(r => r.AuthorMemberId!.Value));
             var canWrite = ChatChannelRules.CanWrite(g.CF, g.VF);
             var quotes = QuotesFor(channelId, rows, floor);
-            var mentionNames = MentionNames(g.Channel.OwnerId, rows.Where(r => r.Kind != "System").Select(r => r.Body));
+            var mentionNames = MentionNames(g.Channel, rows.Where(r => r.Kind != "System").Select(r => r.Body));
             // Sett av: bara när kanalen har det påslaget. Antalen i en fråga per sida; namnen hämtas först på begäran (SeenBy).
             Dictionary<int, int>? seen = null; bool seeAllReaders = false;
             if (g.View!.ShowReadCount)
@@ -449,7 +513,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (ChannelGateAsync)")]
         public async Task<IActionResult> Pulse(int channelId, bool visible = false)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (Throttled($"chat-pulse:{g.MemberId}", PulseLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
             if (visible) _presence.Touch(g.MemberId, channelId, DateTime.Now); else _presence.Leave(g.MemberId, channelId);
@@ -500,6 +564,14 @@ namespace HpskSite.Controllers
 
         private HashSet<int> MentionableIds(ChatChannelRow ch)
         {
+            // En kretskanal: kretsens ID är aldrig ett klubbid, så den får ALDRIG gå genom klubbens grenar ovan.
+            if (ch.OwnerType == "Region")
+                return (ch.Kind switch
+                {
+                    "Region" => _roster.ActiveInClubs(_regions.ClubsIn(ch.OwnerId)).Select(e => e.MemberId).ToList(),
+                    "RegionBoard" => _store.RegionBoardMemberIds(ch.OwnerId),
+                    _ => new List<int>(),   // egna kretskanaler: inga omnämnanden förrän de byggs (fail closed)
+                }).ToHashSet();
             var ids = ch.Kind switch
             {
                 "Club" => _roster.ActiveMemberIds(ch.OwnerId),
@@ -509,18 +581,29 @@ namespace HpskSite.Controllers
             return ids.ToHashSet();
         }
 
+        /// <summary>Av <paramref name="ids"/>: de som inte längre är med i kanalens ägare (klubben, eller någon av kretsens klubbar). Visas som "Tidigare medlem".</summary>
+        private HashSet<int> LeftOf(ChatChannelRow ch, IReadOnlyCollection<int> ids)
+            => ch.OwnerType == "Region"
+                ? ids.Where(i => !_roster.IsActiveInRegion(i, ch.OwnerId)).ToHashSet()
+                : _roster.LeftMemberIds(ch.OwnerId, ids);
+
+        private Func<int, string?> MentionNames(ChatChannelRow ch, IEnumerable<string?> bodies)
+            => ch.OwnerType == "Region" ? MentionNamesCore(ids => LeftOf(ch, ids), bodies) : MentionNames(ch.OwnerId, bodies);
+
         /// <summary>
         /// Namnuppslag för @-omnämnanden i en uppsättning texter: EN uppslagning per hämtning (aldrig per meddelande). Utträdda/avlidna och okända id ger null → maskat namn
         /// (<see cref="ChatMentionRules.Render"/>). Allt som visar en meddelandetext för en människa går genom den här.
         /// </summary>
-        private Func<int, string?> MentionNames(int clubId, IEnumerable<string?> bodies)
+        private Func<int, string?> MentionNames(int clubId, IEnumerable<string?> bodies) => MentionNamesCore(ids => _roster.LeftMemberIds(clubId, ids), bodies);
+
+        private Func<int, string?> MentionNamesCore(Func<List<int>, HashSet<int>> leftOf, IEnumerable<string?> bodies)
         {
             var ids = bodies.SelectMany(b => ChatMentionRules.Extract(b)).Distinct().ToList();
             if (ids.Count == 0) return _ => null;
             var names = new Dictionary<int, string>();
             try
             {
-                var left = _roster.LeftMemberIds(clubId, ids);
+                var left = leftOf(ids);
                 var present = ids.Where(i => !left.Contains(i)).ToList();
                 if (present.Count > 0)
                     foreach (var row in _props.Read(Array.Empty<string>(), present))
@@ -547,9 +630,9 @@ namespace HpskSite.Controllers
             if (ids.Count == 0) return result;
             var found = _store.QuotedMessages(channelId, ids);
             var authors = found.Values.Where(v => v.Row.AuthorMemberId.HasValue).Select(v => v.Row.AuthorMemberId!.Value).Distinct().ToList();
-            var clubOfChannel = _store.GetChannel(channelId)?.OwnerId ?? 0;
-            var left = authors.Count == 0 ? new HashSet<int>() : _roster.LeftMemberIds(clubOfChannel, authors);
-            var mentionNames = MentionNames(clubOfChannel, found.Values.Select(v => v.Row.Body));
+            var channelRow = _store.GetChannel(channelId);
+            var left = authors.Count == 0 || channelRow == null ? new HashSet<int>() : LeftOf(channelRow, authors);
+            var mentionNames = channelRow == null ? (_ => null) : MentionNames(channelRow, found.Values.Select(v => v.Row.Body));
             foreach (var id in ids)
             {
                 if (!found.TryGetValue(id, out var f)) { result[id] = new ChatQuote(id, ChatQuoteState.Removed, null, null); continue; }
@@ -621,7 +704,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanWrite per anrop; bara namn på kanalens egna medlemmar")]
         public async Task<IActionResult> Mentionables(int channelId, string? q = null)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             var refused = WriteRefusal(g);
             if (refused != null) return refused;
@@ -659,7 +742,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate: ChatAccess + CanWrite per anrop")]
         public async Task<IActionResult> Send(int channelId, string? body, string? nonce, int replyTo = 0)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             var refused = WriteRefusal(g);
             if (refused != null) return refused;
@@ -687,7 +770,7 @@ namespace HpskSite.Controllers
             if (!res.Duplicate) _pushNudge.Poke();   // pushen går inom sekunder, inte vid nästa minutvarv
             var row = _store.GetMessage(res.MessageId);
             if (row == null) return Fail("Meddelandet kunde inte sparas.");
-            return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), null, PicturesOf(new[] { g.MemberId }), null, null, QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!)), MentionNames(g.Channel!.OwnerId, new[] { row.Body })) });
+            return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), null, PicturesOf(new[] { g.MemberId }), null, null, QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!)), MentionNames(g.Channel!, new[] { row.Body })) });
         }
 
         [HttpPost]
@@ -695,7 +778,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanWrite); BARA författaren, inom 24 timmar, inte rapporterat (ChatMessageRules.CanEdit prövas i en villkorad UPDATE)")]
         public async Task<IActionResult> EditMessage(int channelId, int messageId, string? body)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             var refused = WriteRefusal(g);
             if (refused != null) return refused;
@@ -720,7 +803,7 @@ namespace HpskSite.Controllers
                 var row = _store.GetMessage(messageId);
                 if (row == null) return Fail("Meddelandet finns inte.", "notfound");
                 var images = _store.ImagesFor(channelId, new List<int> { messageId });
-                return Json(new { success = true, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(messageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), _store.ReportedMessageIds(new[] { messageId }), _store.ReactionsFor(channelId, new List<int> { messageId }, g.MemberId).GetValueOrDefault(messageId), QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!)), MentionNames(g.Channel!.OwnerId, new[] { row.Body })) });
+                return Json(new { success = true, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(messageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), _store.ReportedMessageIds(new[] { messageId }), _store.ReactionsFor(channelId, new List<int> { messageId }, g.MemberId).GetValueOrDefault(messageId), QuotesFor(channelId, new[] { row }, FloorFor(g.Viewer!, g.View!)), MentionNames(g.Channel!, new[] { row.Body })) });
             }
             return res switch
             {
@@ -736,7 +819,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate; författaren eller moderator (ChatMessageRules.CanDelete)")]
         public async Task<IActionResult> Delete(int channelId, int messageId)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             var msg = _store.GetMessage(messageId);
             if (msg == null || msg.ChannelId != channelId || msg.DeletedDate != null) return Fail("Meddelandet finns inte.", "notfound");
@@ -751,7 +834,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); läsmarkören gäller bara den egna raden")]
         public async Task<IActionResult> MarkRead(int channelId, int lastId)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (Throttled($"chat-mark:{g.MemberId}", PollLimitPerMinute, TimeSpan.FromMinutes(1))) return Fail("För många anrop.", "rate");
             // Aldrig längre fram än kanalens senaste meddelande.
@@ -766,7 +849,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); gäller bara den egna raden")]
         public async Task<IActionResult> Mute(int channelId, bool muted, int hours = 0)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             // hours > 0 = tyst på tid (1 timme … en vecka); muted = tills vidare; inget av dem = ljud på.
             DateTime? until = null;
@@ -780,7 +863,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); gäller bara den egna raden")]
         public async Task<IActionResult> DismissBand(int channelId)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             _store.DismissBand(channelId, g.MemberId);
             return Json(new { success = true });

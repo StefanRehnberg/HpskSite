@@ -304,6 +304,39 @@ IF NOT EXISTS (SELECT 1 FROM ClubChannel WITH (UPDLOCK, HOLDLOCK) WHERE OwnerTyp
             return db.First<ChatChannelRow>("SELECT * FROM ClubChannel WHERE OwnerType = N'Club' AND OwnerId = @0 AND Kind = @1", clubId, kind);
         }
 
+        /// <summary>Samma rad för en krets kanal (gaten); en stängd kanal tas med.</summary>
+        public ChatChannelViewRow? ChannelViewRegion(int regionId, int memberId, int channelId)
+        {
+            using var db = _open();
+            return db.FirstOrDefault<ChatChannelViewRow>(RegionChannelViewSql, regionId, memberId, channelId, 1);
+        }
+
+        public ChatChannelRow? GetRegionKindChannel(int regionId, string kind)
+        {
+            using var db = _open();
+            return db.FirstOrDefault<ChatChannelRow>("SELECT * FROM ClubChannel WHERE OwnerType = N'Region' AND OwnerId = @0 AND Kind = @1", regionId, kind);
+        }
+
+        /// <summary>Skapar Hela kretsen (Region) eller Kretsstyrelsen (RegionBoard) om den saknas. Medlemsomfånget är kretsen. Andra sorter vägras.</summary>
+        public ChatChannelRow EnsureRegionKindChannel(int regionId, string kind, int createdByMemberId)
+        {
+            if (kind != "Region" && kind != "RegionBoard") throw new ArgumentException("Bara Region och RegionBoard skapas automatiskt.", nameof(kind));
+            if (regionId <= 0) throw new ArgumentException("Okänd krets.", nameof(regionId));
+            using var db = _open();
+            db.Execute(@"
+IF NOT EXISTS (SELECT 1 FROM ClubChannel WITH (UPDLOCK, HOLDLOCK) WHERE OwnerType = N'Region' AND OwnerId = @0 AND Kind = @1)
+    INSERT INTO ClubChannel (OwnerType, OwnerId, Kind, Name, CreatedByMemberId, MemberScope) VALUES (N'Region', @0, @1, @2, @3, N'Region');",
+                regionId, kind, kind == "RegionBoard" ? "Kretsstyrelsen" : "Hela kretsen", createdByMemberId);
+            return db.First<ChatChannelRow>("SELECT * FROM ClubChannel WHERE OwnerType = N'Region' AND OwnerId = @0 AND Kind = @1", regionId, kind);
+        }
+
+        /// <summary>Kretsstyrelsens aktiva ledamöter (<c>BoardRoles OwnerType 1</c>).</summary>
+        public List<int> RegionBoardMemberIds(int regionId)
+        {
+            using var db = _open();
+            return db.Fetch<int>("SELECT DISTINCT MemberId FROM BoardRoles WHERE OwnerType = 1 AND OwnerId = @0 AND IsActive = 1 AND IsBoardMember = 1", regionId);
+        }
+
         public void SetWriteMode(int channelId, ChatWriteMode mode)
         {
             using var db = _open();
