@@ -125,16 +125,21 @@ namespace HpskSite.Services.Chat
             if (row == null) return null;
 
             bool locked, active, attested;
-            DateTime? since;
+            DateTime? since, createdRow;
             BoardFacts board;
             using (var db = _factory.CreateDatabase())
             {
                 locked = db.ExecuteScalar<int?>("SELECT CASE WHEN isLockedOut = 1 THEN 1 ELSE 0 END FROM cmsMember WHERE nodeId = @0", memberId) != 0;
                 attested = ChatStore.AttestedIn(db, new[] { memberId }).Contains(memberId);
-                var any = db.FirstOrDefault<MembershipFacts>(@"SELECT TOP 1 MembershipStatus, MemberSince, CreatedDate FROM ClubMembership
- WHERE MemberId = @0 AND ISNULL(MembershipStatus, N'') NOT IN (N'Utträdd', N'Avliden') ORDER BY MemberSince", memberId);
+                // ⚠️ Medlemskapet ska vara i EN AV KRETSENS klubbar (klubb → "Klubbar"-nod → krets), aldrig i någon klubb: kanalvyn begränsar inte per krets,
+                // så en aktiv medlem i en annan krets annars läste och skrev i den här kretsens kanaler (hittat av kretschatt-verify, IDOR-provet).
+                var any = db.FirstOrDefault<MembershipFacts>(@"SELECT TOP 1 cm.MembershipStatus, cm.MemberSince, cm.CreatedDate FROM ClubMembership cm
+ WHERE cm.MemberId = @0 AND ISNULL(cm.MembershipStatus, N'') NOT IN (N'Utträdd', N'Avliden')
+   AND EXISTS (SELECT 1 FROM umbracoNode club JOIN umbracoNode hub ON hub.id = club.parentID WHERE club.id = cm.ClubId AND club.trashed = 0 AND hub.parentID = @1)
+ ORDER BY cm.MemberSince", memberId, regionId);
                 active = any != null;
                 since = any?.MemberSince;
+                createdRow = any?.CreatedDate;
                 board = db.First<BoardFacts>(@"
 SELECT COUNT(DISTINCT MemberId) AS Holders,
        SUM(CASE WHEN MemberId = @1 THEN 1 ELSE 0 END) AS MineCount,
@@ -156,7 +161,7 @@ SELECT COUNT(DISTINCT MemberId) AS Holders,
                 IsClubAdmin = isAdmin,
                 ClubHasBoard = board.Holders > 0,
                 MemberSince = since,
-                MembershipRowCreated = null,
+                MembershipRowCreated = createdRow,
                 BoardRoleAssigned = board.MineAssigned,
             };
         }
