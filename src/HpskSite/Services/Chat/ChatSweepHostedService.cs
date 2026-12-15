@@ -53,6 +53,31 @@ namespace HpskSite.Services.Chat
             // av ChatAccess (aktivt klubbmedlemskap) och av att antal och listor bara räknar aktiva klubbmedlemmar.
             var left = sp.GetRequiredService<ChatStore>().RemoveFormerMembers();
             if (left > 0) _logger.LogInformation("Klubbchatten: {Left} medlemsrader avslutade (lämnat klubben).", left);
+            // Kretsens egna kanaler: den som inte längre är aktiv i någon av kretsens klubbar lämnar dem. Kretsens klubbar kommer ur trädet, så prövningen sker här och inte i SQL.
+            try
+            {
+                var chatStoreR = sp.GetRequiredService<ChatStore>();
+                var rows = chatStoreR.RegionCustomMemberRows();
+                if (rows.Count > 0)
+                {
+                    var roster = sp.GetRequiredService<ClubRosterService>();
+                    var regions = sp.GetRequiredService<IChatRegionDirectory>();
+                    var activeByRegion = new Dictionary<int, HashSet<int>>();
+                    var gone = new List<(int, int)>();
+                    foreach (var r in rows)
+                    {
+                        if (!activeByRegion.TryGetValue(r.RegionId, out var active))
+                            activeByRegion[r.RegionId] = active = roster.ActiveInClubs(regions.ClubsIn(r.RegionId)).Select(e => e.MemberId).ToHashSet();
+                        if (!active.Contains(r.MemberId)) gone.Add((r.ChannelId, r.MemberId));
+                    }
+                    if (gone.Count > 0)
+                    {
+                        var removed = chatStoreR.RemoveFormerRegionMembers(gone);
+                        if (removed > 0) _logger.LogInformation("Kretschatten: {Left} medlemsrader avslutade (lämnat kretsen).", removed);
+                    }
+                }
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Kretschattens städning av tidigare medlemmar misslyckades."); }
             // Urval som följer med (Hela klubben, träningsgrupper): nya i urvalet läggs till kanalen. Bara tillägg. Var femte minut räcker.
             if (now - _lastAudienceSync >= TimeSpan.FromMinutes(5))
             {

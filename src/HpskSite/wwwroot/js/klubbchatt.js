@@ -1815,7 +1815,7 @@
                 row.appendChild(h('button', { class: 'btn btn-outline-primary', type: 'button', id: 'kcDelegate', text: 'Lämna över ansvaret', onclick: function () { delegateDialog(ch, r.members); } }));
             }
             if (ch.canLeave) row.appendChild(h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcLeave', text: 'Lämna kanalen', onclick: function () { leaveDialog(ch); } }));
-            if (ch.canClose) row.appendChild(h('button', { class: 'btn btn-outline-danger', type: 'button', id: 'kcClose', text: 'Stäng kanalen', onclick: function () { closeDialog(ch.id, ch.name, false); } }));
+            if (ch.canClose) row.appendChild(h('button', { class: 'btn btn-outline-danger', type: 'button', id: 'kcClose', text: 'Stäng kanalen', onclick: function () { closeDialog(ch.id, ch.name, false, ch.isRegion); } }));
             if (row.firstChild) acts.insertBefore(row, acts.firstChild.nextSibling);
             if (ch.isResponsible) acts.appendChild(h('p', { class: 'kc-help mt-3 mb-0', text: 'Du är ansvarig för kanalen. Lämna över ansvaret eller stäng kanalen innan du lämnar.' }));
             if (!row.firstChild && !ch.isResponsible) acts.appendChild(h('p', { class: 'kc-help mb-0', text: 'Du kan bara läsa och skriva här.' }));
@@ -1849,9 +1849,9 @@
             });
     }
 
-    function closeDialog(id, name, backToList) {
+    function closeDialog(id, name, backToList, isRegion) {
         ask('Stäng kanalen ' + name + '?',
-            'Kanalen blir skrivskyddad och försvinner ur listan för medlemmarna. Innehållet tas bort enligt klubbens gallringstid. Den kan inte öppnas igen.',
+            'Kanalen blir skrivskyddad och försvinner ur listan för medlemmarna. Innehållet tas bort enligt ' + (isRegion ? 'kretsens' : 'klubbens') + ' gallringstid. Den kan inte öppnas igen.',
             'Stäng kanalen', function () {
                 post('CloseChannel', { channelId: id }).then(function (r) {
                     if (!r.success) { showMsg(r.message); return; }

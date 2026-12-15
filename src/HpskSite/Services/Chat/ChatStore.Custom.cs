@@ -256,6 +256,39 @@ UPDATE r SET EndedDate = SYSDATETIME(), EndedReason = N'Left'
             return n;
         }
 
+        public sealed class RegionChannelMemberRow
+        {
+            public int ChannelId { get; set; }
+            public int RegionId { get; set; }
+            public int MemberId { get; set; }
+        }
+
+        /// <summary>Aktiva och inbjudna i kretsens egna kanaler (Custom, ej stängda). Underlag för <see cref="RemoveFormerRegionMembers"/>: kretsens klubbar ligger i innehållsträdet, inte i SQL.</summary>
+        public List<RegionChannelMemberRow> RegionCustomMemberRows()
+        {
+            using var db = _open();
+            return db.Fetch<RegionChannelMemberRow>(@"
+SELECT m.ChannelId, c.OwnerId AS RegionId, m.MemberId FROM ClubChannelMember m
+  JOIN ClubChannel c ON c.Id = m.ChannelId AND c.OwnerType = N'Region' AND c.Kind = N'Custom' AND c.ClosedDate IS NULL
+ WHERE m.State IN (N'Active', N'Invited')");
+        }
+
+        /// <summary>Som <see cref="RemoveFormerMembers"/>, för kretsens egna kanaler: rader för medlemmar som inte längre är aktiva i kretsen avslutas (<c>LeftClub</c>) och en ansvarsrad de bar avslutas (<c>Left</c>).</summary>
+        public int RemoveFormerRegionMembers(IEnumerable<(int ChannelId, int MemberId)> rows)
+        {
+            int n = 0;
+            using var db = _open();
+            foreach (var (channelId, memberId) in rows)
+            {
+                n += db.Execute(@"
+UPDATE ClubChannelMember SET State = N'Removed', EndedDate = SYSDATETIME(), EndedReason = N'LeftClub'
+ WHERE ChannelId = @0 AND MemberId = @1 AND State IN (N'Active', N'Invited');
+UPDATE ClubChannelResponsibility SET EndedDate = SYSDATETIME(), EndedReason = N'Left'
+ WHERE ChannelId = @0 AND ResponsibleMemberId = @1 AND EndedDate IS NULL AND ResponsibleKind = N'Member';", channelId, memberId) > 0 ? 1 : 0;
+            }
+            return n;
+        }
+
         // ── Stänga ──
 
         /// <summary>Stänger kanalen (den kan bara stängas, aldrig raderas) och avslutar ansvaret. Returnerar false när den redan var stängd.</summary>
@@ -343,6 +376,13 @@ SELECT m.MemberId, m.State, m.JoinedDate, m.InvitedDate,
             return db.ExecuteScalar<int>(@"
 SELECT COUNT(*) FROM ClubChannelMember m JOIN ClubChannel c ON c.Id = m.ChannelId
  WHERE m.MemberId = @1 AND m.State = N'Invited' AND c.OwnerType = N'Club' AND c.OwnerId = @0 AND c.ClosedDate IS NULL", clubId, memberId);
+        }
+
+        /// <summary>Kanalens aktiva medlemmar utan prövning mot ägaren. Kretsens egna kanaler skär detta mot kretsens aktiva (<see cref="ClubRosterService.ActiveInClubs"/>).</summary>
+        public List<int> ActiveChannelMemberIds(int channelId)
+        {
+            using var db = _open();
+            return db.Fetch<int>("SELECT MemberId FROM ClubChannelMember WHERE ChannelId = @0 AND State = N'Active'", channelId);
         }
 
         /// <summary>De aktiva medlemmarna i en egen kanal som fortfarande är aktiva i klubben: pushens mottagare (annars pushas en utträdd med kvarvarande rad).</summary>

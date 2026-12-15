@@ -618,6 +618,12 @@ namespace HpskSite.Controllers
         /// <summary>Högst så många namn @-väljaren får i ett svar.</summary>
         private const int MentionPickerMax = 8;
 
+        private List<int> ActiveRegionChannelMembers(ChatChannelRow ch)
+        {
+            var active = _roster.ActiveInClubs(_regions.ClubsIn(ch.OwnerId)).Select(e => e.MemberId).ToHashSet();
+            return _store.ActiveChannelMemberIds(ch.Id).Where(active.Contains).ToList();
+        }
+
         private HashSet<int> MentionableIds(ChatChannelRow ch)
         {
             // En kretskanal: kretsens ID är aldrig ett klubbid, så den får ALDRIG gå genom klubbens grenar ovan.
@@ -626,7 +632,7 @@ namespace HpskSite.Controllers
                 {
                     "Region" => _roster.ActiveInClubs(_regions.ClubsIn(ch.OwnerId)).Select(e => e.MemberId).ToList(),
                     "RegionBoard" => _store.RegionBoardMemberIds(ch.OwnerId),
-                    _ => new List<int>(),   // egna kretskanaler: inga omnämnanden förrän de byggs (fail closed)
+                    _ => ActiveRegionChannelMembers(ch),   // egna kretskanaler: medlemmar som fortfarande är aktiva i kretsen
                 }).ToHashSet();
             var ids = ch.Kind switch
             {

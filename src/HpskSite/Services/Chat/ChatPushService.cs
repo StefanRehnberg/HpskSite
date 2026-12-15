@@ -42,6 +42,12 @@ namespace HpskSite.Services.Chat
         /// <summary>Ett varv. Returnerar antalet skickade push.</summary>
         public async Task<int> RunOnceAsync(DateTime now, CancellationToken ct = default) => (await RunRoundAsync(now, ct)).Sent;
 
+        private List<int> RegionCustomMembers(int channelId, int regionId)
+        {
+            var active = _roster.ActiveInClubs(_regions.ClubsIn(regionId)).Select(e => e.MemberId).ToHashSet();
+            return _store.ActiveChannelMemberIds(channelId).Where(active.Contains).ToList();
+        }
+
         private sealed record Planned(int Index, int MemberId, int Fresh, int Attempt, string Text);
 
         /// <summary>Ett varv. <c>Waiting</c> = någon mottagare väntar på spärren eller på ett nytt försök, så utskicket ska köras igen om en stund.</summary>
@@ -56,8 +62,6 @@ namespace HpskSite.Services.Chat
                 if (planned >= ChatPushRules.MaxPerRound) { waiting = true; break; }
                 bool isRegion = ch.OwnerType == "Region";
                 if (ch.OwnerType != "Club" && !isRegion) continue;
-                // Kretsens egna kanaler (Custom) finns inte än, och deras kandidater läses ur klubbens medlemskap: de hoppas över tills de är genomgångna.
-                if (isRegion && ch.Kind is not ("Region" or "RegionBoard")) continue;
                 if (await _availability.AvailabilityAsync(isRegion ? ChatOwner.Region(ch.OwnerId) : ChatOwner.Club(ch.OwnerId)) != ChatAvailability.Available) continue;
                 var watch = Stopwatch.StartNew();
 
@@ -68,6 +72,8 @@ namespace HpskSite.Services.Chat
                     // Kretsen: alla aktiva i kretsens klubbar (Hela kretsen) respektive kretsstyrelsens ledamöter. EligibleAdults nedan tar bort dem som inte får chatta.
                     "Region" => _roster.ActiveInClubs(_regions.ClubsIn(ch.OwnerId)).Select(e => e.MemberId).ToList(),
                     "RegionBoard" => _store.RegionBoardMemberIds(ch.OwnerId),
+                    // Kretsens egna kanaler: kanalens aktiva medlemmar som fortfarande är aktiva i någon av kretsens klubbar (klubbens SQL gäller aldrig kretsen: ägar-id är ett kretsid).
+                    _ when isRegion => RegionCustomMembers(ch.Id, ch.OwnerId),
                     _ => _store.CustomPushCandidates(ch.Id, ch.OwnerId),   // egna kanaler (och senare direktsamtal): aktiva kanalmedlemmar som fortfarande är aktiva i klubben
                 };
                 candidates = candidates.Distinct().ToList();
