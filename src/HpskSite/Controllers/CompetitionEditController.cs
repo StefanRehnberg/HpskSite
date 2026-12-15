@@ -389,6 +389,16 @@ namespace HpskSite.Controllers
                         return Ok(new { success = false, message = levelError });
                 }
 
+                // Tiden tävlingen upptar banan: båda tidpunkterna eller ingen. Bara när något av fälten skickas.
+                if (request.Fields != null && (request.Fields.ContainsKey("rangeStartTime") || request.Fields.ContainsKey("rangeEndTime")))
+                {
+                    var rangeTimeError = HpskSite.Models.CompetitionRangeTimes.Validate(
+                        ReadFieldOrContentAsString(request.Fields, "rangeStartTime", content),
+                        ReadFieldOrContentAsString(request.Fields, "rangeEndTime", content));
+                    if (rangeTimeError != null)
+                        return Ok(new { success = false, message = rangeTimeError });
+                }
+
                 // Finalomgång finns bara i precisionsskjutning (SHB C.3.6.1.1). Prövas mot det
                 // SPARADE värdet när fältet inte skickas, så en tävling som redan bär felaktiga
                 // finalserier inte kan sparas vidare utan att rättas.

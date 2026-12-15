@@ -174,6 +174,9 @@ namespace HpskSite.Controllers
                             dayOfWeek = a.DayOfWeek,
                             startTime = a.StartTime.ToString(@"hh\:mm"),
                             endTime = a.EndTime.ToString(@"hh\:mm"),
+                            // Tiden gäller bara mellan dessa datum ("yyyy-MM-dd"); null = hela året.
+                            validFrom = a.ValidFrom?.ToString("yyyy-MM-dd"),
+                            validTo = a.ValidTo?.ToString("yyyy-MM-dd"),
                             note = a.Note
                         }).ToList()
                 }).ToList();
@@ -608,6 +611,9 @@ namespace HpskSite.Controllers
                     return Json(new { success = false, message = "Tiderna går inte att läsa. Skriv till exempel 18 eller 18:30." });
                 if (end <= start)
                     return Json(new { success = false, message = "Sluttiden måste vara efter starttiden." });
+                // Gäller från/till (valfria): tiden gäller bara mellan datumen, till exempel juni–augusti. Tomt = hela året.
+                var (validFrom, validTo, validityError) = RangeAllocationValidity.Parse(req.ValidFrom, req.ValidTo);
+                if (validityError != null) return Json(new { success = false, message = validityError });
 
                 // A section-scoped slot must reference a section that belongs to this link's range.
                 if (req.RangeSectionId.HasValue)
@@ -629,6 +635,8 @@ namespace HpskSite.Controllers
                     existing.StartTime = start;
                     existing.EndTime = end;
                     existing.Note = req.Note;
+                    existing.ValidFrom = validFrom;
+                    existing.ValidTo = validTo;
                     await _rangeService.UpdateAllocationAsync(existing);
                     return Json(new { success = true, id = existing.Id });
                 }
@@ -641,6 +649,8 @@ namespace HpskSite.Controllers
                     StartTime = start,
                     EndTime = end,
                     Note = req.Note,
+                    ValidFrom = validFrom,
+                    ValidTo = validTo,
                     CreatedByMemberId = memberId
                 });
                 return Json(new { success = true, id });
@@ -828,6 +838,9 @@ namespace HpskSite.Controllers
                     hasRange = true,
                     // Valda banor/vallar på skjutbanan (Competition.RangeSectionIds); tom = hela skjutbanan.
                     sectionIds = HpskSite.Models.RangeSectionIds.Parse(comp.RangeSectionIds),
+                    // Tiden tävlingen upptar banan ("HH:mm"); båda null = hela dagen.
+                    startTime = HpskSite.Models.CompetitionRangeTimes.Window(comp.RangeStartTime, comp.RangeEndTime).Start,
+                    endTime = HpskSite.Models.CompetitionRangeTimes.Window(comp.RangeStartTime, comp.RangeEndTime).End,
                     // Skjutbanans vallar med plats (efter sekretessen) — tävlingssidans karta ritar de valda som framhävda prickar.
                     sections = sections.Select(s => RangeSectionRules.View(s, range, canManage)),
                     range = new
@@ -876,6 +889,8 @@ namespace HpskSite.Controllers
                     {
                         var newRangeId = req.RangeId > 0 ? req.RangeId : 0;
                         if (c.RangeId != newRangeId) c.RangeSectionIds = null;
+                        // Utan skjutbana finns ingen tid att hålla fast vid.
+                        if (newRangeId == 0) { c.RangeStartTime = null; c.RangeEndTime = null; }
                         c.RangeId = newRangeId;
                     }); }
                 catch (InvalidOperationException)
@@ -953,6 +968,8 @@ namespace HpskSite.Controllers
                             dayOfWeek = a.DayOfWeek,
                             startTime = a.StartTime.ToString(@"hh\:mm"),
                             endTime = a.EndTime.ToString(@"hh\:mm"),
+                            validFrom = a.ValidFrom?.ToString("yyyy-MM-dd"),
+                            validTo = a.ValidTo?.ToString("yyyy-MM-dd"),
                             note = a.Note
                         }).ToList()
                     };
@@ -1918,6 +1935,9 @@ namespace HpskSite.Controllers
             public string? StartTime { get; set; }
             public string? EndTime { get; set; }
             public string? Note { get; set; }
+            /// <summary>"yyyy-MM-dd"; tomt = ingen gräns. Tiden gäller bara mellan datumen (båda inräknade).</summary>
+            public string? ValidFrom { get; set; }
+            public string? ValidTo { get; set; }
         }
     }
 }

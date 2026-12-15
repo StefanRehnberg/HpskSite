@@ -32,6 +32,30 @@
             <div class="form-text small">Välj de vallar ni behöver — de andra är då lediga för andra klubbar. Behövs hela anläggningen väljer ni "Hela skjutbanan".</div>
         </div>
 
+        @* När banan behövs (som "Hela dagen" i en kalender): förkryssad = banan är upptagen hela dagen, som förut. Kryssas den ur anger
+           man från och till; tiden gäller varje tävlingsdag och är INTE första starttiden — banan behövs före första start och efter
+           sista skytt. De två tidsfälten följer med formuläret (rangeStartTime/rangeEndTime); tomma = hela dagen. Tävlingsansökan (ca) bär ingen tid. *@
+        @if (prefix != "ca")
+        {
+            <div id="@(prefix)rngPickTimeWrap" class="mb-2 d-none">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="@(prefix)rngAllDay" checked>
+                    <label class="form-check-label" for="@(prefix)rngAllDay">Hela dagen</label>
+                </div>
+                <div id="@(prefix)rngTimeSpan" class="d-none mt-1">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <label class="small" for="@(prefix)rangeStartTime">Banan behövs från</label>
+                        <input type="time" class="form-control form-control-sm" style="width:7.5rem" id="@(prefix)rangeStartTime" name="rangeStartTime" value="" step="900">
+                        <label class="small" for="@(prefix)rangeEndTime">till</label>
+                        <input type="time" class="form-control form-control-sm" style="width:7.5rem" id="@(prefix)rangeEndTime" name="rangeEndTime" value="" step="900">
+                    </div>
+                </div>
+                <div class="form-text small" id="@(prefix)rngTimeHelp">Hela dagen = banan är upptagen hela dagen. Anger ni en tid gäller den varje tävlingsdag. Räkna med uppsättning före första start och nedmontering efter sista skytt.</div>
+            </div>
+            @* Krockvarning: samma kontroll som i träningens och händelsens dialog (RangeCalendarApi/GetDay), mot tävlingens dag, vallar och tid. Stoppar inte sparandet. *@
+            <div id="@(prefix)rngPickDay" class="mb-2" aria-live="polite"></div>
+        }
+
         @* Club-linked ranges — quick pick (shown once a club with linked ranges is selected) *@
         <div id="@(prefix)rngPickClubWrap" class="mb-2 d-none">
             <div class="small text-muted mb-1">Klubbens banor:</div>
@@ -98,6 +122,7 @@
         // Flera vallar kräver ett val. setCustomValidity gör att formulärets checkValidity() stoppar sparandet och att
         // guidens/redigeringens hoppar till rätt steg, som för ett obligatoriskt fält.
         if (all) all.setCustomValidity(!ids.length && !all.checked ? 'Välj vilka vallar tävlingen upptar, eller "Hela skjutbanan".' : '');
+        scheduleDayCheck(prefix);
     }
 
     // Läser skjutbanans banor och ritar en kryssruta per bana. selected = redan valda id:n (vid redigering).
@@ -155,7 +180,115 @@
             }).catch(function () { });
     }
 
-    window.compRangeSetRange = function (prefix, id, name, city, sectionIds) {
+    // ── Tiden banan upptas ("Hela dagen" + från/till) ────────────────────────
+    function timeEls(p) {
+        return {
+            wrap: document.getElementById(p + 'rngPickTimeWrap'), all: document.getElementById(p + 'rngAllDay'),
+            span: document.getElementById(p + 'rngTimeSpan'), s: document.getElementById(p + 'rangeStartTime'), e: document.getElementById(p + 'rangeEndTime')
+        };
+    }
+    // Hela dagen = tomma fält; kryssas den ur måste båda tiderna fyllas i (required, så formulärets checkValidity stoppar sparandet).
+    function syncTime(p) {
+        var t = timeEls(p);
+        if (!t.wrap) return;
+        if (t.all.checked) { t.s.value = ''; t.e.value = ''; }
+        t.span.classList.toggle('d-none', t.all.checked);
+        t.s.required = t.e.required = !t.all.checked;
+    }
+    function wireTime(p) {
+        var t = timeEls(p);
+        if (!t.wrap || t.all._compWired) return;
+        t.all._compWired = true;
+        t.all.addEventListener('change', function () { syncTime(p); if (!t.all.checked) t.s.focus(); });
+    }
+    // Visas när en skjutbana är vald. start/end undefined = behåll det som står (man bytte bara skjutbana); annars värdena från servern.
+    function applyTime(p, hasRange, start, end) {
+        var t = timeEls(p);
+        if (!t.wrap) return;
+        wireTime(p);
+        if (!hasRange) { t.wrap.classList.add('d-none'); t.all.checked = true; syncTime(p); return; }
+        t.wrap.classList.remove('d-none');
+        if (start !== undefined) { t.s.value = start || ''; t.e.value = end || ''; t.all.checked = !(start && end); }
+        syncTime(p);
+    }
+    // ── Krockvarning mot banans kalender ─────────────────────────────────────
+    // Tävlingens dagar (från datumfälten, högst en vecka), de valda vallarna (tomt = hela skjutbanan) och tiden; en rad per krock.
+    // Den egna tävlingen (vid redigering) räknas inte. Hela dagen = ingen tid skickas, och då krockar allt på valda vallar den dagen.
+    var dayState = {};
+    function isoOf(el) { var m = el && /(\d{4}-\d{2}-\d{2})/.exec(el.value || ''); return m ? m[1] : ''; }
+    function competitionDays(p) {
+        var first = isoOf(document.getElementById(p + 'competitionDate'));
+        if (!first) return [];
+        var last = isoOf(document.getElementById(p + 'competitionEndDate')) || first;
+        var out = [], d = new Date(first + 'T12:00:00'), end = new Date(last + 'T12:00:00');
+        for (var i = 0; i < 7 && d <= end; i++) { out.push(d.toISOString().slice(0, 10)); d.setDate(d.getDate() + 1); }
+        return out.length ? out : [first];
+    }
+    function dayLine(i, date, multi) {
+        var time = i.start ? (i.start + (i.end ? '–' + i.end : '')) : 'hela dagen';
+        var kind = { competition: 'tävling', training: 'träning', event: 'händelse', allocation: 'fast tid', external: 'extern bokning' }[i.kind] || '';
+        return '<li>' + (multi ? esc(date) + ' · ' : '') + (i.ownerName ? '<strong>' + esc(i.ownerName) + '</strong> · ' : '') +
+            (i.kind === 'allocation' ? 'Fast tid' : esc(i.title) + (kind && i.kind !== 'external' ? ' <span class="text-muted">(' + kind + ')</span>' : '')) +
+            ' · ' + esc(time) + (i.sectionLabel ? ' · ' + esc(i.sectionLabel) : '') + '</li>';
+    }
+    function scheduleDayCheck(p) {
+        var box = document.getElementById(p + 'rngPickDay');
+        if (!box) return;
+        var st = dayState[p] = dayState[p] || { seq: 0, timer: 0, compId: 0, clubId: 0 };
+        clearTimeout(st.timer);
+        var rangeId = parseInt((document.getElementById(p + 'rangeId') || {}).value || '0', 10);
+        var days = competitionDays(p);
+        if (!(rangeId > 0) || !days.length) { box.innerHTML = ''; return; }
+        st.timer = setTimeout(function () {
+            var seq = ++st.seq;
+            var t = timeEls(p);
+            var secs = (document.getElementById(p + 'rangeSectionIds') || {}).value || '';
+            var start = t.wrap && !t.all.checked ? t.s.value : '', end = t.wrap && !t.all.checked ? t.e.value : '';
+            if ((start && !end) || (!start && end)) { box.innerHTML = ''; return; }
+            Promise.all(days.map(function (day) {
+                var q = 'rangeId=' + rangeId + '&date=' + encodeURIComponent(day) + (secs ? '&sectionIds=' + secs : '') +
+                    (start ? '&start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) : '') +
+                    (st.compId ? '&excludeKind=competition&excludeId=' + st.compId : '') + '&clubId=' + (st.clubId || 0);
+                return fetch('/umbraco/surface/RangeCalendarApi/GetDay?' + q, { credentials: 'same-origin' }).then(function (r) { return r.json(); })
+                    .then(function (d) { return { day: day, items: (d && d.success && d.items) || [] }; }).catch(function () { return { day: day, items: [] }; });
+            })).then(function (res) {
+                if (seq !== st.seq) return;
+                var lines = [];
+                res.forEach(function (r) {
+                    r.items.filter(function (i) { return i.relation === 'overlap' && !(i.ownClub && i.kind === 'allocation'); })
+                        .forEach(function (i) { lines.push(dayLine(i, r.day, res.length > 1)); });
+                });
+                box.innerHTML = lines.length
+                    ? '<div class="alert alert-warning py-2 mb-0 small"><i class="bi bi-exclamation-triangle me-1"></i><strong>Samtidigt på banan:</strong>' +
+                      '<ul class="mb-1 ps-3">' + lines.join('') + '</ul>Det stoppar inte sparandet — men prata gärna med dem innan.</div>'
+                    : '';
+            });
+        }, 300);
+    }
+    // Datumfälten hör till guiden/redigeringen runt väljaren; varje ändring kontrollerar om.
+    function wireDayCheck(p) {
+        var st = dayState[p] = dayState[p] || { seq: 0, timer: 0, compId: 0, clubId: 0 };
+        ['competitionDate', 'competitionEndDate'].forEach(function (n) {
+            var el = document.getElementById(p + n);
+            if (!el || el._compDayWired) return;
+            el._compDayWired = true;
+            ['change', 'input'].forEach(function (ev) { el.addEventListener(ev, function () { scheduleDayCheck(p); }); });
+        });
+        ['rngAllDay', 'rangeStartTime', 'rangeEndTime'].forEach(function (n) {
+            var el = document.getElementById(p + n);
+            if (!el || el._compDayWired) return;
+            el._compDayWired = true;
+            ['change', 'input'].forEach(function (ev) { el.addEventListener(ev, function () { scheduleDayCheck(p); }); });
+        });
+    }
+
+    // Medan en sparad tävlings tid läses in är fälten AVSTÄNGDA, så en sparning i mellantiden inte skickar tomt och nollställer dem.
+    function lockTime(p, locked) {
+        var t = timeEls(p);
+        if (t.wrap) { t.s.disabled = locked; t.e.disabled = locked; t.all.disabled = locked; }
+    }
+
+    window.compRangeSetRange = function (prefix, id, name, city, sectionIds, startTime, endTime) {
         var hid = document.getElementById(prefix + 'rangeId');
         // Samma skjutbana igen (t.ex. ett omritat val) behåller de valda banorna; en ny nollställer dem.
         var same = hid && String(hid.value || 0) === String(id || 0) && !sectionIds;
@@ -171,6 +304,9 @@
                 cur.innerHTML = '<span class="text-muted">Ingen skjutbana vald (valfritt).</span>';
             }
         }
+        applyTime(prefix, !!id, startTime, endTime);
+        wireDayCheck(prefix);
+        scheduleDayCheck(prefix);
         // Convenience: if a range is chosen and the venue text is still empty, prefill it.
         if (id && name) {
             var venue = document.getElementById(venueFieldId(prefix));
@@ -297,12 +433,19 @@
     window.compRangeInit = function (prefix, opts) {
         opts = opts || {};
         wireSearch(prefix);
+        wireTime(prefix);
+        wireDayCheck(prefix);
+        (dayState[prefix] = dayState[prefix] || { seq: 0, timer: 0 }).compId = opts.compId || 0;
+        dayState[prefix].clubId = opts.clubId || 0;
         compRangeSetRange(prefix, 0, '', ''); // clear, then load current/club
         if (opts.compId) {
+            lockTime(prefix, true);
             fetch('/umbraco/surface/ShootingRange/GetRangeForCompetition?competitionId=' + opts.compId)
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
-                    if (d && d.success && d.hasRange && d.range) compRangeSetRange(prefix, d.range.id, d.range.name, d.range.city, d.sectionIds || []);
+                    if (d && d.success && d.hasRange && d.range) compRangeSetRange(prefix, d.range.id, d.range.name, d.range.city, d.sectionIds || [], d.startTime || '', d.endTime || '');
+                    // Läst (med eller utan skjutbana): fälten får skickas. Misslyckades läsningen förblir de avstängda och tiden rörs inte.
+                    if (d && d.success) lockTime(prefix, false);
                 }).catch(function () { });
         }
         compRangeLoadClubRanges(prefix, opts.clubId || 0);

@@ -84,6 +84,14 @@ namespace HpskSite.Models.Competitions
         /// </summary>
         public string? RangeSectionIds { get; set; }
 
+        /// <summary>
+        /// Klockslaget ("HH:mm") då tävlingen börjar uppta banan, och när den släpper den igen. Räknar in uppsättning och
+        /// nedmontering, så det är INTE första starttiden. Båda null = banan är upptagen hela dagen (som förut).
+        /// Gäller varje dag tävlingen pågår. Läses genom <c>CompetitionRangeTimes.Window</c>.
+        /// </summary>
+        public string? RangeStartTime { get; set; }
+        public string? RangeEndTime { get; set; }
+
         /// <summary>Värden: klubben (0 = ingen) och kretsens kod. Ingen ärvning från serien (F5).</summary>
         public int ClubId { get; set; }
         public string? RegionalFederation { get; set; }

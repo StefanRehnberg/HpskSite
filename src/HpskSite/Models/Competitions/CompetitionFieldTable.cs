@@ -91,6 +91,8 @@ namespace HpskSite.Models.Competitions
             F("venue", D, CompetitionFieldShape.Text, c => c.Venue, (c, v) => c.Venue = (string?)v),
             F("rangeId", D, CompetitionFieldShape.Int, c => c.RangeId, (c, v) => c.RangeId = (int)v!),
             F("rangeSectionIds", D, CompetitionFieldShape.Text, c => c.RangeSectionIds, (c, v) => c.RangeSectionIds = (string?)v),
+            F("rangeStartTime", D, CompetitionFieldShape.Text, c => c.RangeStartTime, (c, v) => c.RangeStartTime = (string?)v),
+            F("rangeEndTime", D, CompetitionFieldShape.Text, c => c.RangeEndTime, (c, v) => c.RangeEndTime = (string?)v),
             F("clubId", D, CompetitionFieldShape.Int, c => c.ClubId, (c, v) => c.ClubId = (int)v!),
             F("regionalFederation", D, CompetitionFieldShape.Text, c => c.RegionalFederation, (c, v) => c.RegionalFederation = (string?)v),
             F("competitionScope", D, CompetitionFieldShape.Choice, c => c.CompetitionScope, (c, v) => c.CompetitionScope = (string?)v),

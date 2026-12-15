@@ -456,6 +456,8 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                             OwnerName = c.Owner,
                             Date = Ymd(day),
                             SectionId = sectionId,
+                            Start = c.From,
+                            End = c.To,
                             Url = c.Url
                         });
                 }
@@ -465,7 +467,7 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
         /// <summary>Efter att en tävlings bana ändrats ska kalendern visa det direkt.</summary>
         public void InvalidateCompetitions() => _caches.RuntimeCache.Clear(CompetitionIndexKey);
 
-        private sealed record CompetitionRow(int Id, string Name, DateTime Date, DateTime? End, int ClubId, string Owner, string Url, List<int> SectionIds);
+        private sealed record CompetitionRow(int Id, string Name, DateTime Date, DateTime? End, int ClubId, string Owner, string Url, List<int> SectionIds, string? From, string? To);
 
         /// <summary>
         /// rangeId → tävlingarna på banan, ur den PUBLICERADE cachen. Byggs högst varannan minut —
@@ -514,9 +516,10 @@ GROUP BY RangeId ORDER BY COUNT(*) DESC, MAX([Date]) DESC", clubId) ?? 0;
                         var code = c.RegionalFederation ?? "";
                         owner = regionNames.TryGetValue(code, out var rn) ? rn : code;
                     }
+                    var rangeTime = CompetitionRangeTimes.Window(c.RangeStartTime, c.RangeEndTime);
                     var row = new CompetitionRow(c.Id, c.CompetitionName ?? c.Name ?? "Tävling",
                         date.Value.Date, end?.Date, clubId, owner, _competitionLinks.Url(c.Id),
-                        RangeSectionIds.ForRange(c.RangeSectionIds, valid));
+                        RangeSectionIds.ForRange(c.RangeSectionIds, valid), rangeTime.Start, rangeTime.End);
                     if (!index.TryGetValue(rangeId, out var list)) index[rangeId] = list = new();
                     list.Add(row);
                 }

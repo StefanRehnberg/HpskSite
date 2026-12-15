@@ -596,7 +596,7 @@
             const rows = allocs.map(a => `<tr>
                 <td>${esc(DAYS[a.dayOfWeek])}</td><td class="text-nowrap">${esc(a.startTime)}–${esc(a.endTime)}</td>
                 <td class="d-none d-sm-table-cell">${esc(secLabel(a.rangeSectionId))}</td>
-                <td>${esc(a.note || '')}${cm() && outside(a) ? ' <span class="badge bg-warning-subtle text-warning-emphasis" title="Tiden ligger utanför skjuttiderna i banans tillstånd"><i class="bi bi-exclamation-triangle me-1"></i>Utanför tillståndet</span>' : ''}</td>
+                <td>${esc(a.note || '')}${validityBadge(a)}${cm() && outside(a) ? ' <span class="badge bg-warning-subtle text-warning-emphasis" title="Tiden ligger utanför skjuttiderna i banans tillstånd"><i class="bi bi-exclamation-triangle me-1"></i>Utanför tillståndet</span>' : ''}</td>
                 <td class="text-end">${cm() ? rowMenu([
                     { label: 'Ändra tiden…', fn: () => allocDialog(c, a) },
                     { divider: true },
@@ -612,6 +612,13 @@
                     : `<p class="rp-help mb-0">Inga fasta tider.${cm() ? ' ' : ''}</p>${cm() ? '<div class="mt-2">' + btn('Lägg till en tid', () => allocDialog(c, null), 'btn-outline-primary btn-sm', 'bi-plus-lg') + '</div>' : ''}`}
             </div>`;
         }).join('');
+    }
+    // "Gäller 1 jun – 31 aug 2027": en tid som inte gäller hela året. Båda datumen räknas med.
+    function validityBadge(a) {
+        if (!a.validFrom && !a.validTo) return '';
+        const f = s => new Date(s + 'T12:00:00').toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' });
+        const text = a.validFrom && a.validTo ? f(a.validFrom) + ' – ' + f(a.validTo) : a.validFrom ? 'från ' + f(a.validFrom) : 'till ' + f(a.validTo);
+        return ' <span class="badge bg-info-subtle text-info-emphasis" title="Tiden gäller bara under perioden"><i class="bi bi-calendar-range me-1"></i>Gäller ' + esc(text) + '</span>';
     }
     function relationOptions(selected) {
         return ['Owner', 'PrimaryUser', 'User', 'Tenant'].map(k => `<option value="${k}"${k === selected || (selected === 'Huvudman' && k === 'Owner') ? ' selected' : ''}>${esc(RELATION[k])}</option>`).join('');
@@ -672,16 +679,31 @@
                 <div class="col-6"><label class="form-label" for="aStart">Från</label><input class="form-control" id="aStart" placeholder="18" value="${esc(a ? a.startTime : '')}" autocomplete="off" data-hpsk-time inputmode="decimal"></div>
                 <div class="col-6"><label class="form-label" for="aEnd">Till</label><input class="form-control" id="aEnd" placeholder="21" value="${esc(a ? a.endTime : '')}" autocomplete="off" data-hpsk-time inputmode="decimal"></div>
                 ${secs.length ? `<div class="col-12"><label class="form-label" for="aSec">Vall</label><select class="form-select" id="aSec"><option value="">Hela skjutbanan</option>${secs.map(s => `<option value="${s.id}"${a && a.rangeSectionId === s.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select></div>` : ''}
+                <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="aAllYear"${a && (a.validFrom || a.validTo) ? '' : ' checked'}><label class="form-check-label" for="aAllYear">Gäller hela året</label></div>
+                    <div class="form-text">Kryssa ur om tiden bara gäller en period, till exempel juni till augusti.</div></div>
+                <div class="col-6 aValid"><label class="form-label" for="aFrom">Gäller från</label><input type="date" class="form-control" id="aFrom" value="${esc(a ? a.validFrom || '' : '')}"></div>
+                <div class="col-6 aValid"><label class="form-label" for="aTo">Gäller till (och med)</label><input type="date" class="form-control" id="aTo" value="${esc(a ? a.validTo || '' : '')}"></div>
                 <div class="col-12"><label class="form-label" for="aNote">Notering (valfri)</label><input class="form-control" id="aNote" value="${esc(a ? a.note || '' : '')}" placeholder="Till exempel Juniorträning" autocomplete="off"></div></div>`,
+            onOpen: b => {
+                const all = b.querySelector('#aAllYear');
+                const sync = () => b.querySelectorAll('.aValid').forEach(e => e.classList.toggle('d-none', all.checked));
+                all.addEventListener('change', () => { sync(); if (!all.checked) b.querySelector('#aFrom').focus(); });
+                sync();
+            },
             onOk: async b => {
                 // Samma tolkning som servern (time-input.js / ClockTime): "18", "1830", "18.30".
                 const t = s => window.hpskNormalizeTime ? window.hpskNormalizeTime(s) : s;
                 const start = t(val(b, '#aStart')), end = t(val(b, '#aEnd'));
                 if (!start || !end) return 'Skriv tiderna, till exempel 18 och 21 eller 18:30 och 21:00.';
                 const sec = val(b, '#aSec');
+                // Hela året = inga datum skickas, så en tidigare period tas bort när man kryssar i igen.
+                const yearRound = b.querySelector('#aAllYear').checked;
+                const validFrom = yearRound ? '' : val(b, '#aFrom'), validTo = yearRound ? '' : val(b, '#aTo');
+                if (!yearRound && !validFrom && !validTo) return 'Välj från och till-datum, eller kryssa i Gäller hela året.';
                 const res = await post('ShootingRange/AddAllocation', {
                     id: a ? a.id : 0, clubRangeLinkId: c.linkId, rangeSectionId: sec ? parseInt(sec, 10) : null,
-                    dayOfWeek: parseInt(val(b, '#aDay'), 10), startTime: start, endTime: end, note: val(b, '#aNote')
+                    dayOfWeek: parseInt(val(b, '#aDay'), 10), startTime: start, endTime: end, note: val(b, '#aNote'),
+                    validFrom, validTo
                 });
                 if (!res.success) return res.message || 'Tiden kunde inte sparas.';
                 reload('klubbar');

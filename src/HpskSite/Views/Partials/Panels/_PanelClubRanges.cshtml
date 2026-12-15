@@ -36,7 +36,7 @@
                                     const addr = window.hpskRangeMap ? window.hpskRangeMap.addressText(r) : (r.city || '');
                                     const times = r.allocations.length
                                         ? '<ul class="list-unstyled mb-0">' + r.allocations.slice().sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime))
-                                            .map(a => `<li>${DAYS[a.dayOfWeek]} ${esc(a.startTime)}–${esc(a.endTime)}${a.note ? ' <span class="text-muted">(' + esc(a.note) + ')</span>' : ''}</li>`).join('') + '</ul>'
+                                            .map(a => `<li>${DAYS[a.dayOfWeek]} ${esc(a.startTime)}–${esc(a.endTime)}${a.validFrom || a.validTo ? ' <span class="text-muted">(' + esc((a.validFrom || '…') + ' – ' + (a.validTo || '…')) + ')</span>' : ''}${a.note ? ' <span class="text-muted">(' + esc(a.note) + ')</span>' : ''}</li>`).join('') + '</ul>'
                                         : '<span class="text-muted">Inga fasta tider.</span>';
                                     return `<div class="card mb-3"><div class="card-body">
                                         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">

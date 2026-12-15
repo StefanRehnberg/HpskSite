@@ -1009,6 +1009,12 @@ namespace HpskSite.Controllers
                 {
                     return Ok(new { success = false, message = $"Okänd tävlingsnivå: \"{_level}\"." });
                 }
+                var _rangeTimeError = HpskSite.Models.CompetitionRangeTimes.Validate(
+                    ReadFieldAsString(request.Fields, "rangeStartTime"), ReadFieldAsString(request.Fields, "rangeEndTime"));
+                if (_rangeTimeError != null)
+                {
+                    return Ok(new { success = false, message = _rangeTimeError });
+                }
                 var _levelError = HpskSite.CompetitionTypes.Common.CompetitionLevel.ConsistencyError(
                     _level, ReadFieldAsBool(request.Fields, "isClubOnly"), _hostClubId > 0,
                     ReadFieldAsBool(request.Fields, "isAwardingStandardMedals"));

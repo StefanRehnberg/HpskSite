@@ -104,6 +104,11 @@ namespace HpskSite.Services.Competitions
             if (key.Equals("rangeSectionIds", StringComparison.OrdinalIgnoreCase))
                 return HpskSite.Models.RangeSectionIds.Format(HpskSite.Models.RangeSectionIds.Parse(text));
 
+            // Tiden banan upptas: "HH:mm" (ClockTime), annars null = hela dagen. Att båda eller ingen finns prövas av
+            // CompetitionRangeTimes.Validate före sparningen; här lagras bara en läsbar tid.
+            if (key.Equals("rangeStartTime", StringComparison.OrdinalIgnoreCase) || key.Equals("rangeEndTime", StringComparison.OrdinalIgnoreCase))
+                return HpskSite.Models.ClockTime.TryNormalize(text, out var hhmm) ? hhmm : null;
+
             if (AmountFields.Contains(key))
                 return decimal.TryParse(text, out var dec) && dec >= 0 ? dec : null;
 
