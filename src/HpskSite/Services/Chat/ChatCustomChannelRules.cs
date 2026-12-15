@@ -30,7 +30,7 @@ namespace HpskSite.Services.Chat
         public const int MaxNameLength = 60;
         public const int MaxDescriptionLength = 300;
 
-        public static readonly string[] ReservedNames = { "Hela klubben", "Styrelsen" };
+        public static readonly string[] ReservedNames = { "Hela klubben", "Styrelsen", "Hela kretsen", "Kretsstyrelsen" };
 
         public static ChatWhoCanCreate ParseWho(string? s) => s == "Members" ? ChatWhoCanCreate.Members : ChatWhoCanCreate.Board;
 

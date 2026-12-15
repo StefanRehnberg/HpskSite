@@ -100,6 +100,56 @@ SELECT @@id;", clubId, ChatCustomChannelRules.MaxOpenChannelsPerClub, name, desc
             }
         }
 
+        // ── Kretsens egna kanaler (kretschatten K1a): samma form som klubbens, ägaren är kretsen och medlemsomfånget Region ──
+
+        /// <summary>Kretsens öppna egna kanaler.</summary>
+        public int OpenCustomCountRegion(int regionId)
+        {
+            using var db = _open();
+            return db.ExecuteScalar<int>("SELECT COUNT(*) FROM ClubChannel WHERE OwnerType = N'Region' AND OwnerId = @0 AND Kind = N'Custom' AND ClosedDate IS NULL", regionId);
+        }
+
+        /// <summary>Skapar kretsens egna kanal, ansvarsraden och skaparens medlemsrad i EN transaktion. Taket prövas under lås, som för klubben.</summary>
+        public (CreateOutcome Outcome, int ChannelId) CreateCustomChannelRegion(int regionId, string name, string? description, int creatorId, string creatorName)
+        {
+            using var db = _open();
+            try
+            {
+                var id = db.ExecuteScalar<int>(@"
+SET XACT_ABORT ON; BEGIN TRANSACTION;
+DECLARE @@open INT = (SELECT COUNT(*) FROM ClubChannel WITH (UPDLOCK, HOLDLOCK) WHERE OwnerType = N'Region' AND OwnerId = @0 AND Kind = N'Custom' AND ClosedDate IS NULL);
+IF @@open >= @1 BEGIN ROLLBACK TRANSACTION; SELECT -1; RETURN; END
+INSERT INTO ClubChannel (OwnerType, OwnerId, Kind, Name, Description, CreatedByMemberId, MemberScope) VALUES (N'Region', @0, N'Custom', @2, @3, @4, N'Region');
+DECLARE @@id INT = CAST(SCOPE_IDENTITY() AS INT);
+INSERT INTO ClubChannelResponsibility (ChannelId, ResponsibleKind, ResponsibleMemberId, AcceptedByMemberId, AcceptedByName, TextVersion) VALUES (@@id, N'Member', @4, @4, @5, @6);
+INSERT INTO ClubChannelMember (ChannelId, MemberId, State, InvitedByMemberId, JoinedDate) VALUES (@@id, @4, N'Active', @4, SYSDATETIME());
+COMMIT TRANSACTION;
+SELECT @@id;", regionId, ChatCustomChannelRules.MaxOpenChannelsPerClub, name, description, creatorId, creatorName, TextVersion);
+                return id < 0 ? (CreateOutcome.ClubFull, 0) : (CreateOutcome.Created, id);
+            }
+            catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                return (CreateOutcome.NameTaken, 0);
+            }
+        }
+
+        /// <summary>Samma lista som <see cref="ChannelMembers"/> men medlemskapet räknas i NÅGON av kretsens klubbar (samma uppslag som <see cref="RegionChannelViewSql"/>).</summary>
+        public List<ChatMemberListRow> ChannelMembersRegion(int channelId, int regionId)
+        {
+            using var db = _open();
+            return db.Fetch<ChatMemberListRow>(@"
+SELECT m.MemberId, m.State, MIN(m.JoinedDate) AS JoinedDate, MIN(m.InvitedDate) AS InvitedDate,
+       MAX(CASE WHEN r.Id IS NULL THEN 0 ELSE 1 END) AS IsResponsible
+  FROM ClubChannelMember m
+  LEFT JOIN ClubChannelResponsibility r ON r.ChannelId = m.ChannelId AND r.EndedDate IS NULL AND r.ResponsibleKind = N'Member' AND r.ResponsibleMemberId = m.MemberId
+ WHERE m.ChannelId = @0 AND m.State IN (N'Active', N'Invited')
+   AND EXISTS (SELECT 1 FROM ClubMembership cm
+                WHERE cm.MemberId = m.MemberId AND ISNULL(cm.MembershipStatus, N'') NOT IN (N'Utträdd', N'Avliden')
+                  AND EXISTS (SELECT 1 FROM umbracoNode club JOIN umbracoNode hub ON hub.id = club.parentID WHERE club.id = cm.ClubId AND club.trashed = 0 AND hub.parentID = @1))
+ GROUP BY m.MemberId, m.State
+ ORDER BY MAX(CASE WHEN r.Id IS NULL THEN 0 ELSE 1 END) DESC, CASE m.State WHEN N'Active' THEN 0 ELSE 1 END, ISNULL(MIN(m.JoinedDate), MIN(m.InvitedDate)), m.MemberId", channelId, regionId);
+        }
+
         // ── Medlemsrader ──
 
         public ChatMemberRow? GetMember(int channelId, int memberId)

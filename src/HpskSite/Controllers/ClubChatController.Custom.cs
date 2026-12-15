@@ -74,6 +74,43 @@ namespace HpskSite.Controllers
             return Json(new { success = true, channelId, added, notAdded });
         }
 
+        /// <summary>
+        /// Kretsens egen kanal (en arbetsgrupp). Bara kretsstyrelsen och kretsens egen administratör skapar (Stefan 2026-12-14); det finns inget val som släpper in andra medlemmar.
+        /// Kretsen härleds ur en av anroparens egna klubbar, aldrig ur ett id i anropet. Medlemsomfånget är Region: bara aktiva medlemmar i kretsens klubbar kan bjudas in.
+        /// Inga urval (grupper) i första steget — en kretskanal startar med bara skaparen.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kretsstyrelse eller kretsens egen admin (CanCreate med Board); ChatAccess mot kretsen; kretsen härleds ur anroparens klubb; PUB-avtalet (tillgängligheten); ansvaret godkänt")]
+        public async Task<IActionResult> CreateRegionChannel(int clubId, string? name, string? description, bool accepted)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
+            var clubs = _props.Read(new[] { "primaryClubId", "memberClubIds" }, new[] { memberId }).FirstOrDefault()?.AllClubIds ?? new List<int>();
+            var regionId = clubs.Contains(clubId) ? _regions.RegionOfClub(clubId) : 0;
+            if (regionId <= 0) return Fail("Du har inte tillgång till kretschatten.", "denied");
+            var owner = ChatOwner.Region(regionId);
+            if (await _availability.AvailabilityAsync(owner) != ChatAvailability.Available) return Fail("Kretschatten är inte öppen.", "unavailable");
+            var v = await _actors.ResolveAsync(memberId, owner);
+            if (v == null || v.Access != ChatAccessDecision.Allowed) return Fail("Du har inte tillgång till kretschatten.", "denied");
+            if (Throttled($"chat-create-region:{memberId}", 20, TimeSpan.FromHours(1))) return Fail("För många försök. Vänta en stund.", "rate");
+
+            var refusal = ChatCustomChannelRules.CanCreate(v.ForChannel(false, false), ChatWhoCanCreate.Board, 0, _store.OpenCustomCountRegion(regionId));
+            if (refusal == ChatCreateRefusal.NotAllowed) return Fail("Bara kretsens styrelse och administratör skapar egna kanaler i kretsen.", "denied");
+            if (refusal == ChatCreateRefusal.ClubFull) return Fail($"Kretsen har redan {ChatCustomChannelRules.MaxOpenChannelsPerClub} öppna egna kanaler. Stäng en som inte används först.", "full");
+            if (!accepted) return Fail("Du måste godkänna ansvaret för att skapa kanalen.", "notaccepted");
+
+            var check = ChatCustomChannelRules.CheckName(name, out var clean);
+            if (check == ChatNameCheck.TooShort) return Fail($"Kanalen behöver ett namn på minst {ChatCustomChannelRules.MinNameLength} tecken.", "name");
+            if (check == ChatNameCheck.TooLong) return Fail($"Namnet får vara högst {ChatCustomChannelRules.MaxNameLength} tecken.", "name");
+            if (check == ChatNameCheck.Reserved) return Fail("Det namnet är reserverat för kretsens egna kanaler. Välj ett annat.", "name");
+
+            var (outcome, channelId) = _store.CreateCustomChannelRegion(regionId, clean, ChatCustomChannelRules.CleanDescription(description), memberId, v.DisplayName);
+            if (outcome == ChatStore.CreateOutcome.NameTaken) return Fail("Det finns redan en öppen kanal med det namnet i kretsen.", "name");
+            if (outcome == ChatStore.CreateOutcome.ClubFull) return Fail($"Kretsen har redan {ChatCustomChannelRules.MaxOpenChannelsPerClub} öppna egna kanaler.", "full");
+            return Json(new { success = true, channelId });
+        }
+
         /// <summary>Urvalen en ny kanal kan starta med, med antal som går att lägga till. Bara den som får lägga till grupper (styrelsen, klubbadmin).</summary>
         [HttpGet]
         [HpskSite.Services.Security.InCodeAuth("inloggad; ChatAccess i klubben i anropet; ChatAudienceRules.CanAddGroups (styrelse eller klubbadmin)")]
@@ -187,7 +224,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead) + CanInvite (bara kanalens ansvariga medlem); varje mottagare prövas mot klubben, ChatAccess-kraven och DecideInvite")]
         public async Task<IActionResult> Invite(int channelId, string? memberIds)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (!ChatCustomChannelRules.CanInvite(g.CF, g.VF)) return Fail("Bara kanalens ansvariga kan bjuda in.", "denied");
             if (Throttled($"chat-invite:{g.MemberId}", 20, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
@@ -197,11 +234,14 @@ namespace HpskSite.Controllers
             if (wanted.Count == 0) return Fail("Välj vilka som ska bjudas in.");
 
             var clubId = g.Channel!.OwnerId;
+            bool isRegionChannel = g.Channel.OwnerType == "Region";
             // Vem som får bjudas in avgörs av kanalens omfång (ChatMemberScopes.InScope), inte av att kanalen råkar ägas av en klubb.
             // Alla utanför omfånget räknas som ett enda notEligible, så svaret avslöjar inte vilka som finns i kretsen.
             var scope = ChatMemberScopes.Parse(g.Channel.MemberScope);
-            var inClub = _roster.ActiveMemberIds(clubId).ToHashSet();
-            var regionId = scope == ChatMemberScope.Region ? _regions.RegionOfClub(clubId) : 0;
+            // Kretsens kanal: ägaren ÄR kretsen (OwnerId = kretsens id) och omfånget är alltid Region. Klubbens: kretsen slås upp ur klubben.
+            var inClub = isRegionChannel ? new HashSet<int>() : _roster.ActiveMemberIds(clubId).ToHashSet();
+            var regionId = isRegionChannel ? clubId : scope == ChatMemberScope.Region ? _regions.RegionOfClub(clubId) : 0;
+            if (isRegionChannel) scope = ChatMemberScope.Region;
             var inScope = wanted.Where(id => ChatMemberScopes.InScope(scope, inClub.Contains(id),
                 scope == ChatMemberScope.Region && _roster.IsActiveInRegion(id, regionId))).ToHashSet();
             var facts = _actors.ReachFacts(inScope.ToList()).ToDictionary(f => f.MemberId);
@@ -225,13 +265,14 @@ namespace HpskSite.Controllers
             }
 
             // Mejl och push efter att skrivningen gjorts; ett fel här stoppar aldrig inbjudan (den ligger kvar och syns i rälsen).
-            var url = Request.PublicBase() + "/klubbchatt?clubId=" + clubId + "#vy=inbjudan&id=" + channelId;
+            var url = Request.PublicBase() + (isRegionChannel ? "/klubbchatt" : "/klubbchatt?clubId=" + clubId) + "#vy=inbjudan&id=" + channelId;
             foreach (var id in invited)
             {
                 try
                 {
                     var m = _memberService.GetById(id);
-                    if (m != null) await _alerts.ChannelInviteAsync(clubId, ClubName(clubId), channelId, id, m.Name ?? "", m.Email ?? "", g.Viewer!.DisplayName, g.Channel.Name, url);
+                    // Kretsens inbjudan går bara som push och i rälsen: mejlmallen bär en klubb (namn, svarsadress) som kretsen inte har.
+                    if (m != null && !isRegionChannel) await _alerts.ChannelInviteAsync(clubId, ClubName(clubId), channelId, id, m.Name ?? "", m.Email ?? "", g.Viewer!.DisplayName, g.Channel.Name, url);
                     if (_prefs.IsEnabled(id, NotificationTopics.ClubChat))
                         await _pushSubscriptions.SendToMemberAsync(id, "Klubbchatt", "Du har fått en inbjudan till en kanal", url, $"chat-invite:{channelId}");
                 }
@@ -245,7 +286,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate för inbjudna (CanRespondToInvite): bara den egna obesvarade inbjudan")]
         public async Task<IActionResult> RespondInvite(int channelId, bool accept)
         {
-            var g = await ChannelGateAsync(channelId, ChannelNeed.Invitee);
+            var g = await ChannelGateAsync(channelId, ChannelNeed.Invitee, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (Throttled($"chat-respond:{g.MemberId}", 30, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
             var ok = accept ? _store.AcceptInvite(channelId, g.MemberId) : _store.DeclineInvite(channelId, g.MemberId);
@@ -259,7 +300,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead) + CanLeave: en aktiv medlem som inte är ansvarig")]
         public async Task<IActionResult> LeaveChannel(int channelId)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (g.VF.IsResponsibleMember) return Fail("Du är ansvarig för kanalen. Stäng kanalen, eller be styrelsen ta över ansvaret, innan du lämnar.", "responsible");
             if (!ChatCustomChannelRules.CanLeave(g.CF, g.VF)) return NotFoundJson();
@@ -271,7 +312,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead) + CanRemoveMember: bara kanalens ansvariga, aldrig sig själv eller den ansvariga")]
         public async Task<IActionResult> RemoveMember(int channelId, int targetMemberId)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             bool targetIsResponsible = g.View!.RespKind == "Member" && g.View.RespMemberId == targetMemberId;
             if (!ChatCustomChannelRules.CanRemoveMember(g.CF, g.VF, targetMemberId == g.MemberId, targetIsResponsible))
@@ -284,7 +325,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (läser kanalen, eller styrelsen som ser att den finns) + CanClose: kanalens ansvariga eller styrelsen")]
         public async Task<IActionResult> CloseChannel(int channelId)
         {
-            var g = await ChannelGateAsync(channelId, ChannelNeed.ReadOrExistence);
+            var g = await ChannelGateAsync(channelId, ChannelNeed.ReadOrExistence, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (!ChatCustomChannelRules.CanClose(g.CF, g.VF)) return Fail("Du kan inte stänga kanalen.", "denied");
             return _store.CloseChannel(channelId) ? Json(new { success = true }) : Fail("Kanalen är redan stängd.", "notfound");
@@ -295,7 +336,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (läser kanalen, eller styrelsen som ser att den finns) + CanTakeOver: styrelsen (reserv klubbadmin); ansvarsförbindelsen godkänd")]
         public async Task<IActionResult> TakeOver(int channelId, bool accepted)
         {
-            var g = await ChannelGateAsync(channelId, ChannelNeed.ReadOrExistence);
+            var g = await ChannelGateAsync(channelId, ChannelNeed.ReadOrExistence, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (!ChatChannelRules.CanTakeOver(g.CF, g.VF)) return Fail("Du kan inte ta över ansvaret för kanalen.", "denied");
             if (!accepted) return Fail("Du måste godkänna ansvaret för att ta över kanalen.", "notaccepted");
@@ -311,13 +352,13 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead): bara kanalens medlemmar ser listan")]
         public async Task<IActionResult> ChannelMembers(int channelId)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (g.CF.Kind != ChatChannelKind.Custom) return NotFoundJson();
             if (Throttled($"chat-members:{g.MemberId}", 60, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
 
             var clubId = g.Channel!.OwnerId;
-            var rows = _store.ChannelMembers(channelId, clubId);
+            var rows = g.Channel.OwnerType == "Region" ? _store.ChannelMembersRegion(channelId, clubId) : _store.ChannelMembers(channelId, clubId);
             bool moderator = g.Moderator;
             var declined = moderator ? _store.DeclinedInvites(channelId) : new List<ChatStore.ChatDeclinedRow>();
             var names = NamesOf(rows.Select(r => r.MemberId).Concat(declined.Select(d => d.MemberId)));
