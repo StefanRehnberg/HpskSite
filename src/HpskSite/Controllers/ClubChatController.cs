@@ -674,9 +674,10 @@ namespace HpskSite.Controllers
             canEdit = ChatMessageRules.CanEdit(g.MemberId, r.AuthorMemberId, r.Kind, r.CreatedDate, DateTime.Now, r.DeletedDate != null, reported != null && reported.Contains(r.Id)) && ChatChannelRules.CanWrite(g.CF, g.VF),
             edited = r.EditedDate != null,
             editedDate = r.EditedDate?.ToString("yyyy-MM-dd HH:mm"),
-            canReport = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
+            // En kretskanal: Report och React är ännu inte genomgångna för kretsen (de svarar "finns inte"), så knapparna lovas inte.
+            canReport = r.Kind != "System" && r.AuthorMemberId != g.MemberId && g.Channel!.OwnerType == "Club",
             // Reaktioner (samma fem som nyheterna): bara antal, aldrig namn. Man reagerar på andras meddelanden, inte sina egna.
-            canReact = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
+            canReact = r.Kind != "System" && r.AuthorMemberId != g.MemberId && g.Channel!.OwnerType == "Club",
             reactions = reactions == null ? new Dictionary<string, int>() : reactions.ByKind,
             myReaction = reactions?.Mine,
         };
