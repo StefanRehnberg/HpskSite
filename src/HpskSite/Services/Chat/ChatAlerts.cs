@@ -45,6 +45,29 @@ namespace HpskSite.Services.Chat
             return list;
         }
 
+        /// <summary>
+        /// Kretsens ansvariga (Stefans beslut 2026-12-15): kretsstyrelsens ledamöter med e-post (<c>BoardRoles OwnerType 1</c>); saknas styrelsen
+        /// kretsens egna administratörer (<c>RegionalAdmin_{kod}</c>, aldrig sajt- eller klubbadmin). Okänd krets = ingen alls.
+        /// </summary>
+        public IReadOnlyList<(string Name, string Email)> ResponsibleRecipients(int regionId, string? regionCode)
+        {
+            var list = new List<(string, string)>();
+            if (regionId <= 0 || string.IsNullOrEmpty(regionCode)) return list;
+            List<int> ids;
+            using (var db = _factory.CreateDatabase())
+                ids = db.Fetch<int>("SELECT DISTINCT MemberId FROM BoardRoles WHERE OwnerType = 1 AND OwnerId = @0 AND IsActive = 1 AND IsBoardMember = 1", regionId);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in ids)
+            {
+                var m = _members.GetById(id);
+                if (m != null && !string.IsNullOrWhiteSpace(m.Email) && seen.Add(m.Email.Trim())) list.Add((m.Name ?? "", m.Email.Trim()));
+            }
+            if (list.Count == 0)
+                foreach (var m in _members.GetMembersInRole($"RegionalAdmin_{regionCode}"))
+                    if (!string.IsNullOrWhiteSpace(m.Email) && seen.Add(m.Email.Trim())) list.Add((m.Name ?? "", m.Email.Trim()));
+            return list;
+        }
+
         public IReadOnlyList<(string Name, string Email)> SiteAdminRecipients()
         {
             var list = new List<(string, string)>();
