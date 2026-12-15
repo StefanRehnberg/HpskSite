@@ -21,6 +21,38 @@ namespace HpskSite.Services.Chat
         /// <summary>Styrelsekanal (klubbens eller kretsens): bara styrelsen läser, administratören är aldrig med.</summary>
         public static bool IsBoardKind(ChatChannelKind k) => k == ChatChannelKind.Board || k == ChatChannelKind.RegionBoard;
     }
+    /// <summary>
+    /// Vilka som får vara med i en kanal (kolumnen <c>ClubChannel.MemberScope</c>): <c>Club</c> = ägarens klubb (dagens beteende), <c>Region</c> = aktiva klubbmedlemmar i kretsen,
+    /// <c>Any</c> = reserverad (ingen kanal får den förrän en egen beslutad yta finns). Ett okänt eller tomt värde faller på det SNÄVASTE, <c>Club</c> — aldrig på ett bredare.
+    /// </summary>
+    public enum ChatMemberScope { Club, Region, Any }
+
+    public static class ChatMemberScopes
+    {
+        public static ChatMemberScope Parse(string? scope) => scope switch
+        {
+            "Region" => ChatMemberScope.Region,
+            "Any" => ChatMemberScope.Any,
+            _ => ChatMemberScope.Club,
+        };
+
+        public static string ToStored(ChatMemberScope s) => s switch { ChatMemberScope.Region => "Region", ChatMemberScope.Any => "Any", _ => "Club" };
+
+        /// <summary>Förval per kanalsort: kretsens kanaler bär kretsens medlemmar, allt annat klubbens.</summary>
+        public static ChatMemberScope DefaultFor(ChatChannelKind k) => k is ChatChannelKind.Region or ChatChannelKind.RegionBoard ? ChatMemberScope.Region : ChatMemberScope.Club;
+
+        /// <summary>
+        /// Får en person med de här uppgifterna bjudas in till en kanal med omfånget? Den som står utanför omfånget är aldrig inbjuden OCH svaret skiljer sig inte från "inte behörig"
+        /// (inbjudningen får aldrig avslöja om ett medlemsnummer finns, är vuxet eller redan är med). <c>Any</c> släpper aldrig igenom något ännu.
+        /// </summary>
+        public static bool InScope(ChatMemberScope scope, bool inOwnerClub, bool inOwnerRegion) => scope switch
+        {
+            ChatMemberScope.Club => inOwnerClub,
+            ChatMemberScope.Region => inOwnerRegion,
+            _ => false,
+        };
+    }
+
     public enum ChatWriteMode { All, AdminOnly }
 
     /// <summary>Kanalens egna uppgifter. <c>HasResponsibility</c> = det finns en gällande, godkänd ansvarsrad.</summary>
