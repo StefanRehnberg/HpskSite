@@ -62,6 +62,79 @@ namespace HpskSite.Services
         }
 
         /// <summary>
+        /// Kretsens status mot den aktuella avtalsversionen (samma avtal som klubbarna). Ett fel (till exempel att tabellen
+        /// ännu inte finns) räknas som "inte godkänt" — fail closed, kretschatten förblir stängd.
+        /// </summary>
+        public async Task<DpaStatus> GetStatusForRegionAsync(int regionId)
+        {
+            if (regionId <= 0) return new DpaStatus(false, DpaInfo.Version, null, null, null);
+            try
+            {
+                using var db = _databaseFactory.CreateDatabase();
+                var rows = await db.FetchAsync<RegionDpaAcceptance>("WHERE RegionId = @0 ORDER BY AcceptedDate DESC", regionId);
+                var latest = rows.FirstOrDefault();
+                var current = rows.FirstOrDefault(r => r.DpaVersion == DpaInfo.Version);
+                if (current != null)
+                    return new DpaStatus(true, DpaInfo.Version, current.DpaVersion, current.AcceptedDate, current.AcceptedByName);
+                return new DpaStatus(false, DpaInfo.Version, latest?.DpaVersion, latest?.AcceptedDate, latest?.AcceptedByName);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not read RegionDpaAcceptance for region {RegionId} — treating as not accepted. Has create-region-dpa-acceptance-table.sql been run?", regionId);
+                return new DpaStatus(false, DpaInfo.Version, null, null, null);
+            }
+        }
+
+        /// <summary>Alla kretsars status, nycklat på kretsnodens id. Kretsar som aldrig godkänt saknas i ordlistan.</summary>
+        public async Task<IReadOnlyDictionary<int, DpaStatus>> GetAllRegionStatusesAsync()
+        {
+            try
+            {
+                using var db = _databaseFactory.CreateDatabase();
+                var rows = await db.FetchAsync<RegionDpaAcceptance>("ORDER BY AcceptedDate DESC");
+                return rows.GroupBy(r => r.RegionId).ToDictionary(g => g.Key, g =>
+                {
+                    var latest = g.First();
+                    var current = g.FirstOrDefault(r => r.DpaVersion == DpaInfo.Version);
+                    return current != null
+                        ? new DpaStatus(true, DpaInfo.Version, current.DpaVersion, current.AcceptedDate, current.AcceptedByName)
+                        : new DpaStatus(false, DpaInfo.Version, latest.DpaVersion, latest.AcceptedDate, latest.AcceptedByName);
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not read RegionDpaAcceptance overview — treating as none accepted.");
+                return new Dictionary<int, DpaStatus>();
+            }
+        }
+
+        /// <summary>Som <see cref="RecordAcceptanceAsync"/> men för en krets. Returnerar true vid kretsens FÖRSTA godkännande av versionen.</summary>
+        public async Task<bool> RecordRegionAcceptanceAsync(int regionId, int memberId, string? memberName, string? ipAddress)
+        {
+            if (regionId <= 0) throw new ArgumentOutOfRangeException(nameof(regionId));
+            using var db = _databaseFactory.CreateDatabase();
+            var existing = await db.SingleOrDefaultAsync<RegionDpaAcceptance>("WHERE RegionId = @0 AND DpaVersion = @1", regionId, DpaInfo.Version);
+            if (existing != null)
+            {
+                existing.AcceptedByMemberId = memberId;
+                existing.AcceptedByName = memberName;
+                existing.AcceptedDate = DateTime.Now;
+                existing.IpAddress = ipAddress;
+                await db.UpdateAsync(existing);
+            }
+            else
+            {
+                await db.InsertAsync(new RegionDpaAcceptance
+                {
+                    RegionId = regionId, DpaVersion = DpaInfo.Version, AcceptedByMemberId = memberId,
+                    AcceptedByName = memberName, AcceptedDate = DateTime.Now, IpAddress = ipAddress,
+                });
+            }
+            _logger.LogInformation("Region {RegionId} accepted DPA version {Version} (by member {MemberId}).", regionId, DpaInfo.Version, memberId);
+            return existing == null;
+        }
+
+        /// <summary>
         /// Returns the acceptance status for every club that has at least one acceptance
         /// row, keyed by ClubId. A single table read (no per-club queries) — the caller
         /// joins this against the club list from the content cache. Clubs absent from the
