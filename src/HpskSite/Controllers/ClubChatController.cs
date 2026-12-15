@@ -50,6 +50,7 @@ namespace HpskSite.Controllers
         private readonly ChatAudiences _audiences;
         private readonly ChatPushNudge _pushNudge;
         private readonly ChatPresence _presence;
+        private readonly IChatRegionDirectory _regions;
 
         public ClubChatController(IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory,
             ServiceContext services, AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
@@ -57,9 +58,10 @@ namespace HpskSite.Controllers
             SiteSettingService settings, ChatAvailabilityService availability, AdminAuthorizationService admin, BoardWorkService work, MemberPropertyReader props,
             ClubRosterService roster, MemberNotificationPreferenceService prefs, ChatPushService pushService, WebPushService pushSubscriptions,
             ChatImageStorage images, IConfiguration config, ILogger<ClubChatController> logger, ClubService clubs, DpaAcceptanceService dpa, ChatAudiences audiences,
-            ChatPushNudge pushNudge, ChatPresence presence)
+            ChatPushNudge pushNudge, ChatPresence presence, IChatRegionDirectory regions)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
+            _regions = regions;
             _clubs = clubs; _dpa = dpa; _audiences = audiences; _pushNudge = pushNudge; _presence = presence;
             _members = members; _memberService = memberService; _store = store; _actors = actors; _alerts = alerts; _rate = rate;
             _settings = settings; _availability = availability; _admin = admin; _work = work; _props = props; _roster = roster; _prefs = prefs; _pushService = pushService; _pushSubscriptions = pushSubscriptions;

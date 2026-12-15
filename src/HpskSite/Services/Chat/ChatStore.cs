@@ -19,6 +19,8 @@ namespace HpskSite.Services.Chat
         public DateTime CreatedDate { get; set; }
         public int? CreatedByMemberId { get; set; }
         public DateTime? ClosedDate { get; set; }
+        /// <summary>Vilka som får vara med (Club/Region/Any, se <see cref="ChatMemberScopes"/>). Kolumnen kommer med alter-club-channel-region-kinds-and-member-scope.sql.</summary>
+        public string MemberScope { get; set; } = "Club";
         // ⚠️ Inga beräknade egenskaper här: NPoco kan inte mappa en klass med dem. Se ChatChannelRowExtensions.
     }
 
@@ -228,10 +230,12 @@ namespace HpskSite.Services.Chat
             public DateTime CreatedDate { get; set; }
             /// <summary>Visar kanalen hur många som sett ett meddelande? Klubbadmin/styrelse väljer per kanal (förval av). Se ChatStore.Seen.cs.</summary>
             public bool ShowReadCount { get; set; }
+            /// <summary>Kanalens medlemsomfång (kolumnen MemberScope); tolkas med <see cref="ChatMemberScopes.Parse"/>.</summary>
+            public string MemberScope { get; set; } = "Club";
         }
 
         public const string ChannelViewSql = @"
-SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDate, c.Description, c.CreatedDate, c.ShowReadCount,
+SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDate, c.Description, c.CreatedDate, c.ShowReadCount, c.MemberScope,
        r.ResponsibleKind AS RespKind, r.ResponsibleMemberId AS RespMemberId, r.AcceptedByName AS RespName,
        CASE WHEN mm.State = N'Active' THEN 1 ELSE 0 END AS IsActiveMember,
        CASE WHEN mm.State = N'Active' THEN mm.JoinedDate END AS MyJoinedDate,

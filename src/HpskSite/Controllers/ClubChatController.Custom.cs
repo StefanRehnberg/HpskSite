@@ -197,8 +197,14 @@ namespace HpskSite.Controllers
             if (wanted.Count == 0) return Fail("Välj vilka som ska bjudas in.");
 
             var clubId = g.Channel!.OwnerId;
+            // Vem som får bjudas in avgörs av kanalens omfång (ChatMemberScopes.InScope), inte av att kanalen råkar ägas av en klubb.
+            // Alla utanför omfånget räknas som ett enda notEligible, så svaret avslöjar inte vilka som finns i kretsen.
+            var scope = ChatMemberScopes.Parse(g.Channel.MemberScope);
             var inClub = _roster.ActiveMemberIds(clubId).ToHashSet();
-            var facts = _actors.ReachFacts(wanted.Where(inClub.Contains).ToList()).ToDictionary(f => f.MemberId);
+            var regionId = scope == ChatMemberScope.Region ? _regions.RegionOfClub(clubId) : 0;
+            var inScope = wanted.Where(id => ChatMemberScopes.InScope(scope, inClub.Contains(id),
+                scope == ChatMemberScope.Region && _roster.IsActiveInRegion(id, regionId))).ToHashSet();
+            var facts = _actors.ReachFacts(inScope.ToList()).ToDictionary(f => f.MemberId);
             int notEligible = 0, already = 0, tooSoon = 0, full = 0, conflict = 0, dayCap = 0;
             var invited = new List<int>();
             var now = DateTime.Now;
