@@ -345,7 +345,6 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatStore>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatImageStorage>();
             builder.Services.AddScoped<HpskSite.Services.Chat.IChatRegionDirectory, HpskSite.Services.Chat.ChatRegionDirectory>();
-            builder.Services.AddSingleton<HpskSite.Services.Chat.IChatRegionSwitch, HpskSite.Services.Chat.ConfigChatRegionSwitch>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatActors>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAudiences>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAlerts>();

@@ -1817,7 +1817,7 @@
             if (ch.canLeave) row.appendChild(h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcLeave', text: 'Lämna kanalen', onclick: function () { leaveDialog(ch); } }));
             if (ch.canClose) row.appendChild(h('button', { class: 'btn btn-outline-danger', type: 'button', id: 'kcClose', text: 'Stäng kanalen', onclick: function () { closeDialog(ch.id, ch.name, false, ch.isRegion); } }));
             if (row.firstChild) acts.insertBefore(row, acts.firstChild.nextSibling);
-            if (ch.isResponsible) acts.appendChild(h('p', { class: 'kc-help mt-3 mb-0', text: 'Du är ansvarig för kanalen. Lämna över ansvaret eller stäng kanalen innan du lämnar.' }));
+            if (ch.isResponsible) acts.appendChild(h('p', { class: 'kc-help mt-3 mb-0', text: ch.canDelegate ? 'Du är ansvarig för kanalen. Lämna över ansvaret eller stäng kanalen innan du lämnar.' : 'Du är ansvarig för kanalen. Stäng kanalen när den inte behövs längre.' }));
             if (!row.firstChild && !ch.isResponsible) acts.appendChild(h('p', { class: 'kc-help mb-0', text: 'Du kan bara läsa och skriva här.' }));
             body.appendChild(acts);
         });
