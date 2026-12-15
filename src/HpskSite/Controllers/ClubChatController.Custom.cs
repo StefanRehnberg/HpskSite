@@ -139,11 +139,49 @@ namespace HpskSite.Controllers
         /// </summary>
         [HttpGet]
         [HpskSite.Services.Security.InCodeAuth("inloggad; ChatAccess; den som får skapa kanaler (CanCreate) eller kanalens ansvariga (CanInvite via gaten)")]
-        public async Task<IActionResult> Invitable(int clubId, int channelId = 0, string? q = null)
+        public async Task<IActionResult> Invitable(int clubId, int channelId = 0, string? q = null, bool region = false)
         {
             var memberId = await CurrentMemberIdAsync();
             if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
             if (Throttled($"chat-invitable:{memberId}", 60, TimeSpan.FromMinutes(1))) return Fail("För många anrop. Vänta en stund.", "rate");
+
+            // Kretsens kanal (befintlig, eller en ny som skapas: region=true med en av mina klubbar): kandidaterna är kretsens aktiva medlemmar.
+            int regionId = 0;
+            if (channelId > 0)
+            {
+                var gr = await ChannelGateAsync(channelId, allowRegion: true);
+                if (gr.Error != null) return gr.Error;
+                if (gr.Channel!.OwnerType == "Region")
+                {
+                    if (!ChatCustomChannelRules.CanInvite(gr.CF, gr.VF)) return NotFoundJson();
+                    regionId = gr.Channel.OwnerId;
+                }
+            }
+            else if (region)
+            {
+                var myClubs = _props.Read(new[] { "primaryClubId", "memberClubIds" }, new[] { memberId }).FirstOrDefault()?.AllClubIds ?? new List<int>();
+                regionId = myClubs.Contains(clubId) ? _regions.RegionOfClub(clubId) : 0;
+                if (regionId <= 0) return Fail("Du har inte tillgång till kretschatten.", "denied");
+                var rv = await _actors.ResolveAsync(memberId, ChatOwner.Region(regionId));
+                if (rv == null || rv.Access != ChatAccessDecision.Allowed) return Fail("Du har inte tillgång till kretschatten.", "denied");
+                if (await _availability.AvailabilityAsync(ChatOwner.Region(regionId)) != ChatAvailability.Available) return Fail("Kretschatten är inte öppen.", "unavailable");
+                if (ChatCustomChannelRules.CanCreate(rv.ForChannel(false, false), ChatWhoCanCreate.Board, 0, 0) == ChatCreateRefusal.NotAllowed)
+                    return Fail("Du får inte skapa kanaler i kretsen.", "denied");
+            }
+            if (regionId > 0)
+            {
+                var takenR = channelId > 0 ? _store.ChannelMembersRegion(channelId, regionId).Select(m => m.MemberId).ToHashSet() : new HashSet<int>();
+                var idsR = _roster.ActiveInClubs(_regions.ClubsIn(regionId)).Select(e => e.MemberId).Distinct().Where(i => i != memberId && !takenR.Contains(i)).ToList();
+                var factsR = _actors.ReachFacts(idsR);
+                var eligibleR = factsR.Where(f => ChatCustomChannelRules.CanBeInvited(f.Approved, f.Locked, f.Age)).Select(f => f.MemberId).ToList();
+                var matchesR = new List<object>();
+                var queryR = (q ?? "").Trim();
+                if (queryR.Length >= 2)
+                    matchesR.AddRange(NamesOf(eligibleR).Where(kv => kv.Value.Contains(queryR, StringComparison.CurrentCultureIgnoreCase))
+                        .OrderBy(kv => kv.Value, StringComparer.CurrentCultureIgnoreCase).Take(20).Select(kv => new { id = kv.Key, name = kv.Value }));
+                // Ingen påminnelse om personnummer för kretsen (påminnelsen är klubbens mejl): missingPersonNumber 0.
+                return Json(new { success = true, matches = matchesR, cannotInvite = factsR.Count - eligibleR.Count, missingPersonNumber = 0, eligible = eligibleR.Count });
+            }
 
             ChatViewer viewer;
             if (channelId > 0)

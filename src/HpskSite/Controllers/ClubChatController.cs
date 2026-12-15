@@ -437,10 +437,26 @@ namespace HpskSite.Controllers
 
             var accessCache = new Dictionary<int, bool>();
             var channels = new List<object>();
-            foreach (var ch in _store.ChannelViewsForRegion(regionId, memberId))
+            var invites = new List<object>();
+            var regionRows = _store.ChannelViewsForRegion(regionId, memberId);
+            var retention = _store.GetRegionSettings(owner).RetentionMonths;
+            var inviterNames = NamesOf(regionRows.Where(r => r.Kind == "Custom" && r.MyState == "Invited" && r.MyInvitedBy.HasValue).Select(r => r.MyInvitedBy!.Value));
+            foreach (var ch in regionRows)
             {
                 var (cf, vf) = await FactsOfAsync(ch, viewer, accessCache);
-                if (!ChatChannelRules.CanRead(cf, vf)) continue;
+                bool isCustom = ch.Kind == "Custom";
+                if (!ChatChannelRules.CanRead(cf, vf))
+                {
+                    // En kretskanal jag är inbjuden till: en rad i "Att svara på", aldrig innehållet.
+                    if (isCustom && ch.ClosedDate == null && ChatCustomChannelRules.CanRespondToInvite(cf, vf, ChatCustomChannelRules.ParseState(ch.MyState)))
+                        invites.Add(new
+                        {
+                            id = ch.Id, name = ch.Name, memberCount = ch.MemberCount, responsibleName = ch.RespName, hasResponsible = cf.HasResponsibility,
+                            invitedByName = ch.MyInvitedBy.HasValue && inviterNames.TryGetValue(ch.MyInvitedBy.Value, out var inviter) ? inviter : "En medlem",
+                            invitedDate = ch.MyInvitedDate?.ToString("yyyy-MM-dd"), retentionMonths = retention,
+                        });
+                    continue;
+                }
                 var floor = FloorFor(viewer, ch);
                 var lastRead = ch.LastReadMessageId ?? 0;
                 var unread = ch.LastMessageId > lastRead ? _store.Unread(ch.Id, memberId, floor, lastRead) : 0;
@@ -448,13 +464,23 @@ namespace HpskSite.Controllers
                 {
                     id = ch.Id, kind = ch.Kind, name = ch.Name, writeMode = ch.WriteMode, unread, unreadLabel = ChatMessageRules.UnreadLabel(unread),
                     lastMessageId = ch.LastMessageId, canWrite = ChatChannelRules.CanWrite(cf, vf), readOnlyReason = ChatChannelRules.ReadOnlyReason(cf, vf),
-                    muted = ch.Muted ?? false, memberCount = ch.Kind == "Custom" ? ch.MemberCount : (int?)null,
+                    muted = ch.Muted ?? false, memberCount = isCustom ? ch.MemberCount : (int?)null,
+                    // Kretsens egna kanaler: samma fält som klubbens bär till "Om kanalen" och bandet. Överlämning av ansvar är klubbens (läser klubbid) och byggs inte för kretsen än.
+                    canModerate = ChatChannelRules.CanModerate(cf, vf), description = ch.Description, responsibleName = isCustom ? ch.RespName : null,
+                    hasResponsible = cf.HasResponsibility, isResponsible = vf.IsResponsibleMember,
+                    canInvite = ChatCustomChannelRules.CanInvite(cf, vf), canLeave = ChatCustomChannelRules.CanLeave(cf, vf), canClose = ChatCustomChannelRules.CanClose(cf, vf),
+                    canDelegate = false, retentionMonths = retention,
+                    historyFrom = floor == DateTime.MaxValue ? null : floor.ToString("yyyy-MM-dd"),
                 });
             }
-            bool hasRegionChannel = channels.Count > 0 || _store.GetRegionKindChannel(regionId, "Region") != null;
+            bool mayCreate = viewer.IsBoardMember || viewer.IsClubAdmin;
+            var createRefusal = ChatCustomChannelRules.CanCreate(viewer.ForChannel(false, false), ChatWhoCanCreate.Board, 0, _store.OpenCustomCountRegion(regionId));
+            bool hasRegionChannel = _store.GetRegionKindChannel(regionId, "Region") != null;   // bara Hela kretsen räknas: en egen kanal hindrar inte att den startas
             return new
             {
-                id = regionId, name = _regions.NameOf(regionId) ?? "", channels,
+                id = regionId, name = _regions.NameOf(regionId) ?? "", channels, invites,
+                canCreate = mayCreate && createRefusal == ChatCreateRefusal.None, createRefusal = mayCreate ? createRefusal.ToString() : "NotAllowed",
+                limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel },
                 isModerator = viewer.IsBoardMember || viewer.IsClubAdmin,
                 reportsOpen = (viewer.IsBoardMember || viewer.IsClubAdmin) ? _store.OpenReportsForRegion(regionId).Count : 0,
                 canOpenRegion = !hasRegionChannel && (viewer.IsBoardMember || viewer.IsClubAdmin),

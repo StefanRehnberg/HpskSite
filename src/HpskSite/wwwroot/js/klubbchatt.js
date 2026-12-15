@@ -140,10 +140,12 @@
         (S.order || []).forEach(function (id) {
             var st = S.all[id]; if (!st) return;
             st.channels = (st.channels || []).filter(function (c) { return !c.isRegion; });
+            st.invites = (st.invites || []).filter(function (i) { return !i.isRegion; });
             st.regionOwner = false;
             var r = st.region;
             if (!r || !usable(st) || seen[r.id]) return;
             seen[r.id] = true; st.regionOwner = true;
+            (r.invites || []).forEach(function (i) { var x = {}; Object.keys(i).forEach(function (k) { x[k] = i[k]; }); x.isRegion = true; st.invites.push(x); });
             (r.channels || []).forEach(function (c) { var x = {}; Object.keys(c).forEach(function (k) { x[k] = c[k]; }); x.isRegion = true; x.regionName = r.name; st.channels.push(x); });
         });
     }
@@ -294,10 +296,12 @@
             any = true;
             rail.appendChild(h('div', { class: 'kc-h kc-club kc-region', 'data-region': g.region.id, title: g.region.name, text: g.region.name }));
             g.chans.slice().sort(function (a, b) { return (a.kind === 'Region' ? 0 : 1) - (b.kind === 'Region' ? 0 : 1) || (b.lastMessageId || 0) - (a.lastMessageId || 0) || (b.id - a.id); }).forEach(function (c) {
-                rail.appendChild(row({ label: c.name, logo: null, sub: c.kind === 'RegionBoard' ? 'Bara kretsstyrelsen' : '', name: 'kanal', id: c.id, href: '#vy=kanal&id=' + c.id,
+                rail.appendChild(row({ label: c.name, logo: null, sub: c.kind === 'RegionBoard' ? 'Bara kretsstyrelsen' : isCustom(c) ? plural(c.memberCount, 'medlem', 'medlemmar') : '', name: 'kanal', id: c.id, href: '#vy=kanal&id=' + c.id,
                     badge: c.unreadLabel ? c.unreadLabel : null, unread: c.unread > 0 }));
             });
             g.pending.forEach(function (o) { rail.appendChild(row({ label: o.label, logo: o.logo, sub: o.sub, note: o.note, dim: true, name: 'start', club: g.s.clubId, href: '#vy=start&club=' + g.s.clubId })); });
+            // Kretsstyrelsen och kretsens admin skapar egna kanaler (arbetsgrupper) här; ingen annan ser raden.
+            if (g.region.canCreate) rail.appendChild(row({ label: 'Ny kanal', logo: null, sub: 'Arbetsgrupp i kretsen', note: 'Skapa', dim: true, name: 'nykrets', club: g.s.clubId, href: '#vy=nykrets&club=' + g.s.clubId }));
         });
         if (!any && !todo.length) rail.appendChild(h('div', { class: 'kc-help px-3 py-2', text: 'Du är inte med i någon klubbchatt än.' }));
     }
@@ -354,6 +358,7 @@
         if (v.name === 'inbjudan') return viewInvite(v.id);
         if (v.name === 'overlamning') return viewDelegation(v.id);
         if (v.name === 'ny') return viewNewChannel();
+        if (v.name === 'nykrets') return viewNewRegionChannel();
         if (v.name === 'om') return viewAbout(v.id);
         if (v.name === 'egna') return viewClubChannels();
         if (v.name === 'oppna') return viewOpen();
@@ -578,7 +583,7 @@
         var acts = $('kcActions');
         // Märket visas bara när skrivandet är begränsat. "Alla skriver" är det vanliga och behöver inget märke.
         if (ch.writeMode === 'AdminOnly') acts.appendChild(h('span', { class: 'kc-state wait', title: 'Medlemmarna kan läsa kanalen, men bara klubbens ansvariga kan skriva i den.', text: 'Bara ansvariga skriver' }));
-        if (!ch.isRegion) acts.appendChild(h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', text: 'Om kanalen',
+        if (!ch.isRegion || isCustom(ch)) acts.appendChild(h('button', { class: 'btn btn-sm btn-outline-secondary', type: 'button', text: 'Om kanalen',
             onclick: function () { if (isCustom(ch)) go('om', ch.id); else aboutChannel(ch); } }));
 
         var bands = h('div', { id: 'kcBands' }), feed = h('div', { class: 'kc-feed' });
@@ -627,7 +632,7 @@
         var cur = S.cur, ch = channelOf(cur.id), box = $('kcBands'); if (!box) return; clear(box);
         if (cur.historyFrom && !cur.bandDismissed) {
             // Texten byggs av kanalens uppgifter och är sann för just den här kanalen (tavla 7): en egen kanal läses inte av styrelsen, och bara dess medlemmar ser den.
-            var bandText = ch.isRegion
+            var bandText = ch.isRegion && !isCustom(ch)
                 ? 'Kretsens medlemmar ser vad du skriver' + (ch.kind === 'RegionBoard' ? ' (här: bara kretsstyrelsen)' : '') + '. pistol.nu läser det bara om någon rapporterar det. Du ser meddelanden från den dag du gick med, ' + dayLabel(cur.historyFrom).toLowerCase() + '.'
                 : isCustom(ch)
                 ? customBandText(ch, cur)
@@ -718,7 +723,7 @@
         var others = Math.max((ch.memberCount || 1) - 1, 0);
         return 'Du' + (others > 0 ? ' och ' + (others === 1 ? '1 annan är' : others + ' andra är') : ' är') + ' med här.'
             + (ch.hasResponsible && ch.responsibleName ? ' Ansvarig: ' + ch.responsibleName + '.' : '')
-            + ' Styrelsen kan inte läsa kanalen men kan ta över ansvaret om ansvarig saknas. Du ser meddelanden från den dag du gick med, ' + dayLabel(cur.historyFrom).toLowerCase() + '.'
+            + (ch.isRegion ? ' Kretsstyrelsen' : ' Styrelsen') + ' kan inte läsa kanalen men kan ta över ansvaret om ansvarig saknas. Du ser meddelanden från den dag du gick med, ' + dayLabel(cur.historyFrom).toLowerCase() + '.'
             + ' Meddelanden äldre än ' + (ch.retentionMonths || 12) + ' månader tas bort automatiskt.';
     }
 
@@ -1535,7 +1540,8 @@
     }
 
     // Sökning bland dem som går att bjuda in, med valda som "chips". Servern lämnar bara namn på dem som går att bjuda in; de som inte går räknas utan namn.
-    function inviteChooser(channelId) {
+    // inRegion: kandidaterna är kretsens aktiva medlemmar (en ny kretskanal, eller en befintlig; servern avgör själv om en befintlig är kretsens).
+    function inviteChooser(channelId, inRegion) {
         var picked = {}, seq = 0, timer = null;
         var chips = h('div', { class: 'd-flex flex-wrap gap-2 mt-2', id: 'kcChips' });
         var results = h('div', { class: 'kc-results', id: 'kcResults' });
@@ -1550,7 +1556,7 @@
         }
         function search(q) {
             var mine = ++seq;
-            get('Invitable', { clubId: CFG.clubId, channelId: channelId, q: q }).then(function (r) {
+            get('Invitable', { clubId: inRegion && S.st ? S.st.clubId : CFG.clubId, channelId: channelId, q: q, region: inRegion ? 'true' : 'false' }).then(function (r) {
                 if (mine !== seq) return;
                 clear(results); clear(info);
                 if (!r.success) { results.appendChild(h('div', { class: 'kc-help', text: r.message || 'Sökningen gick inte.' })); return; }
@@ -1680,6 +1686,46 @@
             h('p', { class: 'kc-help mt-3 mb-0', text: 'Högst ' + st.limits.maxChannels + ' öppna egna kanaler per klubb och ' + st.limits.maxMembers + ' medlemmar per kanal. Kanalen är till för klubbens medlemmar från 18 år.' })));
     }
 
+    // Ny kanal i kretsen (en arbetsgrupp): bara kretsstyrelsen och kretsens admin. Samma form som klubbens, utan urval och utan klubbval; de inbjudna är kretsens medlemmar.
+    function viewNewRegionChannel() {
+        var st = S.st, r = st.region, body = $('kcBody'); clear(body);
+        $('kcTitle').textContent = 'Ny kanal i kretsen'; $('kcSub').textContent = r ? r.name : '';
+        if (!r || !r.canCreate) {
+            var why = r && r.createRefusal === 'ClubFull' ? 'Kretsen har redan ' + r.limits.maxChannels + ' öppna egna kanaler. Stäng en som inte används, så går det att skapa en ny.' : 'Bara kretsens styrelse och administratör skapar egna kanaler i kretsen.';
+            body.appendChild(card('Du kan inte skapa en kanal just nu', why));
+            return;
+        }
+        var name = h('input', { class: 'form-control', id: 'kcNewName', type: 'text', maxlength: '60', placeholder: 'Till exempel Arbetsgrupp SM 2027' });
+        var desc = h('textarea', { class: 'form-control', id: 'kcNewDesc', rows: '2', maxlength: '300', placeholder: 'Vad är kanalen till för? (frivilligt)' });
+        var chooser = inviteChooser(0, true);
+        var chk = h('input', { type: 'checkbox', id: 'kcNewOk', class: 'form-check-input mt-1' });
+        var btn = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcNewCreate', disabled: true, text: 'Skapa kanalen' });
+        chk.addEventListener('change', function () { btn.disabled = !chk.checked; });
+        btn.addEventListener('click', function () {
+            var ids = chooser.ids(); btn.disabled = true;
+            post('CreateRegionChannel', { clubId: st.clubId, name: name.value, description: desc.value, accepted: 'true' }).then(function (x) {
+                if (!x.success) { showMsg(x.message || 'Kanalen gick inte att skapa.'); btn.disabled = !chk.checked; return; }
+                function done(f) { if (f) flash(f.text, f.kind); load(false).then(function () { go('kanal', x.channelId); }); }
+                if (!ids.length) { done({ text: 'Kanalen är skapad. Bjud in medlemmar under Om kanalen.' }); return; }
+                post('Invite', { channelId: x.channelId, memberIds: ids.join(',') }).then(function (y) { var s = inviteSummary(y); done({ text: 'Kanalen är skapad. ' + s.text, kind: s.kind }); });
+            });
+        });
+        body.appendChild(h('div', { class: 'kc-card', id: 'kcNew' },
+            h('h2', { text: 'Ny kanal i kretsen' }),
+            h('label', { class: 'form-label', for: 'kcNewName', text: 'Namn' }), name,
+            h('label', { class: 'form-label mt-3', for: 'kcNewDesc', text: 'Syfte' }), desc,
+            h('div', { class: 'mt-3' }, chooser.el),
+            h('p', { class: 'kc-help mt-3', text: 'De du bjuder in kan vara medlemmar i vilken klubb som helst i kretsen. De får en rad i chatten och en notis, och ser meddelanden från den dag de går med.' }),
+            h('div', { class: 'fw-semibold mb-1', text: 'Innan kanalen öppnas' }),
+            h('ol', { class: 'ps-3' },
+                h('li', { text: 'Du tar bort inlägg som bryter mot reglerna.' }),
+                h('li', { text: 'Rapporter om inlägg i kanalen går till kretsstyrelsen. Den kan ta bort ett rapporterat inlägg men ser inte övriga meddelanden.' }),
+                h('li', { text: 'Du kan inte lämna kanalen innan du stängt den.' })),
+            h('label', { class: 'd-flex gap-2 align-items-start mb-3', for: 'kcNewOk' }, chk, h('span', { text: 'Jag har läst och tar ansvaret för kanalen.' })),
+            btn,
+            h('p', { class: 'kc-help mt-3 mb-0', text: 'Högst ' + r.limits.maxChannels + ' öppna egna kanaler per krets och ' + r.limits.maxMembers + ' medlemmar per kanal. Kanalen är för medlemmar från 18 år.' })));
+    }
+
     // Om kanalen: medlemmarna, vem som ansvarar, vad som händer med meddelandena, och åtgärderna (tavla 9).
     function viewAbout(id) {
         var ch = channelOf(id), body = $('kcBody'); clear(body);
@@ -1716,8 +1762,8 @@
             }
 
             var rules = h('div', { class: 'kc-card' }, h('h2', { text: 'Regler för kanalen' }),
-                kv('Gallring', 'Meddelanden äldre än ' + (ch.retentionMonths || 12) + ' månader tas bort automatiskt. Klubben bestämmer tiden.'),
-                kv('Styrelsen', 'Kan inte läsa kanalen. Den kan ta över ansvaret om ansvarig saknas, eller stänga kanalen.'),
+                kv('Gallring', 'Meddelanden äldre än ' + (ch.retentionMonths || 12) + ' månader tas bort automatiskt. ' + (ch.isRegion ? 'Kretsen' : 'Klubben') + ' bestämmer tiden.'),
+                kv(ch.isRegion ? 'Kretsstyrelsen' : 'Styrelsen', 'Kan inte läsa kanalen. Den kan ta över ansvaret om ansvarig saknas, eller stänga kanalen.'),
                 kv('Du ser', 'Meddelanden från den dag du gick med' + (S.cur && S.cur.historyFrom ? ', ' + dayLabel(S.cur.historyFrom).toLowerCase() : '')));
             rules.appendChild(muteRow(ch));
             if (ch.canModerate) {
@@ -1738,7 +1784,7 @@
                 var more = h('button', { class: 'btn btn-outline-primary', type: 'button', id: 'kcInviteMore', text: 'Bjud in fler' });
                 more.addEventListener('click', function () {
                     if (!slot.firstChild) {
-                        var chooser = inviteChooser(ch.id);
+                        var chooser = inviteChooser(ch.id, !!ch.isRegion);
                         var send = h('button', { class: 'btn btn-primary mt-3', type: 'button', id: 'kcInviteSend', text: 'Skicka inbjudan' });
                         send.addEventListener('click', function () {
                             var ids = chooser.ids(); if (!ids.length) { showMsg('Välj vilka som ska bjudas in.', 'warning'); return; }
@@ -1834,7 +1880,7 @@
             return JSON.stringify([x.available, x.access, x.clubChannelOpened, x.reportsOpen,
                 (x.invites || []).map(function (i) { return i.id; }), (x.delegations || []).map(function (d) { return d.id; }),
                 (x.channels || []).filter(function (c) { return !c.isRegion; }).map(function (c) { return [c.id, c.unread, c.mentioned, c.lastMessageId, c.memberCount, c.hasResponsible]; }),
-                x.region ? [x.region.canOpenRegion, x.region.canOpenBoard, x.region.reportsOpen, (x.region.channels || []).map(function (c) { return [c.id, c.unread, c.lastMessageId]; })] : null,
+                x.region ? [x.region.canOpenRegion, x.region.canOpenBoard, x.region.canCreate, x.region.reportsOpen, (x.region.invites || []).map(function (i) { return i.id; }), (x.region.channels || []).map(function (c) { return [c.id, c.unread, c.lastMessageId]; })] : null,
                 (x.existence || []).map(function (e) { return [e.id, e.hasResponsible, e.memberCount]; })]);
         }
         S.order.forEach(function (id) {
