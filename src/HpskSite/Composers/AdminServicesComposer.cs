@@ -344,6 +344,7 @@ namespace HpskSite.Composers
             // Klubbchatten (1a, 2026-12-02)
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatStore>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatImageStorage>();
+            builder.Services.AddScoped<HpskSite.Services.Chat.IChatRegionDirectory, HpskSite.Services.Chat.ChatRegionDirectory>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatActors>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAudiences>();
             builder.Services.AddScoped<HpskSite.Services.Chat.ChatAlerts>();

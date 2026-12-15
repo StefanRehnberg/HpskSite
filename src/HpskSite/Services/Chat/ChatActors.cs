@@ -6,7 +6,10 @@ namespace HpskSite.Services.Chat
     public class ChatViewer
     {
         public int MemberId { get; init; }
-        public int ClubId { get; init; }
+        /// <summary>Ägaren betraktaren prövats mot (sort + id). Kretsens id bärs ALDRIG som <see cref="ClubId"/>.</summary>
+        public ChatOwner Owner { get; init; }
+        /// <summary>Klubbens id när ägaren är en klubb, annars 0 (en krets är ingen klubb).</summary>
+        public int ClubId => Owner.Type == ChatOwnerType.Club ? Owner.Id : 0;
         public string DisplayName { get; init; } = "";
         public ChatMemberFacts Facts { get; init; }
         public ChatAccessDecision Access => ChatAccess.Decide(Facts);
@@ -31,12 +34,14 @@ namespace HpskSite.Services.Chat
         private readonly IUmbracoDatabaseFactory _factory;
         private readonly MemberPropertyReader _props;
         private readonly AdminAuthorizationService _admin;
+        private readonly IChatRegionDirectory _regions;
 
-        public ChatActors(IUmbracoDatabaseFactory factory, MemberPropertyReader props, AdminAuthorizationService admin)
+        public ChatActors(IUmbracoDatabaseFactory factory, MemberPropertyReader props, AdminAuthorizationService admin, IChatRegionDirectory regions)
         {
             _factory = factory;
             _props = props;
             _admin = admin;
+            _regions = regions;
         }
 
         private sealed class MembershipFacts
@@ -99,6 +104,63 @@ namespace HpskSite.Services.Chat
             return result;
         }
 
+        /// <summary>Betraktaren mot en ägare av vilken sort som helst. Okänd sort eller okänd krets = null (fail closed).</summary>
+        public Task<ChatViewer?> ResolveAsync(int memberId, ChatOwner owner) => owner.Type switch
+        {
+            ChatOwnerType.Club => ResolveAsync(memberId, owner.Id),
+            ChatOwnerType.Region => ResolveRegionAsync(memberId, owner.Id),
+            _ => Task.FromResult<ChatViewer?>(null),
+        };
+
+        /// <summary>
+        /// Kretsens betraktare. Kontot ska vara godkänt, olåst, vuxet och ha ett AKTIVT medlemskap i någon klubb (B4: en gäst eller en klubblös har inte chatten).
+        /// Styrelse = kretsens egna <c>BoardRoles</c> (OwnerType 1), admin = kretsens EGEN administratör (<c>IsOwnRegionAdmin</c>, aldrig sajt- eller klubbadmin).
+        /// </summary>
+        private async Task<ChatViewer?> ResolveRegionAsync(int memberId, int regionId)
+        {
+            if (memberId <= 0 || regionId <= 0) return null;
+            var code = _regions.CodeOf(regionId);
+            if (string.IsNullOrEmpty(code)) return null;   // inte en krets
+            var row = _props.Read(new[] { "personNumber" }, new[] { memberId }).FirstOrDefault();
+            if (row == null) return null;
+
+            bool locked, active, attested;
+            DateTime? since;
+            BoardFacts board;
+            using (var db = _factory.CreateDatabase())
+            {
+                locked = db.ExecuteScalar<int?>("SELECT CASE WHEN isLockedOut = 1 THEN 1 ELSE 0 END FROM cmsMember WHERE nodeId = @0", memberId) != 0;
+                attested = ChatStore.AttestedIn(db, new[] { memberId }).Contains(memberId);
+                var any = db.FirstOrDefault<MembershipFacts>(@"SELECT TOP 1 MembershipStatus, MemberSince, CreatedDate FROM ClubMembership
+ WHERE MemberId = @0 AND ISNULL(MembershipStatus, N'') NOT IN (N'Utträdd', N'Avliden') ORDER BY MemberSince", memberId);
+                active = any != null;
+                since = any?.MemberSince;
+                board = db.First<BoardFacts>(@"
+SELECT COUNT(DISTINCT MemberId) AS Holders,
+       SUM(CASE WHEN MemberId = @1 THEN 1 ELSE 0 END) AS MineCount,
+       MAX(CASE WHEN MemberId = @1 THEN AssignedDate END) AS MineAssigned
+  FROM BoardRoles WHERE OwnerType = 1 AND OwnerId = @0 AND IsActive = 1 AND IsBoardMember = 1", regionId, memberId);
+            }
+
+            var age = ChatAge.Evaluate(row.Get("personNumber"), DateOnly.FromDateTime(DateTime.Now), attested);
+            var facts = new ChatMemberFacts(row.IsApproved, locked, active, age);
+            bool isAdmin = await _admin.IsOwnRegionAdmin(code!);
+
+            return new ChatViewer
+            {
+                MemberId = memberId,
+                Owner = ChatOwner.Region(regionId),
+                DisplayName = row.DisplayName,
+                Facts = facts,
+                IsBoardMember = board.MineCount > 0,
+                IsClubAdmin = isAdmin,
+                ClubHasBoard = board.Holders > 0,
+                MemberSince = since,
+                MembershipRowCreated = null,
+                BoardRoleAssigned = board.MineAssigned,
+            };
+        }
+
         public async Task<ChatViewer?> ResolveAsync(int memberId, int clubId)
         {
             if (memberId <= 0 || clubId <= 0) return null;
@@ -129,7 +191,7 @@ SELECT COUNT(DISTINCT MemberId) AS Holders,
             return new ChatViewer
             {
                 MemberId = memberId,
-                ClubId = clubId,
+                Owner = ChatOwner.Club(clubId),
                 DisplayName = row.DisplayName,
                 Facts = facts,
                 IsBoardMember = board.MineCount > 0,

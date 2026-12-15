@@ -4,7 +4,7 @@ namespace HpskSite.Services.Chat
     /// <c>Unknown</c> = en sort koden inte känner (till exempel en framtida Direct-kanal): faller STÄNGT, ingen läser, skriver eller modererar den.
     /// Förut föll den okända sorten till Club, och en kanal av en ny sort hade blivit läsbar för hela klubben.
     /// </summary>
-    public enum ChatChannelKind { Club, Board, Custom, Unknown }
+    public enum ChatChannelKind { Club, Board, Custom, Unknown, Region, RegionBoard }
 
     public static class ChatChannelKinds
     {
@@ -13,8 +13,13 @@ namespace HpskSite.Services.Chat
             "Club" => ChatChannelKind.Club,
             "Board" => ChatChannelKind.Board,
             "Custom" => ChatChannelKind.Custom,
+            "Region" => ChatChannelKind.Region,           // Hela kretsen (K2, ej byggd i v1)
+            "RegionBoard" => ChatChannelKind.RegionBoard, // Kretsstyrelsen
             _ => ChatChannelKind.Unknown,
         };
+
+        /// <summary>Styrelsekanal (klubbens eller kretsens): bara styrelsen läser, administratören är aldrig med.</summary>
+        public static bool IsBoardKind(ChatChannelKind k) => k == ChatChannelKind.Board || k == ChatChannelKind.RegionBoard;
     }
     public enum ChatWriteMode { All, AdminOnly }
 
@@ -52,7 +57,7 @@ namespace HpskSite.Services.Chat
             if (c.Kind == ChatChannelKind.Custom) return v.IsResponsibleMember && v.IsActiveChannelMember;
             if (v.IsBoardMember) return true; // styrelsen ansvarar för klubbkanalen
             // Klubbadmin kan öppna och moderera klubbkanalen även när klubben har en styrelse (Stefan 2026-12-03), men aldrig styrelsekanalen.
-            if (v.IsClubAdmin) return c.Kind != ChatChannelKind.Board;
+            if (v.IsClubAdmin) return !ChatChannelKinds.IsBoardKind(c.Kind);
             return false;
         }
 
@@ -62,7 +67,9 @@ namespace HpskSite.Services.Chat
             return c.Kind switch
             {
                 ChatChannelKind.Club => true,
+                ChatChannelKind.Region => true,                    // Access kräver redan konto, klubbmedlemskap och 18+
                 ChatChannelKind.Board => v.IsBoardMember,
+                ChatChannelKind.RegionBoard => v.IsBoardMember,
                 ChatChannelKind.Custom => v.IsActiveChannelMember,   // aldrig styrelsen, aldrig klubbadmin, aldrig sajtadmin utan stödläge
                 _ => false,
             };
@@ -126,7 +133,7 @@ namespace HpskSite.Services.Chat
             if (kind == ChatChannelKind.Custom) return channelJoined ?? DateTime.MaxValue;
             var club = Latest(memberSince, membershipRowCreated);
             if (club is null) return DateTime.MaxValue;
-            if (kind == ChatChannelKind.Board)
+            if (ChatChannelKinds.IsBoardKind(kind))
             {
                 var b = Latest(club, boardRoleAssigned);
                 return b ?? DateTime.MaxValue;
