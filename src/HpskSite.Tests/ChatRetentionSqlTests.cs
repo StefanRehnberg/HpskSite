@@ -105,24 +105,41 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);", c);
             finally { Cleanup(c); }
         }
 
-        /// <summary>Kretschatten K0 (rollback-fällan K10): en kanal som inte ägs av en klubb saknar ClubChatSetting och skulle få förvalet 12 månader och gallras på riktigt. Den lämnas orörd.</summary>
+        /// <summary>
+        /// Kretsens kanaler gallras efter kretsens EGEN inställning (ClubChatOwnerSetting), aldrig efter klubbens (rollback-fällan K10: kretsens id är inte ett klubbid).
+        /// Klubb A har 3 månader; en kretskanal med samma id som klubb A ska ändå följa kretsens rad (6 månader), och utan rad förvalet 12.
+        /// </summary>
         [SqlFact]
-        public void En_kanal_som_inte_ags_av_en_klubb_gallras_aldrig_av_klubbens_forval()
+        public void En_kretskanal_gallras_efter_kretsens_egen_installning_inte_klubbens()
         {
             using var c = Open();
             Cleanup(c);
             try
             {
+                SetRetention(c, ClubA, 3);
                 var club = Channel(c, ClubA, "Klubbkanal");
                 var region = Convert.ToInt32(new SqlCommand("INSERT INTO ClubChannel (OwnerType, OwnerId, Kind, Name) VALUES (N'Region', " + ClubA + ", N'Custom', N'Kretskanal'); SELECT CAST(SCOPE_IDENTITY() AS INT);", c).ExecuteScalar());
-                var oldClub = Msg(c, club, 400);
-                var oldRegion = Msg(c, region, 400);
+                var oldClub = Msg(c, club, 200);       // äldre än klubbens 3 månader
+                var mid = Msg(c, region, 200);         // ~6,5 månader: utanför kretsens 6, men klubbens 3 hade tagit den lika
+                var young = Msg(c, region, 100);       // ~3,3 månader: klubbens 3 hade gallrat den, kretsens 6 gör det inte
+                var ancient = Msg(c, region, 400);     // äldre än förvalet 12
+                new SqlCommand("INSERT INTO ClubChatOwnerSetting (OwnerType, OwnerId, RetentionMonths) VALUES (N'Region', " + ClubA + ", 6)", c).ExecuteNonQuery();
                 Store().RunRetention(TimeSpan.FromMinutes(5));
-                Assert.True(Retired(c, oldClub), "klubbkanalen gallras som vanligt");
-                Assert.False(Retired(c, oldRegion), "kretskanalen får inte klubbens förval av 12 månader");
-                Assert.Equal("Text", Body(c, oldRegion));
+                Assert.True(Retired(c, oldClub), "klubbkanalen gallras efter klubbens 3 månader");
+                Assert.False(Retired(c, young), "kretskanalen följer kretsens 6 månader, inte klubbens 3");
+                Assert.True(Retired(c, mid), "och gallras efter 6 månader");
+                Assert.True(Retired(c, ancient));
+                // Utan rad: förvalet 12 månader.
+                new SqlCommand("DELETE FROM ClubChatOwnerSetting WHERE OwnerType = N'Region' AND OwnerId = " + ClubA, c).ExecuteNonQuery();
+                var d200 = Msg(c, region, 200);
+                Store().RunRetention(TimeSpan.FromMinutes(5));
+                Assert.False(Retired(c, d200), "utan rad gäller förvalet 12 månader");
             }
-            finally { Cleanup(c); }
+            finally
+            {
+                new SqlCommand("DELETE FROM ClubChatOwnerSetting WHERE OwnerType = N'Region' AND OwnerId = " + ClubA, c).ExecuteNonQuery();
+                Cleanup(c);
+            }
         }
 
         [SqlFact]

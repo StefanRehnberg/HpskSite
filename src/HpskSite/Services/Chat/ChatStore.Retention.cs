@@ -158,10 +158,14 @@ SELECT COUNT(*) FROM ClubChatImage i JOIN ClubChatMessage m ON m.ChannelId = i.C
                     if (stopped == "Done")
                     {
                         // Klubbens val gäller ALLA dess kanaler (även stängda); en klubb utan rad får förvalet.
-                        // ⚠️ Bara klubbkanaler (kretschatten K0, rollback-fällan K10): en kanal utanför en klubb (kretskanal) har ingen ClubChatSetting och skulle annars få 12 månader
-                        // och gallras på riktigt. Den lämnas orörd tills kretsens egen inställning finns (K1a) — ingen gallring är säkrare än en gallring med fel fönster.
+                        // ⚠️ Två skilda inställningstabeller, aldrig en join på OwnerId ensam (ett kretsid är aldrig ett klubbid, rollback-fällan K10): klubbens kanaler läser
+                        // ClubChatSetting, kretsens läser kretsens egen rad i ClubChatOwnerSetting. Utan rad gäller förvalet för båda.
                         var list = db.Fetch<ChannelMonths>(@"SELECT c.Id, COALESCE(s.RetentionMonths, @0) AS Months FROM ClubChannel c
- LEFT JOIN ClubChatSetting s ON s.ClubId = c.OwnerId WHERE c.OwnerType = N'Club' ORDER BY c.Id", ChatRetentionRules.DefaultMonths);
+ LEFT JOIN ClubChatSetting s ON s.ClubId = c.OwnerId WHERE c.OwnerType = N'Club'
+UNION ALL
+SELECT c.Id, COALESCE(o.RetentionMonths, @0) FROM ClubChannel c
+ LEFT JOIN ClubChatOwnerSetting o ON o.OwnerType = N'Region' AND o.OwnerId = c.OwnerId WHERE c.OwnerType = N'Region'
+ORDER BY Id", ChatRetentionRules.DefaultMonths);
                         // 1. Mjukradera allt som passerat fönstret (en UPDATE: FK:erna spelar ingen roll).
                         foreach (var ch in list)
                         {
