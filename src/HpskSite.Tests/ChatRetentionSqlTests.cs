@@ -105,6 +105,26 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);", c);
             finally { Cleanup(c); }
         }
 
+        /// <summary>Kretschatten K0 (rollback-fällan K10): en kanal som inte ägs av en klubb saknar ClubChatSetting och skulle få förvalet 12 månader och gallras på riktigt. Den lämnas orörd.</summary>
+        [SqlFact]
+        public void En_kanal_som_inte_ags_av_en_klubb_gallras_aldrig_av_klubbens_forval()
+        {
+            using var c = Open();
+            Cleanup(c);
+            try
+            {
+                var club = Channel(c, ClubA, "Klubbkanal");
+                var region = Convert.ToInt32(new SqlCommand("INSERT INTO ClubChannel (OwnerType, OwnerId, Kind, Name) VALUES (N'Region', " + ClubA + ", N'Custom', N'Kretskanal'); SELECT CAST(SCOPE_IDENTITY() AS INT);", c).ExecuteScalar());
+                var oldClub = Msg(c, club, 400);
+                var oldRegion = Msg(c, region, 400);
+                Store().RunRetention(TimeSpan.FromMinutes(5));
+                Assert.True(Retired(c, oldClub), "klubbkanalen gallras som vanligt");
+                Assert.False(Retired(c, oldRegion), "kretskanalen får inte klubbens förval av 12 månader");
+                Assert.Equal("Text", Body(c, oldRegion));
+            }
+            finally { Cleanup(c); }
+        }
+
         [SqlFact]
         public void Klubbens_val_galler_alla_dess_kanaler_och_inte_andra_klubbar()
         {
