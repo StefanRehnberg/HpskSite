@@ -206,6 +206,8 @@ namespace HpskSite.Services.Chat
         {
             public int Id { get; set; }
             public int OwnerId { get; set; }
+            /// <summary>Club eller Region (kolumnen OwnerType): avgör vilken betraktare och vilket medlemskap kanalens fakta räknas mot.</summary>
+            public string OwnerType { get; set; } = "Club";
             public string Kind { get; set; } = "Club";
             public string Name { get; set; } = "";
             public string WriteMode { get; set; } = "All";
@@ -235,7 +237,7 @@ namespace HpskSite.Services.Chat
         }
 
         public const string ChannelViewSql = @"
-SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDate, c.Description, c.CreatedDate, c.ShowReadCount, c.MemberScope,
+SELECT c.Id, c.OwnerId, c.OwnerType, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDate, c.Description, c.CreatedDate, c.ShowReadCount, c.MemberScope,
        r.ResponsibleKind AS RespKind, r.ResponsibleMemberId AS RespMemberId, r.AcceptedByName AS RespName,
        CASE WHEN mm.State = N'Active' THEN 1 ELSE 0 END AS IsActiveMember,
        CASE WHEN mm.State = N'Active' THEN mm.JoinedDate END AS MyJoinedDate,
@@ -253,6 +255,23 @@ SELECT c.Id, c.OwnerId, c.Kind, c.Name, c.WriteMode, c.LastMessageId, c.ClosedDa
   LEFT JOIN ClubChannelMember rm ON rm.ChannelId = c.Id AND rm.MemberId = r.ResponsibleMemberId
   LEFT JOIN ChannelReadMarker k ON k.ChannelId = c.Id AND k.MemberId = @1
  WHERE c.OwnerType = N'Club' AND c.OwnerId = @0 AND (@3 = 1 OR c.ClosedDate IS NULL) AND (@2 IS NULL OR c.Id = @2)";
+
+        /// <summary>
+        /// Samma rad för en krets kanaler (<c>OwnerType = 'Region'</c>). Skillnaden mot klubbens: antalet medlemmar räknas över kretsens klubbar
+        /// (en medlem i två klubbar räknas en gång) i stället för <c>ClubMembership.ClubId = c.OwnerId</c>. Härleds ur klubbens fråga så att de två aldrig glider isär.
+        /// </summary>
+        public static readonly string RegionChannelViewSql = ChannelViewSql
+            .Replace("SELECT COUNT(*) FROM ClubChannelMember x", "SELECT COUNT(DISTINCT x.MemberId) FROM ClubChannelMember x")
+            .Replace("JOIN ClubMembership cm ON cm.ClubId = c.OwnerId AND cm.MemberId = x.MemberId",
+                     "JOIN ClubMembership cm ON cm.MemberId = x.MemberId AND EXISTS (SELECT 1 FROM umbracoNode club JOIN umbracoNode hub ON hub.id = club.parentID WHERE club.id = cm.ClubId AND club.trashed = 0 AND hub.parentID = c.OwnerId)")
+            .Replace("WHERE c.OwnerType = N'Club' AND c.OwnerId = @0", "WHERE c.OwnerType = N'Region' AND c.OwnerId = @0");
+
+        /// <summary>Kretsens öppna kanaler sedda av medlemmen.</summary>
+        public List<ChatChannelViewRow> ChannelViewsForRegion(int regionId, int memberId)
+        {
+            using var db = _open();
+            return db.Fetch<ChatChannelViewRow>(RegionChannelViewSql + " ORDER BY CASE c.Kind WHEN N'Region' THEN 0 WHEN N'RegionBoard' THEN 1 ELSE 2 END, c.Name", regionId, memberId, (int?)null, 0);
+        }
 
         /// <summary>Klubbens öppna kanaler sedda av medlemmen, i EN fråga (ersätter ChannelsForClub + ansvar + medlemskap + markör per kanal).</summary>
         public List<ChatChannelViewRow> ChannelViewsForClub(int clubId, int memberId)

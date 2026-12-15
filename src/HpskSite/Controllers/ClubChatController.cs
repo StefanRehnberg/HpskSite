@@ -106,7 +106,7 @@ namespace HpskSite.Controllers
                     activeMember = v.RespIsActiveMember == 1;
                     if (activeMember && !accessCache.TryGetValue(rid, out hasAccess))
                     {
-                        hasAccess = (await _actors.ResolveAsync(rid, v.OwnerId))?.Access == ChatAccessDecision.Allowed;
+                        hasAccess = (await _actors.ResolveAsync(rid, v.OwnerType == "Region" ? ChatOwner.Region(v.OwnerId) : ChatOwner.Club(v.OwnerId)))?.Access == ChatAccessDecision.Allowed;
                         accessCache[rid] = hasAccess;
                     }
                 }
@@ -308,9 +308,11 @@ namespace HpskSite.Controllers
             var pushOn = _prefs.IsEnabled(memberId, NotificationTopics.ClubChat);
             var pushSender = _prefs.IsEnabled(memberId, NotificationTopics.ClubChatSender);
 
+            var region = await RegionSectionAsync(memberId, clubId);
+
             return Json(new
             {
-                success = true, available = true, access = "Allowed", clubId, clubName, clubs = clubList,
+                success = true, available = true, access = "Allowed", clubId, clubName, clubs = clubList, region,
                 me = new { id = memberId, name = v.DisplayName },
                 channels, invites, existence,
                 delegations = incoming.Select(d => new
@@ -331,6 +333,39 @@ namespace HpskSite.Controllers
                 responsibleText = v.ClubHasBoard ? "Styrelsen" : "Klubbadmin (ingen styrelse är inlagd)",
                 textVersion = ChatStore.TextVersion,
             });
+        }
+
+        /// <summary>
+        /// Kretsens egen sektion i State (Stefans beslut 2026-12-15: samma sida, kretsens kanaler som egen sektion). Null när klubben saknar krets, kretschatten inte är
+        /// öppen (avtal OCH <c>Chat:RegionEnabled</c>) eller betraktaren inte har tillgång — sidan visar då ingenting, och ingen krets avslöjas. Läser bara; de som kan
+        /// skapa och skriva kommer med skrivvägarna. Kanalerna körs genom SAMMA regler som klubbens (<see cref="ChatChannelRules.CanRead"/>).
+        /// </summary>
+        private async Task<object?> RegionSectionAsync(int memberId, int clubId)
+        {
+            var regionId = _regions.RegionOfClub(clubId);
+            if (regionId <= 0) return null;
+            var owner = ChatOwner.Region(regionId);
+            if (await _availability.AvailabilityAsync(owner) != ChatAvailability.Available) return null;
+            var viewer = await _actors.ResolveAsync(memberId, owner);
+            if (viewer == null || viewer.Access != ChatAccessDecision.Allowed) return null;
+
+            var accessCache = new Dictionary<int, bool>();
+            var channels = new List<object>();
+            foreach (var ch in _store.ChannelViewsForRegion(regionId, memberId))
+            {
+                var (cf, vf) = await FactsOfAsync(ch, viewer, accessCache);
+                if (!ChatChannelRules.CanRead(cf, vf)) continue;
+                var floor = FloorFor(viewer, ch);
+                var lastRead = ch.LastReadMessageId ?? 0;
+                var unread = ch.LastMessageId > lastRead ? _store.Unread(ch.Id, memberId, floor, lastRead) : 0;
+                channels.Add(new
+                {
+                    id = ch.Id, kind = ch.Kind, name = ch.Name, writeMode = ch.WriteMode, unread, unreadLabel = ChatMessageRules.UnreadLabel(unread),
+                    lastMessageId = ch.LastMessageId, canWrite = ChatChannelRules.CanWrite(cf, vf), readOnlyReason = ChatChannelRules.ReadOnlyReason(cf, vf),
+                    muted = ch.Muted ?? false, memberCount = ch.Kind == "Custom" ? ch.MemberCount : (int?)null,
+                });
+            }
+            return new { id = regionId, name = _regions.NameOf(regionId) ?? "", channels };
         }
 
         // ── Öppna kanalen (ansvarsförbindelsen) ──
