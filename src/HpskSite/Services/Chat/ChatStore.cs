@@ -140,7 +140,7 @@ namespace HpskSite.Services.Chat
         public static readonly string[] RequiredTables =
         {
             "ClubChatSetting", "ClubChannel", "ClubChannelResponsibility", "ClubChannelMember", "ClubChannelDelegation",
-            "ClubChatMessage", "ClubChatImage", "ChannelReadMarker", "ClubChatReport", "ClubChatRetentionRun", "ClubChannelAudience", "ClubChatReaction", "ClubChatAgeAttestation",
+            "ClubChatMessage", "ClubChatImage", "ChannelReadMarker", "ClubChatReport", "ClubChatRetentionRun", "ClubChannelAudience", "ClubChatReaction", "ClubChatAgeAttestation", "ClubChatOwnerSetting",
         };
 
         /// <summary>Kolumner som lades till efter första versionen: en tabell som finns men saknar dem är en halv migrering.</summary>
@@ -149,7 +149,7 @@ namespace HpskSite.Services.Chat
             ("ClubChannel", "Description"), ("ClubChannel", "Rev"),
             ("ClubChannelMember", "EndedDate"), ("ClubChannelMember", "EndedByMemberId"), ("ClubChannelMember", "EndedReason"),
             ("ClubChatReport", "ImageId"), ("ClubChatMessage", "EditedDate"),
-            ("ClubChatSetting", "PendingRetentionMonths"), ("ClubChatSetting", "PendingFromDate"), ("ClubChatSetting", "ImageQuotaMB"),
+            ("ClubChatSetting", "PendingRetentionMonths"), ("ClubChatSetting", "PendingFromDate"), ("ClubChatSetting", "ImageQuotaMB"), ("ClubChannel", "MemberScope"),
         };
 
         /// <summary>Index som koden eller en spärr lutar sig mot (unika index är själva kapplöpningsskyddet).</summary>
