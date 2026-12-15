@@ -373,7 +373,7 @@ namespace HpskSite.Controllers
             var memberId = await CurrentMemberIdAsync();
             if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
             if (!accepted) return Fail("Du måste godkänna ansvaret för att öppna kanalen.", "notaccepted");
-            if (kind != "Region" && kind != "RegionBoard") return Fail("Okänd kanal.");
+            if (kind != "RegionBoard") return Fail("Okänd kanal.");   // Hela kretsen startas inte längre (förval: bara Kretsstyrelsen)
             // Klubben måste vara en av anroparens egna: annars kunde vem som helst peka på en annan krets via ett klubbid.
             var clubs = _props.Read(new[] { "primaryClubId", "memberClubIds" }, new[] { memberId }).FirstOrDefault()?.AllClubIds ?? new List<int>();
             if (!clubs.Contains(clubId)) return Fail("Du har inte tillgång till kretschatten.", "denied");
@@ -474,7 +474,6 @@ namespace HpskSite.Controllers
             }
             bool mayCreate = viewer.IsBoardMember || viewer.IsClubAdmin;
             var createRefusal = ChatCustomChannelRules.CanCreate(viewer.ForChannel(false, false), ChatWhoCanCreate.Board, 0, _store.OpenCustomCountRegion(regionId));
-            bool hasRegionChannel = _store.GetRegionKindChannel(regionId, "Region") != null;   // bara Hela kretsen räknas: en egen kanal hindrar inte att den startas
             return new
             {
                 id = regionId, name = _regions.NameOf(regionId) ?? "", channels, invites,
@@ -482,7 +481,7 @@ namespace HpskSite.Controllers
                 limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel },
                 isModerator = viewer.IsBoardMember || viewer.IsClubAdmin,
                 reportsOpen = (viewer.IsBoardMember || viewer.IsClubAdmin) ? _store.OpenReportsForRegion(regionId).Count : 0,
-                canOpenRegion = !hasRegionChannel && (viewer.IsBoardMember || viewer.IsClubAdmin),
+                canOpenRegion = false,   // Stefan 2026-12-15: som förval finns bara Kretsstyrelsen. Hela kretsen erbjuds inte (en redan startad visas fortfarande).
                 canOpenBoard = viewer.IsBoardMember && _store.GetRegionKindChannel(regionId, "RegionBoard") == null,
             };
         }

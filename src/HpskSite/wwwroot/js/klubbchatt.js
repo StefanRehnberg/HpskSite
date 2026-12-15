@@ -203,7 +203,7 @@
             else {
                 if (!s.clubChannelOpened) out.push({ s: s, label: 'Hela klubben', logo: s.logoUrl, sub: 'Inte startad', note: s.canOpenClub ? 'Starta' : null });
                 if (s.canOpenBoard) out.push({ s: s, label: 'Styrelsen', logo: null, sub: 'Inte startad', note: 'Starta' });
-                if (s.regionOwner && s.region && s.region.available === false) out.push({ s: s, region: true, label: 'Hela kretsen', logo: null, sub: 'Kretsens avtal är inte godkänt', note: 'Godkänn' });
+                if (s.regionOwner && s.region && s.region.available === false) out.push({ s: s, region: true, label: 'Kretsens chatt', logo: null, sub: 'Kretsens avtal är inte godkänt', note: 'Godkänn' });
                 if (s.regionOwner && s.region && s.region.canOpenRegion) out.push({ s: s, region: true, label: 'Hela kretsen', logo: null, sub: 'Inte startad', note: 'Starta' });
                 if (s.regionOwner && s.region && s.region.canOpenBoard) out.push({ s: s, region: true, label: 'Kretsstyrelsen', logo: null, sub: 'Inte startad', note: 'Starta' });
             }
