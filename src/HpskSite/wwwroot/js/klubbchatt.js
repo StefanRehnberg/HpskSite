@@ -258,6 +258,8 @@
             (s.delegations || []).forEach(function (d) { todo.push({ label: 'Överlämning: ' + d.channelName, sub: multi ? s.clubName : '', name: 'overlamning', id: d.id, href: '#vy=overlamning&id=' + d.id, badge: 'Ny', warn: true }); });
             if (usable(s) && s.isModerator && s.reportsOpen > 0)
                 todo.push({ label: plural(s.reportsOpen, 'rapport', 'rapporter') + ' att behandla', sub: multi ? s.clubName : '', name: 'rapporter', club: s.clubId, href: '#vy=rapporter&club=' + s.clubId, badge: String(s.reportsOpen), warn: true });
+            if (s.regionOwner && s.region && s.region.isModerator && s.region.reportsOpen > 0)
+                todo.push({ label: plural(s.region.reportsOpen, 'rapport', 'rapporter') + ' att behandla', sub: s.region.name, name: 'kretsrapporter', club: s.clubId, href: '#vy=kretsrapporter&club=' + s.clubId, badge: String(s.region.reportsOpen), warn: true });
         });
         if (todo.length) { rail.appendChild(h('div', { class: 'kc-h', text: 'Att svara på' })); todo.forEach(function (o) { rail.appendChild(row(o)); }); }
 
@@ -304,6 +306,7 @@
     // ── Routning ───────────────────────────────────────────────────────────────────────────
     // Vilken klubb en vy hör till: ?club= i adressen, annars ur kanalen, inbjudan eller överlämningen som id:t pekar på.
     function clubOfView(v) {
+        if (v.name === 'kretsrapporter') { var ro = allStates().filter(function (s) { return s.regionOwner; })[0]; return ro ? ro.clubId : 0; }   // mejlets länk bär ingen klubb
         if (v.club && S.all[v.club]) return v.club;
         var hit = 0;
         allStates().forEach(function (s) {
@@ -352,7 +355,8 @@
         if (v.name === 'om') return viewAbout(v.id);
         if (v.name === 'egna') return viewClubChannels();
         if (v.name === 'oppna') return viewOpen();
-        if (v.name === 'rapporter') return viewReports();
+        if (v.name === 'rapporter') return viewReports(false);
+        if (v.name === 'kretsrapporter') return viewReports(true);
         if (v.name === 'rackvidd') return viewReach();
         viewListHint();
     }
@@ -1803,7 +1807,7 @@
             return JSON.stringify([x.available, x.access, x.clubChannelOpened, x.reportsOpen,
                 (x.invites || []).map(function (i) { return i.id; }), (x.delegations || []).map(function (d) { return d.id; }),
                 (x.channels || []).filter(function (c) { return !c.isRegion; }).map(function (c) { return [c.id, c.unread, c.mentioned, c.lastMessageId, c.memberCount, c.hasResponsible]; }),
-                x.region ? [x.region.canOpenRegion, x.region.canOpenBoard, (x.region.channels || []).map(function (c) { return [c.id, c.unread, c.lastMessageId]; })] : null,
+                x.region ? [x.region.canOpenRegion, x.region.canOpenBoard, x.region.reportsOpen, (x.region.channels || []).map(function (c) { return [c.id, c.unread, c.lastMessageId]; })] : null,
                 (x.existence || []).map(function (e) { return [e.id, e.hasResponsible, e.memberCount]; })]);
         }
         S.order.forEach(function (id) {
@@ -1858,17 +1862,18 @@
     // ── Rapporter (klubbens ansvariga) ─────────────────────────────────────────────────────
     var CAT = { Inappropriate: 'Olämpligt', Spam: 'Spam eller reklam', Serious: 'Olagligt eller allvarligt' };
 
-    function viewReports() {
+    function viewReports(region) {
         var body = $('kcBody'); clear(body);
-        $('kcTitle').textContent = 'Rapporter att behandla'; $('kcSub').textContent = S.st.clubName;
+        $('kcTitle').textContent = 'Rapporter att behandla'; $('kcSub').textContent = region && S.st.region ? S.st.region.name : S.st.clubName;
         body.appendChild(h('div', { class: 'text-center py-4' }, h('div', { class: 'spinner-border', role: 'status' })));
-        get('Reports', { clubId: S.st.clubId }).then(function (r) {
+        get(region ? 'RegionReports' : 'Reports', { clubId: S.st.clubId }).then(function (r) {
             clear(body);
             if (!r.success) { body.appendChild(card('Rapporterna kunde inte läsas', r.message)); return; }
-            S.st.reportsOpen = r.reports.length; renderRail();
+            if (region && S.st.region) S.st.region.reportsOpen = r.reports.length; else S.st.reportsOpen = r.reports.length;
+            renderRail();
             if (!r.reports.length) { body.appendChild(card('Inga rapporter just nu', 'När någon rapporterar ett inlägg dyker det upp här. Ni får också ett mejl.')); return; }
             var c = h('div', { class: 'kc-card' }, h('h2', null, 'Rapporter ', h('span', { class: 'kc-badge warn', text: String(r.reports.length) })),
-                h('p', { class: 'kc-help', text: 'Rapporter om inlägg i klubbens egna kanaler går till styrelsen.' }));
+                h('p', { class: 'kc-help', text: region ? 'Rapporter om inlägg i kretsens kanaler går till kretsstyrelsen.' : 'Rapporter om inlägg i klubbens egna kanaler går till styrelsen.' }));
             r.reports.forEach(function (x) {
                 c.appendChild(h('div', { class: 'kc-row flex-column flex-md-row align-items-stretch align-items-md-start' },
                     h('div', { style: 'min-width:0;flex:1' },

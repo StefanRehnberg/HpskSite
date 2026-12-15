@@ -42,8 +42,11 @@ namespace HpskSite.Controllers
 
             var escalated = _store.EscalatedReports().Select(r =>
             {
-                var clubId = _store.GetChannel(r.ChannelId)?.OwnerId ?? 0;
-                return new { id = r.Id, category = r.Category, clubId, clubName = clubId > 0 ? ClubName(clubId) : "", reportedDate = r.CreatedDate.ToString("yyyy-MM-dd HH:mm") };
+                var och = _store.GetChannel(r.ChannelId);
+                var clubId = och != null && och.OwnerType == "Club" ? och.OwnerId : 0;
+                // En kretskanals rapport har inget klubbid: namnet är kretsens.
+                var label = clubId > 0 ? ClubName(clubId) : och != null && och.OwnerType == "Region" ? (_regions.NameOf(och.OwnerId) ?? "") + " (krets)" : "";
+                return new { id = r.Id, category = r.Category, clubId, clubName = label, reportedDate = r.CreatedDate.ToString("yyyy-MM-dd HH:mm") };
             }).ToList();
 
             var run = _store.LastRun();

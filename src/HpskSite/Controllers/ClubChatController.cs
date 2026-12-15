@@ -427,6 +427,8 @@ namespace HpskSite.Controllers
             return new
             {
                 id = regionId, name = _regions.NameOf(regionId) ?? "", channels,
+                isModerator = viewer.IsBoardMember || viewer.IsClubAdmin,
+                reportsOpen = (viewer.IsBoardMember || viewer.IsClubAdmin) ? _store.OpenReportsForRegion(regionId).Count : 0,
                 canOpenRegion = !hasRegionChannel && (viewer.IsBoardMember || viewer.IsClubAdmin),
                 canOpenBoard = viewer.IsBoardMember && _store.GetRegionKindChannel(regionId, "RegionBoard") == null,
             };
@@ -674,8 +676,8 @@ namespace HpskSite.Controllers
             canEdit = ChatMessageRules.CanEdit(g.MemberId, r.AuthorMemberId, r.Kind, r.CreatedDate, DateTime.Now, r.DeletedDate != null, reported != null && reported.Contains(r.Id)) && ChatChannelRules.CanWrite(g.CF, g.VF),
             edited = r.EditedDate != null,
             editedDate = r.EditedDate?.ToString("yyyy-MM-dd HH:mm"),
-            // En kretskanal: Report och React är ännu inte genomgångna för kretsen (de svarar "finns inte"), så knapparna lovas inte.
-            canReport = r.Kind != "System" && r.AuthorMemberId != g.MemberId && g.Channel!.OwnerType == "Club",
+            canReport = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
+            // En kretskanal: React är ännu inte genomgången för kretsen (svarar "finns inte"), så knappen lovas inte.
             // Reaktioner (samma fem som nyheterna): bara antal, aldrig namn. Man reagerar på andras meddelanden, inte sina egna.
             canReact = r.Kind != "System" && r.AuthorMemberId != g.MemberId && g.Channel!.OwnerType == "Club",
             reactions = reactions == null ? new Dictionary<string, int>() : reactions.ByKind,
@@ -1001,7 +1003,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanReport = CanRead); aldrig det egna meddelandet")]
         public async Task<IActionResult> Report(int channelId, int messageId, string category, string? comment)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (!ChatChannelRules.CanReport(g.CF, g.VF)) return NotFoundJson();
             if (!ChatMessageRules.IsKnownCategory(category)) return Fail("Välj en orsak.");
@@ -1015,16 +1017,70 @@ namespace HpskSite.Controllers
             if (outcome == ChatStore.ReportOutcome.NotFound) return Fail("Meddelandet finns inte.", "notfound");
             if (outcome == ChatStore.ReportOutcome.AlreadyReported) return Json(new { success = true, already = true });
 
-            var clubId = g.Channel!.OwnerId;
+            var clubId = g.Channel!.OwnerId;   // klubbens eller kretsens id, efter kanalens ägare (OwnerOf)
+            var owner = OwnerOf(g.Channel);
             // Mejlet efter att skrivningen gjorts; ett misslyckat mejl är aldrig ett fel för den som rapporterar (rapporten ligger kvar i kön).
             try
             {
-                var rep = _store.OpenReportsForClub(clubId).OrderByDescending(r => r.Id).FirstOrDefault(r => r.MessageId == messageId && r.ReporterMemberId == g.MemberId)
+                var open = owner.Type == ChatOwnerType.Region ? _store.OpenReportsForRegion(clubId) : _store.OpenReportsForClub(clubId);
+                var rep = open.OrderByDescending(r => r.Id).FirstOrDefault(r => r.MessageId == messageId && r.ReporterMemberId == g.MemberId)
                           ?? _store.EscalatedReports().OrderByDescending(r => r.Id).FirstOrDefault(r => r.MessageId == messageId && r.ReporterMemberId == g.MemberId);
-                if (rep != null) await _alerts.ReportedAsync(clubId, ClubName(clubId), rep.Id, category, ChatUrl(clubId, "rapporter"));
+                if (rep != null) await _alerts.ReportedAsync(owner, OwnerNameOf(g.Channel), rep.Id, category, OwnerReportsUrl(g.Channel));
             }
             catch { /* loggas i tjänsten */ }
             return Json(new { success = true, serious = ChatMessageRules.GoesStraightToSiteAdmin(category), dueDays = ChatMessageRules.ReportDueDays });
+        }
+
+        private static ChatOwner OwnerOf(ChatChannelRow ch) => ch.OwnerType == "Region" ? ChatOwner.Region(ch.OwnerId) : ChatOwner.Club(ch.OwnerId);
+
+        private string OwnerNameOf(ChatChannelRow ch) => ch.OwnerType == "Region" ? (_regions.NameOf(ch.OwnerId) ?? "") : ClubName(ch.OwnerId);
+
+        /// <summary>Länk till rapportvyn för kanalens ägare. Kretsens länk bär ingen klubb (mottagarna är med i olika klubbar); sidan väljer kretsens sektion själv.</summary>
+        private string OwnerReportsUrl(ChatChannelRow ch)
+            => ch.OwnerType == "Region" ? Request.PublicBase() + "/klubbchatt#vy=kretsrapporter" : ChatUrl(ch.OwnerId, "rapporter");
+
+        /// <summary>Kretsens ansvariga: ledamot i kretsstyrelsen eller kretsens EGEN administratör (aldrig sajt- eller klubbadmin), med chattillgång och öppen kretschatt.</summary>
+        private async Task<(IActionResult? Error, int MemberId, ChatViewer? Viewer)> RegionModeratorAsync(int regionId)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return (Fail("Logga in.", "login"), 0, null);
+            var owner = ChatOwner.Region(regionId);
+            if (await _availability.AvailabilityAsync(owner) != ChatAvailability.Available) return (Fail("Kretschatten är inte öppen.", "unavailable"), 0, null);
+            var v = await _actors.ResolveAsync(memberId, owner);
+            if (v == null || v.Access != ChatAccessDecision.Allowed || !(v.IsBoardMember || v.IsClubAdmin))
+                return (Fail("Bara kretsens ansvariga ser rapporterna.", "denied"), 0, null);
+            return (null, memberId, v);
+        }
+
+        /// <summary>Kretsens öppna rapporter. Kretsen härleds ur en av anroparens egna klubbar (som OpenRegionChannel), aldrig ur ett id i anropet.</summary>
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("inloggad; ledamot i kretsstyrelsen eller kretsens egen administratör; ChatAccess mot kretsen; kretsen härleds ur anroparens klubb")]
+        public async Task<IActionResult> RegionReports(int clubId)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId == 0) return Fail("Logga in.", "login");
+            var clubs = _props.Read(new[] { "primaryClubId", "memberClubIds" }, new[] { memberId }).FirstOrDefault()?.AllClubIds ?? new List<int>();
+            var regionId = clubs.Contains(clubId) ? _regions.RegionOfClub(clubId) : 0;
+            if (regionId <= 0) return Fail("Bara kretsens ansvariga ser rapporterna.", "denied");
+            var (err, _, _) = await RegionModeratorAsync(regionId);
+            if (err != null) return err;
+            var now = DateTime.Now;
+            var rows = _store.OpenReportsForRegion(regionId);
+            var channels = rows.Select(r => r.ChannelId).Distinct().ToDictionary(id => id, id => _store.GetChannel(id));
+            return Json(new
+            {
+                success = true,
+                reports = rows.Select(r =>
+                {
+                    var rch = channels[r.ChannelId];
+                    var names = rch == null ? (_ => (string?)null) : MentionNames(rch, new[] { r.BodySnapshot });
+                    return new
+                    {
+                        id = r.Id, category = r.Category, body = ChatMentionRules.Render(r.BodySnapshot, names), authorName = r.AuthorName, channelId = r.ChannelId, channelName = rch?.Name ?? "",
+                        reportedDate = r.CreatedDate.ToString("yyyy-MM-dd"), daysLeft = ChatMessageRules.DaysLeft(r.DueDate, now), hasImage = false, comment = r.Comment,
+                    };
+                }),
+            });
         }
 
         private async Task<(IActionResult? Error, int MemberId, ChatViewer? Viewer)> ClubModeratorAsync(int clubId)
@@ -1192,7 +1248,7 @@ namespace HpskSite.Controllers
             if (report == null) return Fail("Rapporten finns inte.", "notfound");
             var ch = _store.GetChannel(report.ChannelId);
             if (ch == null) return Fail("Rapporten finns inte.", "notfound");
-            var (err, memberId, _) = await ClubModeratorAsync(ch.OwnerId);
+            var (err, memberId, _) = ch.OwnerType == "Region" ? await RegionModeratorAsync(ch.OwnerId) : await ClubModeratorAsync(ch.OwnerId);
             if (err != null) return err;
             if (report.State != "Open") return Fail("Rapporten är redan behandlad eller har gått vidare till pistol.nu.", "notfound");
             return _store.HandleReport(reportId, memberId, remove) ? Json(new { success = true }) : Fail("Rapporten finns inte.", "notfound");
@@ -1245,9 +1301,9 @@ namespace HpskSite.Controllers
             var r = _store.GetReport(reportId);
             var ch = r == null ? null : _store.GetChannel(r.ChannelId);
             if (r == null || ch == null) return Fail("Rapporten finns inte.", "notfound");
-            _store.AuditSupportRead(ch.OwnerId, memberId, reportId);
-            try { await _alerts.SupportReadAsync(ch.OwnerId, ClubName(ch.OwnerId), reportId, ChatUrl(ch.OwnerId, "rapporter")); } catch { /* loggas i tjänsten */ }
-            return Json(new { success = true, body = ChatMentionRules.Render(r.BodySnapshot, MentionNames(ch.OwnerId, new[] { r.BodySnapshot })), authorName = r.AuthorName, category = r.Category, comment = r.Comment, state = r.State, hasImage = r.ImageId != null });
+            _store.AuditSupportRead(ch.OwnerId, memberId, reportId, ch.OwnerType);
+            try { await _alerts.SupportReadAsync(OwnerOf(ch), OwnerNameOf(ch), reportId, OwnerReportsUrl(ch)); } catch { /* loggas i tjänsten */ }
+            return Json(new { success = true, body = ChatMentionRules.Render(r.BodySnapshot, MentionNames(ch, new[] { r.BodySnapshot })), authorName = r.AuthorName, category = r.Category, comment = r.Comment, state = r.State, hasImage = r.ImageId != null });
         }
 
         [HttpPost]

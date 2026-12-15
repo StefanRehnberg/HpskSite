@@ -20,11 +20,19 @@ namespace HpskSite.Services.Chat
         private readonly EmailService _email;
         private readonly RateCounterService _rate;
         private readonly ILogger<ChatAlerts> _logger;
+        private readonly IChatRegionDirectory _regions;
 
-        public ChatAlerts(IMemberService members, IUmbracoDatabaseFactory factory, BoardWorkService work, EmailService email, RateCounterService rate, ILogger<ChatAlerts> logger)
+        public ChatAlerts(IMemberService members, IUmbracoDatabaseFactory factory, BoardWorkService work, EmailService email, RateCounterService rate, IChatRegionDirectory regions, ILogger<ChatAlerts> logger)
         {
-            _members = members; _factory = factory; _work = work; _email = email; _rate = rate; _logger = logger;
+            _members = members; _factory = factory; _work = work; _email = email; _rate = rate; _regions = regions; _logger = logger;
         }
+
+        private static bool IsRegion(ChatOwner o) => o.Type == ChatOwnerType.Region;
+        private static string ChatWord(ChatOwner o) => IsRegion(o) ? "kretschatten" : "klubbchatten";
+
+        /// <summary>De ansvariga för en ägare: klubbens styrelse/admin eller kretsens styrelse/kretsadmin.</summary>
+        public IReadOnlyList<(string Name, string Email)> ResponsibleRecipients(ChatOwner o)
+            => IsRegion(o) ? ResponsibleRecipients(o.Id, _regions.CodeOf(o.Id)) : ResponsibleRecipients(o.Id);
 
         /// <summary>Styrelsens ledamöter med e-post; saknas styrelsen: klubbens egna administratörer.</summary>
         public IReadOnlyList<(string Name, string Email)> ResponsibleRecipients(int clubId)
@@ -78,18 +86,22 @@ namespace HpskSite.Services.Chat
         }
 
         /// <summary>En ny rapport: styrelsen alltid, sajtadmin dessutom när den är allvarlig.</summary>
-        public async Task ReportedAsync(int clubId, string clubName, int reportId, string category, string chatUrl)
+        public Task ReportedAsync(int clubId, string clubName, int reportId, string category, string chatUrl)
+            => ReportedAsync(ChatOwner.Club(clubId), clubName, reportId, category, chatUrl);
+
+        public async Task ReportedAsync(ChatOwner owner, string clubName, int reportId, string category, string chatUrl)
         {
             var serious = ChatMessageRules.GoesStraightToSiteAdmin(category);
-            await SendAsync(ResponsibleRecipients(clubId), clubId, clubName, $"chat-report:{reportId}:board",
-                serious ? "Ett inlägg i klubbchatten har rapporterats som allvarligt" : "Ett inlägg i klubbchatten har rapporterats",
+            var word = ChatWord(owner);
+            await SendAsync(ResponsibleRecipients(owner), owner.Id, clubName, $"chat-report:{reportId}:board",
+                serious ? $"Ett inlägg i {word} har rapporterats som allvarligt" : $"Ett inlägg i {word} har rapporterats",
                 new List<string>
                 {
                     serious
                         ? "Ett inlägg har rapporterats som olagligt eller allvarligt. Det är dolt för alla i kanalen och har gått till pistol.nu för granskning."
                         : $"Ett inlägg har rapporterats. Ni har {ChatMessageRules.ReportDueDays} dagar på er att behandla rapporten innan den går vidare till pistol.nu.",
-                    "Öppna klubbchatten och titta under Rapporter. Den som rapporterade syns inte för författaren.",
-                }, chatUrl, "Öppna klubbchatten", clubReply: true);
+                    $"Öppna {word} och titta under Rapporter. Den som rapporterade syns inte för författaren.",
+                }, chatUrl, IsRegion(owner) ? "Öppna kretschatten" : "Öppna klubbchatten", clubReply: true, ownerType: IsRegion(owner) ? HpskSite.Models.DocumentOwnerType.Region : HpskSite.Models.DocumentOwnerType.Club);
             if (serious) await NotifySiteAdminsAsync(clubName, reportId, "allvarlig", chatUrl);
         }
 
@@ -98,12 +110,15 @@ namespace HpskSite.Services.Chat
 
         /// <summary>Sajtadmin har öppnat en rapport i stödläge: klubbens ansvariga får veta (åtkomsten är loggad i SiteAudit).</summary>
         public Task SupportReadAsync(int clubId, string clubName, int reportId, string chatUrl)
-            => SendAsync(ResponsibleRecipients(clubId), clubId, clubName, $"chat-report:{reportId}:support", "pistol.nu har läst ett rapporterat inlägg i klubbchatten",
+            => SupportReadAsync(ChatOwner.Club(clubId), clubName, reportId, chatUrl);
+
+        public Task SupportReadAsync(ChatOwner owner, string clubName, int reportId, string chatUrl)
+            => SendAsync(ResponsibleRecipients(owner), owner.Id, clubName, $"chat-report:{reportId}:support", $"pistol.nu har läst ett rapporterat inlägg i {ChatWord(owner)}",
                 new List<string>
                 {
-                    "En administratör på pistol.nu har öppnat ett rapporterat inlägg i klubbchatten för granskning. Åtkomsten har loggats tillsammans med en angiven orsak.",
+                    $"En administratör på pistol.nu har öppnat ett rapporterat inlägg i {ChatWord(owner)} för granskning. Åtkomsten har loggats tillsammans med en angiven orsak.",
                     "Det är bara rapporterade inlägg som kan öppnas på det här sättet.",
-                }, chatUrl, "Öppna klubbchatten", clubReply: true);
+                }, chatUrl, IsRegion(owner) ? "Öppna kretschatten" : "Öppna klubbchatten", clubReply: true, ownerType: IsRegion(owner) ? HpskSite.Models.DocumentOwnerType.Region : HpskSite.Models.DocumentOwnerType.Club);
 
         private Task NotifySiteAdminsAsync(string clubName, int reportId, string why, string chatUrl)
             => SendAsync(SiteAdminRecipients(), 0, clubName, $"chat-report:{reportId}:admin", $"Chattrapport väntar på pistol.nu: {clubName}",
@@ -239,13 +254,13 @@ namespace HpskSite.Services.Chat
         }
 
         private async Task SendAsync(IReadOnlyList<(string Name, string Email)> to, int clubId, string clubName, string claimKey, string subject,
-            List<string> paragraphs, string url, string linkLabel, bool clubReply)
+            List<string> paragraphs, string url, string linkLabel, bool clubReply, int ownerType = HpskSite.Models.DocumentOwnerType.Club)
         {
             if (to.Count == 0 || !_rate.TryClaimOnce(claimKey, TimeSpan.FromDays(1))) return;
             var replyTo = MailReplyTo.SiteAdmin;
             if (clubReply)
             {
-                var (orgName, orgEmail) = _work.OwnerContact(HpskSite.Models.DocumentOwnerType.Club, clubId);
+                var (orgName, orgEmail) = _work.OwnerContact(ownerType, clubId);
                 if (orgEmail != null) replyTo = MailReplyTo.FromClub(orgName, orgEmail);
             }
             foreach (var (name, email) in to.Take(MailLimits.MaxRecipientsPerSend))

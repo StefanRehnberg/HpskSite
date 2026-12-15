@@ -173,7 +173,7 @@ namespace HpskSite.Controllers
                 var report = _store.GetReport(reportId);
                 var ch = report == null ? null : _store.GetChannel(report.ChannelId);
                 if (report?.ImageId == null || ch == null) return NotFound();
-                _store.AuditSupportRead(ch.OwnerId, memberId, reportId);
+                _store.AuditSupportRead(ch.OwnerId, memberId, reportId, ch.OwnerType);
                 return await ServeReportImageAsync(report.ImageId.Value, t == 1);
             }
             catch (Exception ex) { _logger.LogError(ex, "Chat/AdminReportImage {Id} kunde inte prövas — svarar 404", reportId); return NotFound(); }

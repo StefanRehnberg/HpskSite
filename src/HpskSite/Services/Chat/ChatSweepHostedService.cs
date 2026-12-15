@@ -106,8 +106,9 @@ namespace HpskSite.Services.Chat
                 {
                     var ch = store.GetChannel(r.ChannelId);
                     if (ch == null) continue;
-                    var name = work.OwnerContact(HpskSite.Models.DocumentOwnerType.Club, ch.OwnerId).Name;
-                    try { await alerts.EscalatedAsync(ch.OwnerId, name, r.Id, baseUrl + "/klubbchatt?clubId=" + ch.OwnerId); }
+                    var isRegion = ch.OwnerType == "Region";
+                    var name = work.OwnerContact(isRegion ? HpskSite.Models.DocumentOwnerType.Region : HpskSite.Models.DocumentOwnerType.Club, ch.OwnerId).Name;
+                    try { await alerts.EscalatedAsync(ch.OwnerId, name, r.Id, isRegion ? baseUrl + "/klubbchatt#vy=kretsrapporter" : baseUrl + "/klubbchatt?clubId=" + ch.OwnerId); }
                     catch (Exception ex) { _logger.LogWarning(ex, "Mejl om eskalerad chattrapport {ReportId} misslyckades.", r.Id); }
                 }
             }

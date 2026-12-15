@@ -673,6 +673,15 @@ SELECT r.* FROM ClubChatReport r JOIN ClubChannel c ON c.Id = r.ChannelId
  WHERE c.OwnerType = N'Club' AND c.OwnerId = @0 AND r.State = N'Open' ORDER BY r.Id", clubId);
         }
 
+        /// <summary>Öppna rapporter för en krets kanaler (kretsstyrelsens kö).</summary>
+        public List<ChatReportRow> OpenReportsForRegion(int regionId)
+        {
+            using var db = _open();
+            return db.Fetch<ChatReportRow>(@"
+SELECT r.* FROM ClubChatReport r JOIN ClubChannel c ON c.Id = r.ChannelId
+ WHERE c.OwnerType = N'Region' AND c.OwnerId = @0 AND r.State = N'Open' ORDER BY r.Id", regionId);
+        }
+
         public ChatReportRow? GetReport(int reportId)
         {
             using var db = _open();
@@ -712,11 +721,11 @@ COMMIT TRANSACTION;", reportId, remove ? "Removed" : "Kept", byMemberId, r.Messa
         }
 
         /// <summary>Sajtadmins läsning av en rapport loggas i SiteAudit (append-only, bär aldrig text) som stödläge: ActedAsSupport = 1.</summary>
-        public void AuditSupportRead(int clubId, int actorMemberId, int reportId)
+        public void AuditSupportRead(int ownerId, int actorMemberId, int reportId, string ownerType = "Club")
         {
             using var db = _open();
-            db.Execute("INSERT INTO dbo.SiteAudit (OwnerType, OwnerId, ActorMemberId, ActedAsSupport, ObjectKind, ObjectId, Action, CreatedDate) VALUES (N'Club', @0, @1, 1, N'chat-report', @2, N'chat-report-read', SYSDATETIME())",
-                clubId, actorMemberId, reportId);
+            db.Execute("INSERT INTO dbo.SiteAudit (OwnerType, OwnerId, ActorMemberId, ActedAsSupport, ObjectKind, ObjectId, Action, CreatedDate) VALUES (@3, @0, @1, 1, N'chat-report', @2, N'chat-report-read', SYSDATETIME())",
+                ownerId, actorMemberId, reportId, ownerType);
         }
 
         /// <summary>Allvarliga/eskalerade rapporter som väntar på sajtadmin (inget är behandlat än).</summary>
