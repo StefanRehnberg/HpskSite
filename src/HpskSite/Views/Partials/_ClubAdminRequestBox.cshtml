@@ -1,0 +1,96 @@
+@*
+    "Be om adminrättigheter" — medlemmens ruta på klubbens egen sida (bara för klubbens medlemmar).
+
+    Modellen (int) = klubbens id. Data: GET ClubAdminRequest/Status. Rutan finns bara när klubben INTE har någon aktiv admin
+    (ingen har varit inne de senaste 30 dagarna) — i en klubb med en aktiv admin frågar man admin direkt, och då visas ingenting alls
+    (Stefans beslut 2026-12-16: en knapp där vore bara irriterande). Rutan döljer sig själv i alla andra lägen, även vid fel.
+    Läget: can-request (knappen) · pending (väntar, Dra tillbaka). Servern avgör — knappen är aldrig ensam om att hålla någon ute.
+
+    ⚠️ Dialogen har data-bs-backdrop="static" — aldrig confirm()/prompt()/alert().
+*@
+@{
+    int carBoxClubId = Model is int bid ? bid : 0;
+}
+@await Html.PartialAsync("_HtmlEscape")
+<div class="card mb-4 border-warning-subtle d-none" id="carbCard" data-club-id="@carBoxClubId">
+    @Html.AntiForgeryToken()
+    <div class="card-header bg-warning-subtle py-2">
+        <span class="fw-semibold"><i class="bi bi-person-gear me-2"></i>Klubben saknar en aktiv admin</span>
+    </div>
+    <div class="card-body py-2">
+        <div id="carbMessage" role="status"></div>
+        <div id="carbBody"></div>
+    </div>
+</div>
+<div class="modal fade" id="carbModal" tabindex="-1" aria-labelledby="carbModalTitle" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="carbModalTitle">Be om adminrättigheter</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted">Klubbens och kretsens admin får ett mejl och avgör förfrågan. Du blir admin först när någon godkänt den.</p>
+                <label class="form-label small" for="carbText">Varför behöver du rollen? (frivilligt)</label>
+                <textarea class="form-control mb-3" id="carbText" rows="3" maxlength="1000" placeholder="Till exempel: Jag är ny kassör i klubben."></textarea>
+                <div class="d-flex gap-2 justify-content-end">
+                    <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Avbryt</button>
+                    <button class="btn btn-primary" type="button" id="carbSend">Skicka förfrågan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    const card = document.getElementById('carbCard');
+    if (!card) return;
+    const CLUB = +card.getAttribute('data-club-id') || 0;
+    const modalEl = document.getElementById('carbModal');
+    if (modalEl.parentNode !== document.body) document.body.appendChild(modalEl);
+    const modal = () => bootstrap.Modal.getOrCreateInstance(modalEl);
+    const $ = id => document.getElementById(id);
+    const esc = s => window.hpskEsc(s == null ? '' : String(s));
+    const base = '/umbraco/surface/ClubAdminRequest/';
+    const token = () => card.querySelector('input[name="__RequestVerificationToken"]').value;
+    const post = (action, params) => fetch(base + action, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token() },
+        body: new URLSearchParams(params).toString()
+    }).then(r => r.json());
+    function say(msg, ok) { const el = $('carbMessage'); el.className = 'alert ' + (ok ? 'alert-success' : 'alert-warning') + ' py-2'; el.textContent = msg; }
+
+    function load() {
+        return fetch(base + 'Status?clubId=' + CLUB, { credentials: 'same-origin' }).then(r => r.json()).then(d => {
+            if (!d.success || (d.state !== 'can-request' && d.state !== 'pending')) { card.classList.add('d-none'); return; }
+            card.classList.remove('d-none');
+            if (d.state === 'pending') {
+                $('carbBody').innerHTML = '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><div>'
+                    + 'Du bad om adminrättigheter den ' + esc(d.open.createdAt) + '. Du får ett mejl när förfrågan är avgjord.</div>'
+                    + '<button class="btn btn-outline-secondary btn-sm" type="button" data-carb="withdraw" data-id="' + d.open.id + '">Dra tillbaka</button></div>';
+            } else {
+                $('carbBody').innerHTML = '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><div>'
+                    + 'Ingen av klubbens admin har varit inne de senaste ' + esc(d.inactiveDays) + ' dagarna. Behöver du adminrättigheter, till exempel som kassör eller styrelsemedlem, kan du be om dem.</div>'
+                    + '<button class="btn btn-primary btn-sm" type="button" data-carb="ask">Be om adminrättigheter</button></div>';
+            }
+        }).catch(() => { card.classList.add('d-none'); });   // rutan är en bonus: ett fel ska aldrig störa sidan
+    }
+    document.addEventListener('click', ev => {
+        const t = ev.target.closest('[data-carb], #carbSend');
+        if (!t || (!card.contains(t) && !modalEl.contains(t))) return;
+        if (t.id === 'carbSend') {
+            t.disabled = true;   // dubbelklick: ett anrop (servern har dessutom ett unikt index på en öppen förfrågan)
+            post('Submit', { clubId: CLUB, message: $('carbText').value })
+                .then(d => { modal().hide(); $('carbText').value = ''; t.disabled = false; say(d.message || '', !!d.success); load(); })
+                .catch(() => { t.disabled = false; modal().hide(); say('Något gick fel. Ladda om sidan och försök igen.', false); });
+            return;
+        }
+        if (t.dataset.carb === 'ask') { modal().show(); return; }
+        if (t.dataset.carb === 'withdraw') {
+            t.disabled = true;
+            post('Withdraw', { id: t.dataset.id }).then(d => { say(d.message || '', !!d.success); load(); }).catch(() => { t.disabled = false; });
+        }
+    });
+    load();
+})();
+</script>

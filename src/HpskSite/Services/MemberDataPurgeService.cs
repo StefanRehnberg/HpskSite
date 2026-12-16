@@ -65,6 +65,8 @@ namespace HpskSite.Services
             ("MemberNotificationPreference", "MemberId"),
             // Klubbchatten: läsmarkör/tystning och medlemskap i egna kanaler är uppgifter om personen och har inget värde utan den → hård radering (surrogat-Id + unikt index: sammanslagningen tar krockar rad för rad).
             ("ChannelReadMarker",            "MemberId"),
+            // Förfrågan om klubbadmin (2026-12-16): medlemmens egna förfrågningar är uppgifter om personen. Surrogat-Id; det filtrerade unika indexet (ClubId, MemberId, bara Open) tar krockar rad för rad.
+            ("ClubAdminRequest",             "MemberId"),
             ("ClubChannelMember",            "MemberId"),
             // Klubbchatten: en reaktion (gilla) är en uppgift om personen och har inget värde utan den → hård radering (unikt (MessageId, MemberId): sammanslagningen tar krockar rad för rad).
             ("ClubChatReaction",             "MemberId"),
@@ -294,6 +296,8 @@ namespace HpskSite.Services
             ("CompetitionCall",                      "AwardedByMemberId",     "UpdatedAt = UpdatedAt"),
             ("CompetitionCall",                      "DateChangedByMemberId", "UpdatedAt = UpdatedAt"),
             ("CompetitionCallEvent",                 "ByMemberId",            "ByName = N'Borttagen medlem'"),
+            // Förfrågan om klubbadmin: den som avgjorde släpps, raden (och dess utfall) står kvar för medlemmen som bad.
+            ("ClubAdminRequest",                     "DecidedByMemberId",     "DecidedByName = N'Borttagen medlem'"),
             // Klubbens önskemål (F3): kontaktpersonen och den som skrev in det åt klubben är uppgifter om personer; anteckningen kan nämna namn.
             ("CompetitionCallWish",                  "ContactMemberId",       "Note = NULL"),
             ("CompetitionCallWish",                  "RegisteredByMemberId",  "UpdatedAt = UpdatedAt"),

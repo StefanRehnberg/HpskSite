@@ -71,6 +71,9 @@
         </div>
     </div>
 
+    @* Förfrågan om klubbadmin: alla klubbar den inloggade får avgöra (sajtadmin: alla, kretsadmin: kretsens). Döljer sig själv när inget väntar. *@
+    @await Html.PartialAsync("_ClubAdminRequestsCard", 0)
+
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h4>Användare</h4>
         <div>

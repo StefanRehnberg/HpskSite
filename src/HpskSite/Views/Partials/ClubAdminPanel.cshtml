@@ -572,6 +572,9 @@
                 </div>
             </div>
 
+            @* Förfrågan om klubbadmin: medlemmar som ber om rollen när klubben saknar en aktiv admin. Döljer sig själv när inget väntar. *@
+            @await Html.PartialAsync("_ClubAdminRequestsCard", clubId)
+
             <div id="clubMembersTableContainer">
                 <div class="text-center py-4">
                     <div class="spinner-border" role="status">

@@ -185,6 +185,8 @@ window.currentClubId = clubId;
                     @* Klubbprogrammet F7: "Nu söker vi tävlingsledare" — bara för klubbens medlemmar, döljer sig själv när inget söks. *@
                     @if (isClubMember)
                     {
+                        @* Förfrågan om klubbadmin: rutan finns bara när klubben saknar en aktiv admin (30 dagar); döljer sig själv annars. *@
+                        @await Html.PartialAsync("_ClubAdminRequestBox", (int)clubId)
                         @await Html.PartialAsync("_ManagerSeekingBox", (int)clubId)
                     }
                     @await Html.PartialAsync("_SitePageSlots", ("home", "before"))

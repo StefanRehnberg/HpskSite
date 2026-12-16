@@ -1,0 +1,119 @@
+@*
+    Förfrågningar om klubbadmin — kortet för DEM SOM AVGÖR (klubbens admin, kretsens admin, sajtadmin).
+
+    Modellen (int) = klubbens id när kortet sitter i klubbens adminpanel (bara den klubbens rader), 0 på administrationssidan (alla klubbar
+    den inloggade får avgöra). Servern prövar behörigheten per förfrågan (IsClubAdminForClub för förfrågans EGEN klubb); kortet döljer sig
+    själv när inget väntar eller när den inloggade inte får avgöra något.
+
+    Formen är "Väntande godkännanden" i UserManagement: gul ram, gul rubrik. Godkänn/Avslå öppnar en liten dialog (data-bs-backdrop="static")
+    med en frivillig kommentar — aldrig confirm()/prompt()/alert().
+*@
+@{
+    int carClubId = Model is int cid ? cid : 0;
+}
+@await Html.PartialAsync("_HtmlEscape")
+<div class="card mb-3 border-warning d-none" id="carCard" data-club-id="@carClubId">
+    @Html.AntiForgeryToken()
+    <div class="card-header bg-warning text-dark">
+        <h5 class="mb-0">
+            <i class="bi bi-person-gear"></i>
+            Förfrågningar om klubbadmin
+            <span class="badge bg-dark ms-2" id="carCount">0</span>
+        </h5>
+    </div>
+    <div class="card-body">
+        <small class="text-muted d-block mb-2">En medlem i en klubb utan aktiv admin (ingen har varit inne de senaste 30 dagarna) ber om adminrättigheter. Personen blir admin först när du godkänner.</small>
+        <div id="carMessage" role="status"></div>
+        <div id="carBody"></div>
+    </div>
+</div>
+<div class="modal fade" id="carModal" tabindex="-1" aria-labelledby="carModalTitle" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="carModalTitle"></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body" id="carModalBody"></div>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    const card = document.getElementById('carCard');
+    if (!card) return;
+    const FILTER_CLUB = +card.getAttribute('data-club-id') || 0;
+    const modalEl = document.getElementById('carModal');
+    if (modalEl.parentNode !== document.body) document.body.appendChild(modalEl);
+    const modal = () => bootstrap.Modal.getOrCreateInstance(modalEl);
+    const $ = id => document.getElementById(id);
+    const esc = s => window.hpskEsc(s == null ? '' : String(s));
+    const base = '/umbraco/surface/ClubAdminRequest/';
+    let rows = {};
+
+    const token = () => card.querySelector('input[name="__RequestVerificationToken"]').value;
+    const post = (action, params) => fetch(base + action, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token() },
+        body: new URLSearchParams(params).toString()
+    }).then(r => r.json());
+    function say(msg, ok) { const el = $('carMessage'); el.className = 'alert ' + (ok ? 'alert-success' : 'alert-warning') + ' py-2'; el.textContent = msg; }
+
+    function load() {
+        return fetch(base + 'Pending' + (FILTER_CLUB ? '?clubId=' + FILTER_CLUB : ''), { credentials: 'same-origin' })
+            .then(r => r.json()).then(d => {
+                if (!d.success || !d.data || !d.data.length) { card.classList.add('d-none'); $('carBody').innerHTML = ''; return; }
+                rows = {}; d.data.forEach(r => rows[r.id] = r);
+                $('carCount').textContent = d.data.length;
+                card.classList.remove('d-none');
+                render(d.data);
+            }).catch(() => { card.classList.add('d-none'); });   // en bonus: ett fel ska aldrig störa sidan
+    }
+    function admins(r) {
+        if (!r.admins || !r.admins.length) return 'Klubben har ingen admin.';
+        return 'Klubbens admin: ' + r.admins.map(a => esc(a.name) + ' (senast sedd ' + esc(a.lastSeen) + ')').join(', ');
+    }
+    function render(list) {
+        let html = '<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>'
+            + '<th>Person</th><th class="d-none d-md-table-cell">Ställd</th><th class="text-end">Åtgärder</th></tr></thead><tbody>';
+        list.forEach(r => {
+            html += '<tr><td><strong>' + esc(r.memberName) + '</strong>'
+                + (FILTER_CLUB ? '' : ' <span class="text-muted">· ' + esc(r.clubName) + '</span>')
+                + (r.message ? '<div class="small fst-italic text-muted">' + esc(r.message) + '</div>' : '')
+                + '<div class="small text-muted">' + admins(r) + '</div>'
+                + '<div class="small text-muted d-md-none">' + esc(r.createdAt) + '</div></td>'
+                + '<td class="d-none d-md-table-cell text-nowrap">' + esc(r.createdAt) + '</td>'
+                + '<td class="text-end text-nowrap"><button type="button" class="btn btn-sm btn-primary" data-car="approve" data-id="' + r.id + '">Godkänn…</button> '
+                + '<button type="button" class="btn btn-sm btn-outline-secondary" data-car="reject" data-id="' + r.id + '">Avslå…</button></td></tr>';
+        });
+        $('carBody').innerHTML = html + '</tbody></table></div>';
+    }
+    function dialog(kind, r) {
+        const approve = kind === 'approve';
+        $('carModalTitle').textContent = approve ? 'Godkänn förfrågan' : 'Avslå förfrågan';
+        $('carModalBody').innerHTML = '<p>' + (approve
+            ? '<b>' + esc(r.memberName) + '</b> blir klubbadmin för <b>' + esc(r.clubName) + '</b> direkt och får ett mejl.'
+            : '<b>' + esc(r.memberName) + '</b> får ett mejl om att förfrågan avslagits.') + '</p>'
+            + '<label class="form-label small" for="carNote">Kommentar till ' + esc(r.memberName) + ' (frivillig)</label>'
+            + '<textarea class="form-control mb-3" id="carNote" rows="3" maxlength="500"></textarea>'
+            + '<div class="d-flex gap-2 justify-content-end"><button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Avbryt</button>'
+            + '<button class="btn btn-primary" type="button" id="carDo" data-kind="' + kind + '" data-id="' + r.id + '">' + (approve ? 'Godkänn' : 'Avslå') + '</button></div>';
+        modal().show();
+    }
+    document.addEventListener('click', ev => {
+        const t = ev.target.closest('[data-car], #carDo');
+        if (!t || (!card.contains(t) && !modalEl.contains(t))) return;
+        if (t.id === 'carDo') {
+            t.disabled = true;   // dubbelklick: ett anrop (servern är dessutom idempotent via villkorat UPDATE)
+            const note = ($('carNote') || {}).value || '';
+            post(t.dataset.kind === 'approve' ? 'Approve' : 'Reject', { id: t.dataset.id, note })
+                .then(d => { modal().hide(); say(d.message || (d.success ? 'Klart.' : 'Något gick fel.'), !!d.success); load(); })
+                .catch(() => { t.disabled = false; say('Något gick fel. Ladda om sidan och försök igen.', false); modal().hide(); });
+            return;
+        }
+        const r = rows[+t.dataset.id];
+        if (r) dialog(t.dataset.car, r);
+    });
+    load();
+})();
+</script>
