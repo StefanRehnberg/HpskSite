@@ -1,0 +1,8 @@
+{
+  "name": "hpsk-emoji-data",
+  "private": true,
+  "type": "module",
+  "description": "Bygger wwwroot/js/emoji-sv.json (emojibiblioteket i chattens reaktioner) ur emojibase-data. Kör: npm install && npm run build",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "emojibase-data": "16.0.3" }
+}

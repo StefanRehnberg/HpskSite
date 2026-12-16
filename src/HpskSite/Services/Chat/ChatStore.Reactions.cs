@@ -4,7 +4,8 @@ using Microsoft.Data.SqlClient;
 namespace HpskSite.Services.Chat
 {
     /// <summary>
-    /// Reaktionerna på ett chattmeddelande: samma fem som nyheterna och Träningsmatcherna (<see cref="SitePostReactionKinds"/>, hjärtat är "gilla"). Samma regler som nyheternas:
+    /// Reaktionerna på ett chattmeddelande: de fem som nyheterna och Träningsmatcherna har (<see cref="SitePostReactionKinds"/>, hjärtat är "gilla") och, i chatten, vilken emoji som helst
+    /// (<see cref="ChatReactionRules"/>; kolumnen <c>Kind</c> har binär sortering så att olika emojis aldrig räknas som samma). Samma regler som nyheternas:
     /// EN reaktion per medlem och meddelande (det unika indexet är domaren, inte koden), explicita skrivningar ("sätt" och "ta bort", aldrig en växling) och bara antal till andra, aldrig namn.
     /// </summary>
     public sealed class ChatReactionSummary
@@ -22,7 +23,8 @@ namespace HpskSite.Services.Chat
         /// </summary>
         public bool SetReaction(int channelId, int messageId, int memberId, string kind, DateTime floor)
         {
-            if (!SitePostReactionKinds.IsValid(kind) || memberId <= 0) return false;
+            // Samma regel som controllern (en av de fem nycklarna, eller EN emoji): lagret litar aldrig på att anroparen redan prövat.
+            if (!ChatReactionRules.TryNormalize(kind, out kind) || memberId <= 0) return false;
             using var db = _open();
             for (var attempt = 0; attempt < 2; attempt++)
             {

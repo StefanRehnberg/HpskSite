@@ -46,10 +46,13 @@ namespace HpskSite.Controllers
                     responsible = who, hasResponsible,
                     members = r.MemberCount, invited = r.Invited, messages30Days = r.Messages30Days,
                     lastMessage = r.LastMessage?.ToString("yyyy-MM-dd"), created = r.CreatedDate.ToString("yyyy-MM-dd"),
+                    showReadCount = r.ShowReadCount,
                 };
             }).ToList();
 
             bool available = avail == ChatAvailability.Available;
+            // Inställningen "Sett av" ändras av kretsens EGEN administratör med chattillgång (eller webbplatsens), som i SetRegionShowReadCount.
+            bool canSettings = available && (await _admin.IsCurrentUserAdminAsync() || (allowed && viewer!.IsClubAdmin));
             var refusal = manageRole
                 ? ChatCustomChannelRules.CanCreate(viewer!.ForChannel(false, false), ChatWhoCanCreate.Board, 0, _store.OpenCustomCountRegion(regionId))
                 : ChatCreateRefusal.NotAllowed;
@@ -60,7 +63,8 @@ namespace HpskSite.Controllers
                 // Skapa: kretsstyrelsen och kretsens egen administratör, och bara som medlem i en av kretsens klubbar (chatten kräver medlemskap). Servern prövar igen i CreateRegionChannel.
                 canCreate = available && manageRole && refusal == ChatCreateRefusal.None,
                 createRefusal = available ? refusal.ToString() : "NotAllowed",
-                channels, retentionMonths = settings.RetentionMonths,
+                channels, retentionMonths = settings.RetentionMonths, canSettings,
+                imageUsage = new { usedMb = Math.Round(_store.ImageUsageBytesRegion(regionId) / 1048576.0, 1), limitMb = RegionQuotaBytes(regionId) / 1048576 },
                 reportsOpen = _store.OpenReportsForRegion(regionId).Count,
                 limits = new { maxChannels = ChatCustomChannelRules.MaxOpenChannelsPerClub, maxMembers = ChatCustomChannelRules.MaxMembersPerChannel },
                 url = "/klubbchatt",

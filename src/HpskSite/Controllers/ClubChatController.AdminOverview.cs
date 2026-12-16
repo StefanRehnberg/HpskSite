@@ -40,6 +40,17 @@ namespace HpskSite.Controllers
                 };
             }).ToList();
 
+            // Kretsarna som har något i chatten (en kanal eller en egen kvot). Namnet ur kretsträdet; bildkvoten som klubbens, med kretsens eget förval.
+            var defaultRegionQuotaMb = RegionDefaultQuotaMb();
+            var regions = _store.OverviewByRegion().Values
+                .Select(o => new
+                {
+                    id = o.RegionId, name = _regions.NameOf(o.RegionId) ?? ("Krets " + o.RegionId), customChannels = o.ChannelsOpen,
+                    imageUsedMb = Math.Round(o.ImageBytes / 1048576.0, 1), imageLimitMb = ChatImageRules.QuotaBytes(o.ImageQuotaOverrideMb, defaultRegionQuotaMb) / 1048576,
+                    imageQuotaIsOverride = o.ImageQuotaOverrideMb != null,
+                })
+                .OrderBy(r => r.name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
             var escalated = _store.EscalatedReports().Select(r =>
             {
                 var och = _store.GetChannel(r.ChannelId);
@@ -52,8 +63,8 @@ namespace HpskSite.Controllers
             var run = _store.LastRun();
             return Json(new
             {
-                success = true, clubs, escalated,
-                defaultQuotaMb,
+                success = true, clubs, escalated, regions,
+                defaultQuotaMb, defaultRegionQuotaMb,
                 lastRetention = run == null ? null : new { started = run.StartedDate.ToString("yyyy-MM-dd HH:mm"), stoppedBy = run.StoppedBy },
                 totals = new
                 {

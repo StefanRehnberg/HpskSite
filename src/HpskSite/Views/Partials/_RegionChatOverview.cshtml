@@ -29,6 +29,24 @@
         <div id="rcoList"></div>
     </div>
 
+    <div class="modal fade" id="rcoReadModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header"><h5 class="modal-title" id="rcoReadTitle"></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+                <div class="modal-body">
+                    <label class="d-flex gap-2 align-items-start border rounded p-2 mb-2"><input type="radio" class="form-check-input mt-1" name="rcoRc" value="0"><span><strong>Visa inte</strong><small class="d-block text-muted">Ingen ser om ett meddelande har lästs. Förval.</small></span></label>
+                    <label class="d-flex gap-2 align-items-start border rounded p-2 mb-2"><input type="radio" class="form-check-input mt-1" name="rcoRc" value="1"><span><strong>Visa hur många som sett meddelandet</strong><small class="d-block text-muted">Under varje meddelande står "Sett av 7". Alla i kanalen ser antalet. Den som skrev meddelandet och kanalens ansvariga kan trycka på antalet och se namnen, det kan också webbplatsens administratör.</small></span></label>
+                    <p class="small text-muted mb-0">Ett meddelande räknas som sett när medlemmen haft kanalen öppen med meddelandet på skärmen. Det betyder inte att det är läst. Antalet uppdateras inom en minut.</p>
+                    <div id="rcoReadErr" class="text-danger small mt-2" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button>
+                    <button type="button" class="btn btn-primary" id="rcoReadSave">Spara</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="rcoNewView" style="display:none;">
         <div class="mb-3"><button type="button" class="btn btn-sm btn-outline-secondary" id="rcoNewBack">← Till kanalerna</button></div>
         <div class="card" style="max-width:720px"><div class="card-body">
@@ -123,9 +141,12 @@
 
     var KIND = { Region: 'Hela kretsen', RegionBoard: 'Bara kretsstyrelsen', Custom: 'Egen kanal' };
     function rowActions(c, d) {
-        if (c.closed || !d.canOpen) return '';
-        var h = '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=kanal&id=' + c.id + '" target="_blank" rel="noopener"><i class="bi bi-chat-dots me-2"></i>Öppna kanalen</a></li>';
-        if (c.kind === 'Custom') h += '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=om&id=' + c.id + '" target="_blank" rel="noopener"><i class="bi bi-person-plus me-2"></i>Medlemmar och inbjudningar…</a></li>';
+        if (c.closed) return '';
+        var h = '';
+        if (d.canOpen) h += '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=kanal&id=' + c.id + '" target="_blank" rel="noopener"><i class="bi bi-chat-dots me-2"></i>Öppna kanalen</a></li>';
+        if (d.canOpen && c.kind === 'Custom') h += '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=om&id=' + c.id + '" target="_blank" rel="noopener"><i class="bi bi-person-plus me-2"></i>Medlemmar och inbjudningar…</a></li>';
+        // Sett av: kretsens admin väljer per kanal om meddelandena visar hur många som sett dem (gäller alla öppna kanaler, även en egen kanal admin inte läser).
+        if (d.canSettings) h += '<li><a class="dropdown-item" href="#" data-act="readcount" data-id="' + c.id + '" data-name="' + esc(c.name) + '"><i class="bi bi-eye me-2"></i>Visa antal som sett…</a></li>';
         return h;
     }
     function renderList(d) {
@@ -154,6 +175,7 @@
                 '<td class="text-end d-none d-md-table-cell">' + c.messages30Days + '</td><td class="d-none d-md-table-cell">' + (c.lastMessage ? esc(c.lastMessage) : '<span class="text-muted">–</span>') + '</td><td class="text-end">' + btn + '</td></tr>';
         });
         h += '</tbody></table></div>';
+        if (d.imageUsage) h += '<p class="small text-muted">Bilder: ' + d.imageUsage.usedMb + ' av ' + d.imageUsage.limitMb + ' MB används. Utrymmet frigörs när meddelanden gallras eller tas bort. Behöver kretsen mer kan pistol.nu höja gränsen.</p>';
         $('rcoList').innerHTML = h;
         var sc = $('rcoShowClosed'); if (sc) sc.addEventListener('change', function () { showClosed = sc.checked; renderList(data); });
     }
@@ -180,7 +202,30 @@
     root.addEventListener('click', function (ev) {
         var a = ev.target.closest('[data-act]'); if (!a) return;
         ev.preventDefault();
-        if (a.getAttribute('data-act') === 'new') openNew();
+        var act = a.getAttribute('data-act');
+        if (act === 'new') openNew();
+        else if (act === 'readcount') readCount(parseInt(a.getAttribute('data-id'), 10), a.getAttribute('data-name'));
+    });
+
+    // Sett av: en inställning per kanal. Antalet ser alla som läser kanalen; namnen bara den som skrev meddelandet, kanalens ansvariga och sajtadmin.
+    var readId = 0, readName = '';
+    function readCount(id, name) {
+        var c = (data.channels || []).filter(function (x) { return x.id === id; })[0] || {};
+        readId = id; readName = name; $('rcoReadErr').textContent = '';
+        $('rcoReadTitle').textContent = 'Sett av i ' + name;
+        var radios = document.querySelectorAll('#rcoReadModal input[name="rcoRc"]');
+        for (var i = 0; i < radios.length; i++) radios[i].checked = radios[i].value === (c.showReadCount ? '1' : '0');
+        bootstrap.Modal.getOrCreateInstance($('rcoReadModal')).show();
+    }
+    $('rcoReadSave').addEventListener('click', function () {
+        var m = document.querySelector('#rcoReadModal input[name="rcoRc"]:checked'), on = !!m && m.value === '1';
+        var b = $('rcoReadSave'); b.disabled = true; $('rcoReadErr').textContent = '';
+        post('SetRegionShowReadCount', { regionId: regionId, channelId: readId, show: on ? 'true' : 'false' }).then(function (r) {
+            b.disabled = false;
+            if (!r.success) { $('rcoReadErr').textContent = r.message || 'Det gick inte att spara.'; return; }
+            bootstrap.Modal.getOrCreateInstance($('rcoReadModal')).hide();
+            load(on ? 'Sparat. Kanalen ' + esc(readName) + ' visar nu hur många som sett meddelandena.' : 'Sparat. Kanalen ' + esc(readName) + ' visar inte längre hur många som sett meddelandena.');
+        }).catch(function () { b.disabled = false; $('rcoReadErr').textContent = 'Det gick inte att spara. Försök igen.'; });
     });
 
     // Läses varje gång menyvalet öppnas.

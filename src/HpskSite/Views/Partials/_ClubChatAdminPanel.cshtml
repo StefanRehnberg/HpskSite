@@ -47,6 +47,17 @@
         </table>
     </div>
 
+    <div id="ccaRegionsBox" class="mt-4" style="display:none;">
+        <h6 class="mb-1">Kretsar</h6>
+        <p class="text-body-secondary small" style="max-width:75ch">Kretsarnas egna kanaler (arbetsgrupper). Kretsen har ett eget bildutrymme, som standard det dubbla mot en klubb, precis som i dokumentarkivet. Du kan ändra det per krets.</p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Krets</th><th class="text-end">Egna kanaler</th><th class="text-end">Bildutrymme</th><th></th></tr></thead>
+                <tbody id="ccaRegionRows"></tbody>
+            </table>
+        </div>
+    </div>
+
     <div class="modal fade" id="ccaModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
@@ -176,7 +187,22 @@
         $('ccaRows').innerHTML = h || '<tr><td colspan="8" class="text-body-secondary">Inga klubbar matchar.</td></tr>';
     }
 
-    function render() { renderSummary(); renderEscalated(); renderRows(); }
+    // Kretsarna: bildutrymmet per krets (samma dialog som för en klubb). Visas bara när någon krets har något i chatten.
+    function renderRegions() {
+        var rs = data.regions || [];
+        $('ccaRegionsBox').style.display = rs.length ? '' : 'none';
+        var h = '';
+        rs.forEach(function (r) {
+            var pct = r.imageLimitMb > 0 ? Math.min(100, Math.round(r.imageUsedMb / r.imageLimitMb * 100)) : 100;
+            h += '<tr><td class="fw-semibold">' + esc(r.name) + '</td><td class="text-end">' + r.customChannels + '</td>'
+                + '<td class="text-end text-nowrap">' + r.imageUsedMb.toLocaleString('sv-SE') + ' / ' + r.imageLimitMb.toLocaleString('sv-SE') + ' MB' + (r.imageQuotaIsOverride ? ' <span class="text-body-secondary" title="Eget värde">*</span>' : '')
+                + (pct >= 90 ? ' <span class="badge text-bg-warning">' + pct + '%</span>' : '') + '</td>'
+                + '<td class="text-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-region-quota="' + r.id + '">Bildutrymme</button></td></tr>';
+        });
+        $('ccaRegionRows').innerHTML = h;
+    }
+
+    function render() { renderSummary(); renderEscalated(); renderRows(); renderRegions(); }
 
     function load(note) {
         $('ccaRows').innerHTML = '<tr><td colspan="8" class="text-body-secondary">Läser…</td></tr>';
@@ -195,6 +221,21 @@
             + '<div class="form-text">Tomt ger förvalet. 0 stänger bilderna för klubben. Bilder räknas för sig, skilt från dokumentarkivet och Hemsidan.</div>';
         dialog('Bildutrymme', html, 'Spara', function () {
             return post('SetImageQuota', { clubId: clubId, megabytes: $('ccaMb').value }).then(function (r) {
+                if (!r.success) return r.message || 'Det gick inte.';
+                load('Klart. ' + c.name + ' får ' + r.limitMb + ' MB bildutrymme.');
+                return null;
+            });
+        });
+    }
+
+    function regionQuotaDialog(regionId) {
+        var c = (data.regions || []).filter(function (x) { return x.id === regionId; })[0]; if (!c) return;
+        var html = '<p>' + esc(c.name) + ' använder ' + c.imageUsedMb.toLocaleString('sv-SE') + ' MB av ' + c.imageLimitMb.toLocaleString('sv-SE') + ' MB.</p>'
+            + '<label class="form-label" for="ccaMb">Bildutrymme i MB</label>'
+            + '<input type="number" class="form-control" id="ccaMb" min="0" max="100000" placeholder="Tomt = kretsens förval (' + data.defaultRegionQuotaMb + ' MB)" value="' + (c.imageQuotaIsOverride ? c.imageLimitMb : '') + '">'
+            + '<div class="form-text">Tomt ger förvalet. 0 stänger bilderna för kretsen. Bilder räknas för sig, skilt från dokumentarkivet och Hemsidan.</div>';
+        dialog('Bildutrymme för kretsen', html, 'Spara', function () {
+            return post('SetRegionImageQuota', { regionId: regionId, megabytes: $('ccaMb').value }).then(function (r) {
                 if (!r.success) return r.message || 'Det gick inte.';
                 load('Klart. ' + c.name + ' får ' + r.limitMb + ' MB bildutrymme.');
                 return null;
@@ -253,6 +294,7 @@
     });
     root.addEventListener('click', function (ev) {
         var q = ev.target.closest('[data-quota]'); if (q && data) { quotaDialog(parseInt(q.getAttribute('data-quota'), 10)); return; }
+        var rq = ev.target.closest('[data-region-quota]'); if (rq && data) { regionQuotaDialog(parseInt(rq.getAttribute('data-region-quota'), 10)); return; }
         var r = ev.target.closest('[data-review]'); if (r && data) { reviewDialog(parseInt(r.getAttribute('data-review'), 10)); }
     });
     var ret = $('ccaRetention');

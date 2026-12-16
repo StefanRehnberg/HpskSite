@@ -42,6 +42,35 @@ COMMIT TRANSACTION;", owner.Id, who == ChatWhoCanCreate.Members ? "Members" : "B
             return db.FirstOrDefault<int?>("SELECT ImageQuotaMB FROM ClubChatOwnerSetting WHERE OwnerType = N'Region' AND OwnerId = @0", owner.Id);
         }
 
+        public sealed class ChatRegionOverviewRow
+        {
+            public int RegionId { get; set; }
+            public int ChannelsOpen { get; set; }
+            public long ImageBytes { get; set; }
+            public int? ImageQuotaOverrideMb { get; set; }
+        }
+
+        private sealed class RegionCountRow { public int RegionId { get; set; } public long N { get; set; } }
+        private sealed class RegionQuotaRow { public int RegionId { get; set; } public int? ImageQuotaMB { get; set; } }
+
+        /// <summary>Sajtadmins översikt över kretsarnas chatt: öppna kanaler, bilder och eventuell egen kvot, i tre frågor för ALLA kretsar. Bara antal, aldrig innehåll.</summary>
+        public Dictionary<int, ChatRegionOverviewRow> OverviewByRegion()
+        {
+            using var db = _open();
+            var rows = new Dictionary<int, ChatRegionOverviewRow>();
+            ChatRegionOverviewRow Row(int id) { if (!rows.TryGetValue(id, out var r)) rows[id] = r = new ChatRegionOverviewRow { RegionId = id }; return r; }
+            foreach (var k in db.Fetch<RegionCountRow>("SELECT c.OwnerId AS RegionId, COUNT_BIG(*) AS N FROM ClubChannel c WHERE c.OwnerType = N'Region' AND c.Kind = N'Custom' AND c.ClosedDate IS NULL GROUP BY c.OwnerId"))
+                Row(k.RegionId).ChannelsOpen = (int)k.N;
+            foreach (var k in db.Fetch<RegionCountRow>(@"
+SELECT c.OwnerId AS RegionId, ISNULL(SUM(CAST(i.Size AS BIGINT)), 0) AS N
+  FROM ClubChatImage i JOIN ClubChannel c ON c.Id = i.ChannelId
+ WHERE c.OwnerType = N'Region' AND i.DeletedDate IS NULL GROUP BY c.OwnerId"))
+                Row(k.RegionId).ImageBytes = k.N;
+            foreach (var q in db.Fetch<RegionQuotaRow>("SELECT OwnerId AS RegionId, ImageQuotaMB FROM ClubChatOwnerSetting WHERE OwnerType = N'Region'"))
+                Row(q.RegionId).ImageQuotaOverrideMb = q.ImageQuotaMB;
+            return rows;
+        }
+
         public void SetRegionImageQuota(ChatOwner owner, int? mb)
         {
             RequireRegion(owner);

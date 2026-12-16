@@ -130,7 +130,7 @@ namespace HpskSite.Controllers
         /// <summary>Kanalens gate för läs/skriv/moderera. Alla fel utom "logga in" och "stängt" svarar som "finns inte".</summary>
         /// <param name="allowRegion">
         /// Släpper in en KRETSKANAL. Av som förval: nästan alla åtgärder läser <c>Channel.OwnerId</c> som ett klubbid (klubbens namn, mejl, kvot, push), och ett kretsid är aldrig ett klubbid.
-        /// Bara åtgärder som är genomgångna för kretsen sätter den (Messages, Pulse, Send, EditMessage, Delete, MarkRead, Mute, DismissBand, Mentionables).
+        /// Bara åtgärder som är genomgångna för kretsen sätter den (Messages, Pulse, Send, SendImage, Image, EditMessage, Delete, MarkRead, Mute, DismissBand, Mentionables, React, ClearReaction, SeenBy).
         /// </param>
         private async Task<ChannelCtx> ChannelGateAsync(int channelId, ChannelNeed need = ChannelNeed.Read, bool allowRegion = false)
         {
@@ -539,7 +539,7 @@ namespace HpskSite.Controllers
             Dictionary<int, int>? seen = null; bool seeAllReaders = false;
             if (g.View!.ShowReadCount)
             {
-                seen = _store.SeenCounts(channelId, g.Channel.OwnerId, g.Channel.Kind, rows.Where(r => r.Kind != "System").Select(r => r.Id).ToList());
+                seen = _store.SeenCounts(channelId, g.Channel.OwnerType, g.Channel.OwnerId, g.Channel.Kind, rows.Where(r => r.Kind != "System").Select(r => r.Id).ToList());
                 seeAllReaders = g.Moderator || await _admin.IsCurrentUserAdminAsync();
             }
 
@@ -735,9 +735,8 @@ namespace HpskSite.Controllers
             edited = r.EditedDate != null,
             editedDate = r.EditedDate?.ToString("yyyy-MM-dd HH:mm"),
             canReport = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
-            // En kretskanal: React är ännu inte genomgången för kretsen (svarar "finns inte"), så knappen lovas inte.
-            // Reaktioner (samma fem som nyheterna): bara antal, aldrig namn. Man reagerar på andras meddelanden, inte sina egna.
-            canReact = r.Kind != "System" && r.AuthorMemberId != g.MemberId && g.Channel!.OwnerType == "Club",
+            // Reaktioner (samma fem som nyheterna): bara antal, aldrig namn. Man reagerar på andras meddelanden, inte sina egna. Gäller även kretsens kanaler (lagret nycklas på kanal och meddelande, aldrig på klubb).
+            canReact = r.Kind != "System" && r.AuthorMemberId != g.MemberId,
             reactions = reactions == null ? new Dictionary<string, int>() : reactions.ByKind,
             myReaction = reactions?.Mine,
         };
@@ -1028,9 +1027,9 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); bara andras meddelanden som medlemmen ser (historikgolvet, inte dolt/borttaget/system) — villkoret ligger i SetReaction")]
         public async Task<IActionResult> React(int channelId, int messageId, string kind)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
-            if (!HpskSite.Services.SitePages.SitePostReactionKinds.IsValid(kind)) return Fail("Okänd reaktion.");
+            if (!ChatReactionRules.TryNormalize(kind, out kind)) return Fail("Okänd reaktion.");   // en av de fem nycklarna eller EN emoji; samma emoji som en nyckel blir nyckeln
             if (Throttled($"chat-react:{g.MemberId}", 60, TimeSpan.FromMinutes(1))) return Fail("Du reagerar för snabbt. Vänta en stund.", "rate");
             if (!_store.SetReaction(channelId, messageId, g.MemberId, kind, FloorFor(g.Viewer!, g.View!))) return Fail("Du kan inte reagera på det här meddelandet.", "notfound");
             return Json(ReactionState(channelId, messageId, g.MemberId));
@@ -1041,7 +1040,7 @@ namespace HpskSite.Controllers
         [HpskSite.Services.Security.InCodeAuth("inloggad; kanalens gate (CanRead); tar bara bort medlemmens EGEN reaktion (raden nycklas på medlemmen)")]
         public async Task<IActionResult> ClearReaction(int channelId, int messageId)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             if (Throttled($"chat-react:{g.MemberId}", 60, TimeSpan.FromMinutes(1))) return Fail("Du reagerar för snabbt. Vänta en stund.", "rate");
             _store.ClearReaction(channelId, messageId, g.MemberId);
@@ -1135,7 +1134,7 @@ namespace HpskSite.Controllers
                     return new
                     {
                         id = r.Id, category = r.Category, body = ChatMentionRules.Render(r.BodySnapshot, names), authorName = r.AuthorName, channelId = r.ChannelId, channelName = rch?.Name ?? "",
-                        reportedDate = r.CreatedDate.ToString("yyyy-MM-dd"), daysLeft = ChatMessageRules.DaysLeft(r.DueDate, now), hasImage = false, comment = r.Comment,
+                        reportedDate = r.CreatedDate.ToString("yyyy-MM-dd"), daysLeft = ChatMessageRules.DaysLeft(r.DueDate, now), hasImage = r.ImageId != null, comment = r.Comment,
                     };
                 }),
             });

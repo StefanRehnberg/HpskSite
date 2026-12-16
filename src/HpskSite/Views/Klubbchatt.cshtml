@@ -110,6 +110,17 @@
     .kc-emoji-row .kc-emoji { border: 1px solid transparent; background: transparent; border-radius: .5rem; font-size: 1.35rem; line-height: 1; padding: .3rem .4rem; min-width: 2.4rem; min-height: 2.4rem; }
     .kc-emoji-row .kc-emoji:hover, .kc-emoji-row .kc-emoji:focus-visible { background: var(--bs-tertiary-bg); }
     .kc-emoji-row .kc-emoji[aria-pressed="true"] { background: var(--bs-primary-bg-subtle); border-color: var(--bs-primary-border-subtle); }
+    .kc-emoji-row .kc-emoji-more { font-size: 1.1rem; font-weight: 700; color: var(--bs-secondary-color); }
+    /* Emojibiblioteket (reaktioner, "…"): sökruta, kategorier och ett rutnät som scrollar för sig. Dator: lagom bred dialog. Telefon: dialogens egen bredd. */
+    .kc-ep-tabs { display: flex; gap: .15rem; overflow-x: auto; padding: .5rem 0 .25rem; margin: 0 -.1rem; }
+    .kc-ep-tab { flex: 0 0 auto; border: 1px solid transparent; background: transparent; border-radius: .5rem; font-size: 1.25rem; line-height: 1; padding: .35rem .45rem; min-width: 2.6rem; min-height: 2.6rem; }
+    .kc-ep-tab:hover, .kc-ep-tab:focus-visible { background: var(--bs-tertiary-bg); }
+    .kc-ep-tab.on { background: var(--bs-primary-bg-subtle); border-color: var(--bs-primary-border-subtle); }
+    .kc-ep-status { padding: .15rem 0 .35rem; }
+    .kc-ep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); gap: .15rem; max-height: min(46vh, 22rem); overflow-y: auto; overscroll-behavior: contain; }
+    .kc-ep-cell { border: 1px solid transparent; background: transparent; border-radius: .5rem; font-size: 1.5rem; line-height: 1; min-height: 2.6rem; padding: .2rem; }
+    .kc-ep-cell:hover, .kc-ep-cell:focus-visible { background: var(--bs-tertiary-bg); }
+    .kc-ep-cell[aria-pressed="true"] { background: var(--bs-primary-bg-subtle); border-color: var(--bs-primary-border-subtle); }
     .kc-compose { border-top: 1px solid var(--bs-border-color); padding: .75rem 1rem; background: var(--bs-tertiary-bg); border-radius: 0 0 .5rem .5rem; }
     .kc-compose textarea { resize: vertical; min-height: 2.6rem; }
     .kc-empty { text-align: center; padding: 2rem 1rem; color: var(--bs-secondary-color); }

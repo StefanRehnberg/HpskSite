@@ -121,3 +121,6 @@ appsettings.Development.json
 
 # Textredigerarens byggverktyg (Tiptap): bara källan och den byggda filen committas
 /tools/hpsk-editor/node_modules/
+
+# Emojibibliotekets byggverktyg: bara kallan och den byggda filen committas
+/tools/emoji-data/node_modules/

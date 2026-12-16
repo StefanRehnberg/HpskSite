@@ -19,6 +19,14 @@ namespace HpskSite.Controllers
         private long ClubQuotaBytes(int clubId)
             => ChatImageRules.QuotaBytes(_store.GetImageQuotaOverrideMb(clubId), _config.GetValue("ChatImages:DefaultClubQuotaMB", ChatImageRules.DefaultClubQuotaMB));
 
+        /// <summary>Kretsens bildkvot: kretsens egen inställning (sajtadmin), annars kretsens förval (<c>ChatImages:DefaultRegionQuotaMB</c>, 200 MB: det dubbla mot en klubb, som dokumentarkivet).</summary>
+        private long RegionQuotaBytes(int regionId)
+            => ChatImageRules.QuotaBytes(_store.GetRegionImageQuotaMb(ChatOwner.Region(regionId)), RegionDefaultQuotaMb());
+
+        private int RegionDefaultQuotaMb() => _config.GetValue("ChatImages:DefaultRegionQuotaMB", ChatImageRules.DefaultRegionQuotaMB);
+
+        private long OwnerQuotaBytes(ChatChannelRow ch) => ch.OwnerType == "Region" ? RegionQuotaBytes(ch.OwnerId) : ClubQuotaBytes(ch.OwnerId);
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         [RequestSizeLimit(12_000_000)]
@@ -26,16 +34,19 @@ namespace HpskSite.Controllers
         [InCodeAuth("inloggad; kanalens gate: ChatAccess + CanWrite per anrop; bilden avkodas och skrivs om (JPEG, PNG, WebP), kvot per klubb under lås, takt per medlem och klubb")]
         public async Task<IActionResult> SendImage(int channelId, string? body, string? nonce, IFormFile? image)
         {
-            var g = await ChannelGateAsync(channelId);
+            var g = await ChannelGateAsync(channelId, allowRegion: true);
             if (g.Error != null) return g.Error;
             var refused = WriteRefusal(g);
             if (refused != null) return refused;
             if (image == null || image.Length == 0) return Fail(ChatImageRules.Message(ChatImageFailure.Empty), "image");
 
+            // Ägaren är en klubb ELLER en krets (id-lagen: aldrig ett kretsid där ett klubbid väntas). Kvoten, låset och takten per ägare följer ägarens sort.
             var clubId = g.Channel!.OwnerId;
-            // Takt FÖRE avkodningen: det är avkodningen som kostar. Per medlem och per klubb och timme, och en uppladdning i taget per medlem.
+            bool region = g.Channel.OwnerType == "Region";
+            var quotaBytes = OwnerQuotaBytes(g.Channel);
+            // Takt FÖRE avkodningen: det är avkodningen som kostar. Per medlem och per ägare och timme, och en uppladdning i taget per medlem.
             if (Throttled($"chat-send:{g.MemberId}", 20, TimeSpan.FromMinutes(1)) || Throttled($"chat-send-day:{g.MemberId}", 500, TimeSpan.FromDays(1))
-                || Throttled($"chat-img:{g.MemberId}", ChatImageRules.MaxPerMemberPerHour, TimeSpan.FromHours(1)) || Throttled($"chat-img-club:{clubId}", ChatImageRules.MaxPerClubPerHour, TimeSpan.FromHours(1)))
+                || Throttled($"chat-img:{g.MemberId}", ChatImageRules.MaxPerMemberPerHour, TimeSpan.FromHours(1)) || Throttled(region ? $"chat-img-region:{clubId}" : $"chat-img-club:{clubId}", ChatImageRules.MaxPerClubPerHour, TimeSpan.FromHours(1)))
                 return Fail("Du skickar för många bilder just nu. Försök igen om en stund.", "rate");
 
             // Texten är valfri när en bild följer med.
@@ -63,8 +74,10 @@ namespace HpskSite.Controllers
 
                 var storedName = ChatImageRules.NewStoredName();
                 var size = ChatImageStorage.StoredBytes(processed);
-                var imageId = _store.InsertImage(clubId, channelId, g.MemberId, ClubQuotaBytes(clubId), storedName, processed.ContentType, size, processed.Width, processed.Height, processed.Hash);
-                if (imageId < 0) return Fail(ChatImageRules.Message(ChatImageFailure.QuotaFull), "quota");
+                var imageId = region
+                    ? _store.InsertImageRegion(clubId, channelId, g.MemberId, quotaBytes, storedName, processed.ContentType, size, processed.Width, processed.Height, processed.Hash)
+                    : _store.InsertImage(clubId, channelId, g.MemberId, quotaBytes, storedName, processed.ContentType, size, processed.Width, processed.Height, processed.Hash);
+                if (imageId < 0) return Fail(region ? "Kretsens utrymme för bilder är fullt. Utrymme frigörs när meddelanden gallras eller tas bort. Behöver kretsen mer utrymme kan pistol.nu höja gränsen." : ChatImageRules.Message(ChatImageFailure.QuotaFull), "quota");
 
                 try { await _images.SaveAsync(storedName, processed); }
                 catch (Exception ex)
@@ -88,7 +101,7 @@ namespace HpskSite.Controllers
                 var row = _store.GetMessage(res.MessageId);
                 if (row == null) return Fail("Meddelandet kunde inte sparas.");
                 var images = _store.ImagesFor(channelId, new[] { res.MessageId });
-                return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(res.MessageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), null, null, null, MentionNames(clubId, new[] { row.Body })) });
+                return Json(new { success = true, duplicate = res.Duplicate, message = Dto(row, g, new HashSet<int>(), images.TryGetValue(res.MessageId, out var im) ? im : null, PicturesOf(new[] { g.MemberId }), null, null, null, MentionNames(g.Channel!, new[] { row.Body })) });
             }
             finally { UploadsInFlight.TryRemove(g.MemberId, out _); }
         }
@@ -129,7 +142,7 @@ namespace HpskSite.Controllers
                 if (Throttled($"chat-img-get:{memberId}", 600, TimeSpan.FromMinutes(1))) return StatusCode(StatusCodes.Status429TooManyRequests);
                 var row = _store.ImageView(id);
                 if (row == null) return NotFound();
-                var g = await ChannelGateAsync(row.ChannelId);
+                var g = await ChannelGateAsync(row.ChannelId, allowRegion: true);
                 if (g.Error != null) return NotFound();
                 var floor = FloorFor(g.Viewer!, g.View!);
                 bool attached = row.MessageId.HasValue;
@@ -146,7 +159,7 @@ namespace HpskSite.Controllers
 
         /// <summary>Den anmälda bilden för klubbens ansvariga (styrelsen, reserv klubbadmin): beviset i rapporten, även när meddelandet tagits bort. Aldrig cachad.</summary>
         [HttpGet]
-        [InCodeAuth("inloggad; styrelseledamot (reserv klubbadmin) i rapportens klubb; ChatAccess; bara rapportens egen bild")]
+        [InCodeAuth("inloggad; styrelseledamot (reserv klubbadmin) i rapportens klubb, eller kretsstyrelse/kretsens egen admin för en kretskanal; ChatAccess; bara rapportens egen bild")]
         public async Task<IActionResult> ReportImage(int reportId, int t = 0)
         {
             try
@@ -154,7 +167,7 @@ namespace HpskSite.Controllers
                 var report = _store.GetReport(reportId);
                 var ch = report == null ? null : _store.GetChannel(report.ChannelId);
                 if (report?.ImageId == null || ch == null) return NotFound();
-                var (err, _, _) = await ClubModeratorAsync(ch.OwnerId);
+                var (err, _, _) = ch.OwnerType == "Region" ? await RegionModeratorAsync(ch.OwnerId) : await ClubModeratorAsync(ch.OwnerId);
                 if (err != null) return NotFound();
                 return await ServeReportImageAsync(report.ImageId.Value, t == 1);
             }
@@ -204,6 +217,25 @@ namespace HpskSite.Controllers
             }
             _store.SetImageQuota(clubId, mb);
             return Json(new { success = true, limitMb = ClubQuotaBytes(clubId) / 1024 / 1024, usedMb = _store.ImageUsageBytes(clubId) / 1024 / 1024 });
+        }
+
+        /// <summary>Sajtadmin höjer (eller nollställer) en KRETSS bildkvot, som <see cref="SetImageQuota"/> gör för en klubb. Tom = kretsens förval, 0 stänger bilderna för kretsen.</summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [InCodeAuth("inloggad sajtadmin (IsCurrentUserAdminAsync); kretsen ska finnas")]
+        public async Task<IActionResult> SetRegionImageQuota(int regionId, string? megabytes)
+        {
+            var (err, _) = await SiteAdminAsync();
+            if (err != null) return err;
+            if (regionId <= 0 || string.IsNullOrEmpty(_regions.CodeOf(regionId))) return Fail("Okänd krets.");
+            int? mb = null;
+            if (!string.IsNullOrWhiteSpace(megabytes))
+            {
+                if (!int.TryParse(megabytes.Trim(), out var parsed) || parsed < 0 || parsed > 100000) return Fail("Ange ett antal MB mellan 0 och 100 000, eller lämna tomt för förvalet.");
+                mb = parsed;
+            }
+            _store.SetRegionImageQuota(ChatOwner.Region(regionId), mb);
+            return Json(new { success = true, limitMb = RegionQuotaBytes(regionId) / 1024 / 1024, usedMb = _store.ImageUsageBytesRegion(regionId) / 1024 / 1024 });
         }
     }
 }

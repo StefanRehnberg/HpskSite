@@ -808,6 +808,9 @@
                 row.appendChild(h('button', { class: 'kc-emoji', type: 'button', 'data-react': k[0], 'aria-pressed': m.myReaction === k[0] ? 'true' : 'false', 'aria-label': k[2], title: k[2], text: k[1],
                     onclick: function () { react(m, k[0]); } }));
             });
+            // "…" efter den sista: öppnar hela emojibiblioteket (Stefan 2026-12-16). Den valda emojin lagras som tecknet; de fem ovan som sina nycklar.
+            row.appendChild(h('button', { class: 'kc-emoji kc-emoji-more', type: 'button', 'data-react-more': m.id, 'aria-label': 'Fler reaktioner', title: 'Fler reaktioner', text: '…',
+                onclick: function () { openEmojiPicker(m); } }));
             menuItems.push(h('li', null, row));
             if (canReply || m.canEdit || m.canReport || m.canDelete) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
         }
@@ -934,8 +937,18 @@
     var REACTIONS = [['heart', '❤️', 'Hjärta (gilla)'], ['thumbs', '👍', 'Tumme upp'], ['fire', '🔥', 'Eld'], ['sad', '😢', 'Ledsen'], ['target', '🎯', 'Prickskytt']];
 
     // Antalen under meddelandet, som i nyheterna (runda märken, bara antal, aldrig namn). Ett tryck på en sort = reagera med den (eller ta bort sin egen).
+    // Alla sorter som har ett antal: de fem nycklarna först (i sin vanliga ordning), därefter övriga emojis, flest först. [nyckel, emoji att visa, namn]
+    function reactionKinds(m) {
+        var counts = m.reactions || {}, out = [];
+        REACTIONS.forEach(function (k) { if (counts[k[0]] > 0) out.push(k); });
+        Object.keys(counts).filter(function (key) { return counts[key] > 0 && !REACTIONS.some(function (k) { return k[0] === key; }); })
+            .sort(function (a, b) { return counts[b] - counts[a] || (a < b ? -1 : 1); })
+            .forEach(function (key) { out.push([key, key, emojiName(key)]); });
+        return out;
+    }
+
     function reactionPills(m) {
-        var pills = REACTIONS.filter(function (k) { return (m.reactions || {})[k[0]] > 0; });
+        var pills = reactionKinds(m);
         if (!pills.length) return null;
         return h('div', { class: 'kc-reacts', 'aria-live': 'polite' }, pills.map(function (k) {
             var mine = m.myReaction === k[0], n = m.reactions[k[0]];
@@ -946,7 +959,110 @@
         }));
     }
 
+    // ── Emojibiblioteket (reaktioner) ──
+    // Datan (/js/emoji-sv.json, Unicode 16, svenska namn och sökord, byggd av tools/emoji-data) hämtas först när någon trycker på "…", aldrig med sidan.
+    var EMOJI_VER = '16.0.3', emojiData = null, emojiLoading = null, EMOJI_NAME = {};
+    function bareEmoji(s) { return String(s).replace(/️/g, ''); }
+    // 👍 ur biblioteket och 👍 ur snabbraden är samma reaktion: de fem lagras som sina nycklar (servern gör samma sak, det här gör bara att tryck och markering stämmer).
+    function reactionKey(kind) {
+        for (var i = 0; i < REACTIONS.length; i++) if (bareEmoji(REACTIONS[i][1]) === bareEmoji(kind)) return REACTIONS[i][0];
+        return kind;
+    }
+    function emojiName(e) { return EMOJI_NAME[bareEmoji(e)] || 'Reaktion ' + e; }
+    function loadEmoji() {
+        if (emojiData) return Promise.resolve(emojiData);
+        return emojiLoading || (emojiLoading = fetch('/js/emoji-sv.json?v=' + EMOJI_VER, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error('emoji'); return r.json(); }).then(function (d) {
+            emojiData = d;
+            d.groups.forEach(function (g) { g.i.forEach(function (e) { EMOJI_NAME[bareEmoji(e[0])] = e[1].charAt(0).toUpperCase() + e[1].slice(1); }); });
+            return d;
+        }).catch(function (err) { emojiLoading = null; throw err; }));
+    }
+    // Vilken Unicode-version enheten kan RITA. Ett äldre typsnitt (Windows 10 stannar vid en av de äldre emojiversionerna) visar nyare emojis som en tom ruta, så de döljs i biblioteket.
+    // Provet: rita en emoji som kom i just den versionen i en canvas och se om den är FÄRGAD; en ruta ritas i enbart den svarta textfärgen. Resultatet sparas.
+    var emojiSupported = null;
+    var EMOJI_PROBES = [[12, '🥱'], [13, '🥲'], [14, '🫠'], [15, '🫨'], [16, '🫩']];   // 🥱 🥲 🫠 🫨 🫩
+    function emojiRenders(ch) {
+        try {
+            var c = document.createElement('canvas'); c.width = 36; c.height = 36;
+            var x = c.getContext('2d', { willReadFrequently: true }); if (!x) return true;
+            x.textBaseline = 'top'; x.font = '24px sans-serif'; x.fillStyle = '#000'; x.fillText(ch, 2, 2);
+            var px = x.getImageData(0, 0, 36, 36).data;
+            for (var i = 0; i < px.length; i += 4) if (px[i + 3] > 0 && (Math.abs(px[i] - px[i + 1]) > 12 || Math.abs(px[i + 1] - px[i + 2]) > 12)) return true;
+            return false;
+        } catch (e) { return true; }   // kan inte provas: visa allt hellre än inget
+    }
+    function supportedEmojiVersion() {
+        if (emojiSupported != null) return emojiSupported;
+        var v = 11;
+        for (var i = 0; i < EMOJI_PROBES.length; i++) { if (emojiRenders(EMOJI_PROBES[i][1])) v = EMOJI_PROBES[i][0]; else break; }
+        return (emojiSupported = v);
+    }
+    function emojiShown(e) { return Math.floor(e[3] || 0) <= supportedEmojiVersion(); }
+    function recentEmoji() { try { var r = JSON.parse(localStorage.getItem('kcRecentEmoji') || '[]'); return Array.isArray(r) ? r.filter(function (x) { return typeof x === 'string'; }).slice(0, 16) : []; } catch (e) { return []; } }
+    function rememberEmoji(e) { try { localStorage.setItem('kcRecentEmoji', JSON.stringify([e].concat(recentEmoji().filter(function (x) { return bareEmoji(x) !== bareEmoji(e); })).slice(0, 16))); } catch (x) { /* privat läge */ } }
+
+    function openEmojiPicker(m) {
+        var wrap = h('div', { class: 'kc-ep', id: 'kcEmojiPicker' });
+        var search = h('input', { class: 'form-control', type: 'search', id: 'kcEmojiSearch', placeholder: 'Sök, till exempel hjärta eller bil', 'aria-label': 'Sök emoji', autocomplete: 'off', maxlength: '40' });
+        var tabs = h('div', { class: 'kc-ep-tabs', role: 'tablist', 'aria-label': 'Kategorier' });
+        var grid = h('div', { class: 'kc-ep-grid', role: 'group', 'aria-label': 'Emojis' });
+        var status = h('div', { class: 'kc-help kc-ep-status', 'aria-live': 'polite' });
+        wrap.appendChild(search); wrap.appendChild(tabs); wrap.appendChild(status); wrap.appendChild(grid);
+        grid.appendChild(h('div', { class: 'kc-help', text: 'Hämtar emojis…' }));
+        form('Välj reaktion', wrap, 'Stäng', function () { return null; });
+
+        function pick(e) {
+            rememberEmoji(e);
+            modal('kcFormModal').hide();
+            react(m, reactionKey(e));
+        }
+        function cell(e, name) {
+            var emoji = typeof e === 'string' ? e : e[0];   // "senast använda" är bara tecknen, bibliotekets rader är [tecken, namn, sökord]
+            var key = reactionKey(emoji);
+            return h('button', { class: 'kc-ep-cell', type: 'button', 'aria-label': name || emojiName(emoji), title: name || emojiName(emoji), 'aria-pressed': m.myReaction === key ? 'true' : 'false', text: emoji, onclick: function () { pick(emoji); } });
+        }
+        loadEmoji().then(function (d) {
+            var current = 'recent', recent = recentEmoji();
+            if (!recent.length) current = d.groups[0].k;
+            function draw() {
+                clear(tabs); clear(grid); status.textContent = '';
+                var q = search.value.trim().toLowerCase();
+                if (q) {
+                    var terms = q.split(/\s+/), hits = [];
+                    d.groups.forEach(function (g) { g.i.forEach(function (e) {
+                        if (!emojiShown(e)) return;
+                        var name = e[1].toLowerCase(), hay = name + ' ' + e[2].toLowerCase();
+                        if (!terms.every(function (t) { return hay.indexOf(t) >= 0; })) return;
+                        // Träff på själva namnet går före träff på ett sökord (raket → 🚀 före astronauten): namnet börjar med ordet, innehåller det, annars bara sökordet.
+                        var rank = name.indexOf(terms[0]) === 0 ? 0 : name.indexOf(terms[0]) > 0 ? 1 : 2;
+                        hits.push({ e: e, rank: rank });
+                    }); });
+                    hits.sort(function (a, b) { return a.rank - b.rank; });   // stabil sortering: inom en rang behålls biblioteksordningen
+                    hits = hits.map(function (x) { return x.e; });
+                    var shown = hits.slice(0, 150);
+                    status.textContent = hits.length ? (hits.length > 150 ? 'Visar de första 150 av ' + hits.length + ' träffar. Skriv mer för att begränsa.' : hits.length + (hits.length === 1 ? ' träff' : ' träffar')) : 'Ingen emoji matchar "' + search.value.trim() + '".';
+                    shown.forEach(function (e) { grid.appendChild(cell(e, e[1].charAt(0).toUpperCase() + e[1].slice(1))); });
+                    return;
+                }
+                if (recent.length) tabs.appendChild(h('button', { class: 'kc-ep-tab' + (current === 'recent' ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': current === 'recent' ? 'true' : 'false', title: 'Senast använda', 'aria-label': 'Senast använda', text: '🕘', onclick: function () { current = 'recent'; draw(); } }));
+                d.groups.forEach(function (g) {
+                    tabs.appendChild(h('button', { class: 'kc-ep-tab' + (current === g.k ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': current === g.k ? 'true' : 'false', title: g.n, 'aria-label': g.n, text: g.i[0][0], onclick: function () { current = g.k; draw(); } }));
+                });
+                if (current === 'recent') { status.textContent = 'Senast använda'; recent.forEach(function (e) { grid.appendChild(cell(e)); }); }
+                else {
+                    var grp = d.groups.filter(function (g) { return g.k === current; })[0] || d.groups[0];
+                    status.textContent = grp.n;
+                    grp.i.filter(emojiShown).forEach(function (e) { grid.appendChild(cell(e, e[1].charAt(0).toUpperCase() + e[1].slice(1))); });
+                }
+            }
+            search.addEventListener('input', draw);
+            draw();
+            if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) setTimeout(function () { search.focus(); }, 250);   // på telefon öppnar fokus tangentbordet över biblioteket
+        }).catch(function () { clear(grid); grid.appendChild(h('div', { class: 'text-danger', text: 'Emojibiblioteket gick inte att hämta. Försök igen.' })); });
+    }
+
     function react(m, kind) {
+        kind = reactionKey(kind);
         var same = m.myReaction === kind;
         var params = { channelId: S.cur.id, messageId: m.id };
         if (!same) params.kind = kind;
@@ -1200,7 +1316,7 @@
         box.appendChild(ta);
         box.appendChild(preview);
         box.appendChild(fileInput);
-        box.appendChild(h('div', { class: 'kc-sendrow d-flex justify-content-between align-items-center mt-2 gap-2 flex-wrap' }, h('span', { class: 'd-flex align-items-center gap-2' }, (channelOf(cur.id) || {}).isRegion ? null : attach, counter), btn));
+        box.appendChild(h('div', { class: 'kc-sendrow d-flex justify-content-between align-items-center mt-2 gap-2 flex-wrap' }, h('span', { class: 'd-flex align-items-center gap-2' }, attach, counter), btn));
     }
 
     // Förminskar en vald bild i webbläsaren innan den laddas upp (mobilbilder är ofta 8–12 MB): längsta sidan högst 1600 px, JPEG. Redan små bilder skickas orörda.

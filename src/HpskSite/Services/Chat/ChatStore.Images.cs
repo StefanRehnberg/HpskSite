@@ -90,6 +90,34 @@ COMMIT TRANSACTION;
 SELECT @@id;", clubId, size, quotaBytes, channelId, storedName, contentType, width, height, hash, uploaderId);
         }
 
+        /// <summary>Det kretsens levande bilder (och miniatyrer) tar, i byte. Kretsens id, aldrig ett klubbid.</summary>
+        public long ImageUsageBytesRegion(int regionId)
+        {
+            using var db = _open();
+            return db.ExecuteScalar<long>(@"
+SELECT ISNULL(SUM(CAST(i.Size AS BIGINT)), 0) FROM ClubChatImage i JOIN ClubChannel c ON c.Id = i.ChannelId
+ WHERE c.OwnerType = N'Region' AND c.OwnerId = @0 AND i.DeletedDate IS NULL", regionId);
+        }
+
+        /// <summary>
+        /// Som <see cref="InsertImage"/> men för en kretskanal: kvoten prövas under lås på KRETSENS inställningsrad (<c>ClubChatOwnerSetting</c>), aldrig på en klubbrad.
+        /// Returnerar bildens id, eller -1 när kretsens kvot är full.
+        /// </summary>
+        public int InsertImageRegion(int regionId, int channelId, int uploaderId, long quotaBytes, string storedName, string contentType, long size, int width, int height, byte[] hash)
+        {
+            using var db = _open();
+            return db.ExecuteScalar<int>(@"
+SET XACT_ABORT ON; BEGIN TRANSACTION;
+IF NOT EXISTS (SELECT 1 FROM ClubChatOwnerSetting WITH (UPDLOCK, HOLDLOCK) WHERE OwnerType = N'Region' AND OwnerId = @0) INSERT INTO ClubChatOwnerSetting (OwnerType, OwnerId) VALUES (N'Region', @0);
+DECLARE @@used BIGINT = (SELECT ISNULL(SUM(CAST(i.Size AS BIGINT)), 0) FROM ClubChatImage i JOIN ClubChannel c ON c.Id = i.ChannelId
+                          WHERE c.OwnerType = N'Region' AND c.OwnerId = @0 AND i.DeletedDate IS NULL);
+IF @@used + @1 > @2 BEGIN ROLLBACK TRANSACTION; SELECT -1; RETURN; END
+INSERT INTO ClubChatImage (ChannelId, StoredName, ContentType, Size, Width, Height, ContentHash, UploadedByMemberId) VALUES (@3, @4, @5, @1, @6, @7, @8, @9);
+DECLARE @@id INT = CAST(SCOPE_IDENTITY() AS INT);
+COMMIT TRANSACTION;
+SELECT @@id;", regionId, size, quotaBytes, channelId, storedName, contentType, width, height, hash, uploaderId);
+        }
+
         /// <summary>Tar bort en bildrad som aldrig kopplades till ett meddelande (filen är redan borta eller skrevs aldrig).</summary>
         public bool DeleteUnsentImageRow(int imageId)
         {

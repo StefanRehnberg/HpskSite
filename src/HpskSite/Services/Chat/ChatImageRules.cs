@@ -14,6 +14,8 @@ namespace HpskSite.Services.Chat
         public const int MaxSide = 1600;
         public const int ThumbWidth = 640;
         public const int DefaultClubQuotaMB = 100;
+        /// <summary>Kretsens förval: det dubbla mot en klubb, som dokumentarkivet (DocumentArchive:DefaultRegionStorageLimitMB är 200 mot klubbens 100). Sajtadmin kan ändra den per krets.</summary>
+        public const int DefaultRegionQuotaMB = 200;
         public const int MaxPerMemberPerHour = 20;
         public const int MaxPerClubPerHour = 200;
         /// <summary>En uppladdad bild som aldrig kopplades till ett meddelande (krasch mitt i en sändning) städas efter så här lång tid.</summary>
