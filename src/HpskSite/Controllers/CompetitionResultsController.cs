@@ -876,10 +876,19 @@ namespace HpskSite.Controllers
         }
 
         [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("HasCompetitionStaffAccessAsync (Saved): tävlingens personal")]
         public async Task<IActionResult> GetLiveLeaderboard(int competitionId)
         {
             try
             {
+                // Hotfix 2026-12-16: raderna bär MemberId, rå skottdata och vem som skrev in dem, och
+                // endpointen saknade all grind (dolda tävlingar, preliminära resultat). Den publika
+                // resultatlistan är GetResultsList; den här är personalens.
+                if (!await _adminAuthorizationService.HasCompetitionStaffAccessAsync(competitionId, AdminAuthorizationService.CompetitionRead.Saved))
+                {
+                    return Json(new { Success = false, Message = "Du har inte behörighet att läsa de här resultaten." });
+                }
+
                 var results = await GetCompetitionResultsInternal(competitionId);
                 var leaderboard = await CalculateLeaderboard(results, competitionId);
 
@@ -893,10 +902,17 @@ namespace HpskSite.Controllers
         }
 
         [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("HasCompetitionStaffAccessAsync (Saved): tävlingens personal")]
         public async Task<IActionResult> GetCompetitionResults(int competitionId)
         {
             try
             {
+                // Hotfix 2026-12-16: se GetLiveLeaderboard — MemberId, skott och EnteredBy får inte läsas anonymt.
+                if (!await _adminAuthorizationService.HasCompetitionStaffAccessAsync(competitionId, AdminAuthorizationService.CompetitionRead.Saved))
+                {
+                    return Json(new { Success = false, Message = "Du har inte behörighet att läsa de här resultaten." });
+                }
+
                 var results = await GetCompetitionResultsInternal(competitionId);
                 var nameMap = BuildEntererNameMap(results.Select(r => r.EnteredBy));
 
