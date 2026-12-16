@@ -111,6 +111,9 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.ClubAdminRequests.ClubAdminRequestService>();
             builder.Services.AddScoped<HpskSite.Services.ClubAdminRequests.ClubAdminRequestNotifier>();
             builder.Services.AddHostedService<HpskSite.Services.ClubAdminRequests.ClubAdminRequestSchemaGuardHostedService>();
+            // Tillfällig första klubbadmin: 30 dagar tills personen bekräftar; dagligt svep påminner och tar bort en obekräftad roll.
+            builder.Services.AddScoped<HpskSite.Services.ClubAdminRequests.ClubAdminProvisionalService>();
+            builder.Services.AddHostedService<HpskSite.Services.ClubAdminRequests.ClubAdminProvisionalHostedService>();
             builder.Services.AddScoped<HpskSite.Services.Kretsgranskning.KretsCalendarService>();
             builder.Services.AddHostedService<HpskSite.Services.Kretsgranskning.CompetitionApplicationReminderHostedService>();
             // Resultatgranskning (fas 2): stampel, och grind bara i kretsar som valt den.

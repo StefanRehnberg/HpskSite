@@ -34,8 +34,9 @@ namespace HpskSite.Services.ClubAdminRequests
                     _logger.LogInformation("Förfrågan om klubbadmin: tabellen finns.");
                 else
                     _logger.LogCritical(
-                        "FÖRFRÅGAN OM KLUBBADMIN ÄR TRASIG: {Missing} saknas. Medlemmar kan inte be om adminrättigheter och ingen admin ser några förfrågningar. "
-                        + "Kör Migrations/create-club-admin-request-table.sql.", problem);
+                        "FÖRFRÅGAN OM KLUBBADMIN ÄR TRASIG: {Missing} saknas. Medlemmar kan inte be om adminrättigheter och ingen admin ser några förfrågningar, "
+                        + "och en klubbs första admin kan inte göras tillfällig. "
+                        + "Kör Migrations/create-club-admin-request-table.sql och Migrations/create-club-admin-provisional-table.sql.", problem);
             }
             catch (Exception ex)
             {

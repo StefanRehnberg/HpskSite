@@ -31,6 +31,40 @@ namespace HpskSite.Services
             return SendEmailAsync(toEmail, $"{requesterName} ber om adminrättigheter för {clubName}", body, replyTo);
         }
 
+        /// <summary>Tio dagar kvar av den tillfälliga adminrollen. Svar går till sajtens adress (det är sajtadmin som utsåg personen).</summary>
+        public Task<bool> SendClubAdminProvisionalReminderAsync(string toEmail, string toName, string clubName, DateTime expiresAt)
+        {
+            if (string.IsNullOrWhiteSpace(toEmail)) return Task.FromResult(false);
+            var siteUrl = _configuration["SiteUrl"] ?? "https://pistol.nu";
+            var body = $@"
+<html><head><style>body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; }}</style></head>
+<body>
+    <h2>Hej {HttpUtility.HtmlEncode(toName)},</h2>
+    <p>Du är tillfällig klubbadmin för <strong>{HttpUtility.HtmlEncode(clubName)}</strong> på pistol.nu, till och med <strong>{expiresAt.ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("sv-SE"))}</strong>.</p>
+    <p>Vill du fortsätta som admin: <a href=""{siteUrl}"">logga in</a>, öppna klubbens sida, fliken <em>Admin</em>, och tryck <strong>Jag fortsätter som admin</strong>. Det tar några sekunder.</p>
+    <p>Vill du inte vara admin behöver du inte göra något. Rollen tas då bort efter det datumet, och klubbens övriga admin finns kvar.</p>
+    <p>Frågor? Svara på det här mejlet.</p>
+    <p>Med vänliga hälsningar,<br/>Pistol.nu</p>
+</body></html>";
+            return SendEmailAsync(toEmail, $"Din adminroll för {clubName} går snart ut", body, MailReplyTo.SiteAdmin);
+        }
+
+        /// <summary>Den tillfälliga rollen löpte ut obekräftad och togs bort.</summary>
+        public Task<bool> SendClubAdminProvisionalExpiredAsync(string toEmail, string toName, string clubName)
+        {
+            if (string.IsNullOrWhiteSpace(toEmail)) return Task.FromResult(false);
+            var body = $@"
+<html><head><style>body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; }}</style></head>
+<body>
+    <h2>Hej {HttpUtility.HtmlEncode(toName)},</h2>
+    <p>Din tillfälliga adminroll för <strong>{HttpUtility.HtmlEncode(clubName)}</strong> på pistol.nu har gått ut, eftersom den inte bekräftades. Du är fortfarande medlem i klubben.</p>
+    <p>Behöver du adminrättigheter igen, fråga klubbens admin. Har klubben ingen aktiv admin kan du be om rollen på klubbens hemsida.</p>
+    <p>Frågor? Svara på det här mejlet.</p>
+    <p>Med vänliga hälsningar,<br/>Pistol.nu</p>
+</body></html>";
+            return SendEmailAsync(toEmail, $"Din adminroll för {clubName} har gått ut", body, MailReplyTo.SiteAdmin);
+        }
+
         public Task<bool> SendClubAdminRequestDecisionAsync(string toEmail, string toName, string clubName, bool approved,
             string? note, MailReplyTo replyTo)
         {

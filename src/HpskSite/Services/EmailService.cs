@@ -2676,9 +2676,18 @@ namespace HpskSite.Services
             string memberName,
             string roleType,
             string roleName,
-            string tutorialId)
+            string tutorialId,
+            DateTime? provisionalUntil = null)
         {
             var roleLabel = roleType == "regional" ? "kretsadministratör" : "klubbadministratör";
+            // Tillfällig första klubbadmin: säg det i klartext, med datum och hur man behåller rollen.
+            var provisionalSection = provisionalUntil.HasValue
+                ? $@"
+    <div style='background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0;'>
+        <p style='margin: 0 0 8px 0;'><strong>Rollen &auml;r tillf&auml;llig till att b&ouml;rja med</strong></p>
+        <p style='margin: 0;'>Du &auml;r admin till och med <strong>{provisionalUntil.Value.ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("sv-SE"))}</strong>. Vill du forts&auml;tta: logga in, &ouml;ppna klubbens sida, fliken <em>Admin</em>, och tryck <strong>Jag forts&auml;tter som admin</strong>. G&ouml;r du inget tas rollen bort efter det datumet.</p>
+    </div>"
+                : "";
             var subject = $"Du har blivit {roleLabel} för {roleName}";
             var siteUrl = _configuration["SiteUrl"] ?? "https://pistol.nu";
 
@@ -2717,6 +2726,7 @@ namespace HpskSite.Services
     <p>Du har tilldelats rollen som <strong>{roleLabel}</strong> f&ouml;r <strong>{roleName}</strong> p&aring; Pistol.nu.</p>
 
     <p>Det inneb&auml;r att du nu har tillg&aring;ng till administrationsfunktioner f&ouml;r {roleName}.</p>
+    {provisionalSection}
     {tutorialSection}
     <p>Ta g&auml;rna en stund och titta igenom sidan <strong>Om Pistol.nu</strong> &ndash; den ger dig en bra &ouml;verblick &ouml;ver vad Pistol.nu &auml;r och vad ni kan anv&auml;nda det till.</p>
     <p style=""text-align: center; margin: 15px 0 20px 0;"">

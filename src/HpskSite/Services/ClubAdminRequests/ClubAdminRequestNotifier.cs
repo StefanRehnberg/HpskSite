@@ -66,20 +66,21 @@ namespace HpskSite.Services.ClubAdminRequests
         }
 
         /// <summary>Besked till den som bad: godkänd eller avslagen. Svarsadressen är den som avgjorde.</summary>
-        public async Task DecidedAsync(ClubAdminRequest req, bool approved)
+        public async Task<bool> DecidedAsync(ClubAdminRequest req, bool approved)
         {
             try
             {
                 var member = _members.GetById(req.MemberId);
-                if (member == null || string.IsNullOrWhiteSpace(member.Email)) return;
+                if (member == null || string.IsNullOrWhiteSpace(member.Email)) return false;
                 var club = _content.GetById(req.ClubId);
                 var clubName = club?.GetValue<string>("clubName") ?? club?.Name ?? "";
                 var replyTo = req.DecidedByMemberId is > 0 ? _replies.ForMember(req.DecidedByMemberId.Value) : MailReplyTo.SiteAdmin;
-                await _email.SendClubAdminRequestDecisionAsync(member.Email!, ClubAdminRequestService.NameOf(member), clubName, approved, req.DecisionNote, replyTo);
+                return await _email.SendClubAdminRequestDecisionAsync(member.Email!, ClubAdminRequestService.NameOf(member), clubName, approved, req.DecisionNote, replyTo);
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Förfrågan {RequestId}: beskedet till medlemmen kunde inte skickas.", req.Id);
+                return false;
             }
         }
     }

@@ -1,0 +1,56 @@
+@*
+    "Du är tillfällig klubbadmin" — bannern överst i klubbens adminpanel, bara för den som är tillfällig admin för just den här klubben.
+
+    Modellen (int) = klubbens id. Data: GET ClubAdminRequest/ProvisionalStatus (bara den inloggades EGEN rad). Bannern döljer sig själv i alla
+    andra lägen, även vid fel. "Jag fortsätter som admin" (POST ConfirmProvisional) gör rollen bestående; gör man inget tas den bort när
+    fristen gått, om klubben då har en annan admin. Form: gul ram, som "Väntande godkännanden".
+*@
+@{
+    int provClubId = Model is int pid ? pid : 0;
+}
+@await Html.PartialAsync("_HtmlEscape")
+<div class="card mb-3 border-warning d-none" id="capCard" data-club-id="@provClubId">
+    @Html.AntiForgeryToken()
+    <div class="card-header bg-warning text-dark py-2">
+        <span class="fw-semibold"><i class="bi bi-hourglass-split me-2"></i>Du är tillfällig klubbadmin</span>
+    </div>
+    <div class="card-body py-2">
+        <div id="capMessage" role="status"></div>
+        <div id="capBody" class="d-flex flex-wrap justify-content-between align-items-center gap-2"></div>
+    </div>
+</div>
+<script>
+(function () {
+    const card = document.getElementById('capCard');
+    if (!card) return;
+    const CLUB = +card.getAttribute('data-club-id') || 0;
+    const $ = id => document.getElementById(id);
+    const esc = s => window.hpskEsc(s == null ? '' : String(s));
+    const base = '/umbraco/surface/ClubAdminRequest/';
+    const token = () => card.querySelector('input[name="__RequestVerificationToken"]').value;
+    function say(msg, ok) { const el = $('capMessage'); el.className = 'alert ' + (ok ? 'alert-success' : 'alert-warning') + ' py-2'; el.textContent = msg; }
+
+    function load() {
+        return fetch(base + 'ProvisionalStatus?clubId=' + CLUB, { credentials: 'same-origin' }).then(r => r.json()).then(d => {
+            if (!d.success || !d.provisional) { $('capBody').innerHTML = ''; card.classList.toggle('d-none', !$('capMessage').textContent); return; }
+            card.classList.remove('d-none');
+            const left = d.daysLeft === 1 ? '1 dag' : d.daysLeft + ' dagar';
+            $('capBody').innerHTML = '<div>Rollen gäller till och med <b>' + esc(d.until) + '</b> (' + esc(left) + ' kvar). Vill du fortsätta som admin, bekräfta det. '
+                + 'Gör du inget tas rollen bort efter det datumet, och klubbens övriga admin finns kvar.</div>'
+                + '<button class="btn btn-primary btn-sm" type="button" id="capConfirm">Jag fortsätter som admin</button>';
+        }).catch(() => { card.classList.add('d-none'); });   // bannern är en bonus: ett fel ska aldrig störa panelen
+    }
+    document.addEventListener('click', ev => {
+        const t = ev.target.closest('#capConfirm');
+        if (!t || !card.contains(t)) return;
+        t.disabled = true;   // dubbelklick: ett anrop (servern är dessutom idempotent via villkorat UPDATE)
+        fetch(base + 'ConfirmProvisional', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token() },
+            body: new URLSearchParams({ clubId: CLUB }).toString()
+        }).then(r => r.json()).then(d => { say(d.message || '', !!d.success); load(); })
+          .catch(() => { t.disabled = false; say('Något gick fel. Ladda om sidan och försök igen.', false); });
+    });
+    load();
+})();
+</script>

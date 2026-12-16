@@ -43,12 +43,15 @@ namespace HpskSite.Services.ClubAdminRequests
         /// <summary>En admin som visas för en medlem i "fråga klubbens admin".</summary>
         public sealed record AdminInfo(int MemberId, string Name, bool Active, DateTime? LastSeenUtc);
 
-        /// <summary>Saknad tabell som text, eller null. Kastar när frågan inte kan ställas (aldrig "saknas" av misstag).</summary>
+        private static readonly string[] Tables = { "ClubAdminRequest", "ClubAdminProvisional" };
+
+        /// <summary>Saknade tabeller som text (förfrågningarna och de tillfälliga rollerna), eller null. Kastar när frågan inte kan ställas (aldrig "saknas" av misstag).</summary>
         public string? SchemaProblem()
         {
             using var scope = _scopeProvider.CreateScope(autoComplete: true);
-            var have = scope.Database.Fetch<string>("SELECT name FROM sys.tables WHERE name = 'ClubAdminRequest'");
-            return have.Count == 1 ? null : "ClubAdminRequest";
+            var have = scope.Database.Fetch<string>("SELECT name FROM sys.tables WHERE name IN ('ClubAdminRequest','ClubAdminProvisional')");
+            var missing = Tables.Where(t => !have.Contains(t)).ToList();
+            return missing.Count == 0 ? null : string.Join(", ", missing);
         }
 
         // ── Klubbens admin och aktivitet ─────────────────────────────────────────────────────

@@ -1400,13 +1400,32 @@ namespace HpskSite.Controllers
 
                 // Assign club admin role
                 var groupName = $"ClubAdmin_{clubId}";
+                var adminsBefore = MembersInGroup(groupName).Count();
                 _memberService.AssignRole(member.Id, groupName);
                 _logger.LogWarning("SEC: Klubbadmin tilldelad — medlem {MemberId} för klubb {ClubId} (av {ByAdmin})",
                     member.Id, clubId, isSiteAdmin ? "sajtadmin" : "klubbadmin");
 
+                // Tillfällig första admin (Stefan 2026-12-16): gör sajtadmin en klubbs FÖRSTA medlem till admin gäller rollen i 30 dagar
+                // tills personen själv bekräftar. Ett fel här får aldrig fälla själva tilldelningen — rollen är redan given.
+                DateTime? provisionalUntil = null;
+                if (HpskSite.Services.ClubAdminRequests.ClubAdminProvisionalRules.ShouldBeProvisional(isSiteAdmin, adminsBefore))
+                {
+                    try
+                    {
+                        var provisional = HttpContext.RequestServices.GetService<HpskSite.Services.ClubAdminRequests.ClubAdminProvisionalService>()
+                            ?.Grant(clubId, member.Id);
+                        provisionalUntil = provisional?.ExpiresAt;
+                    }
+                    catch (Exception pex)
+                    {
+                        _logger.LogError(pex, "Klubb {ClubId}, medlem {MemberId}: rollen kunde inte göras tillfällig (rollen är given och bestående).", clubId, member.Id);
+                    }
+                }
+
                 return Json(new {
                     success = true,
-                    message = $"Member assigned as admin for {club.Name}"
+                    message = $"Member assigned as admin for {club.Name}",
+                    provisionalUntil = provisionalUntil?.ToString("yyyy-MM-dd")
                 });
             }
             catch (Exception ex)
@@ -2351,7 +2370,19 @@ namespace HpskSite.Controllers
                     }
                 }
 
-                await _emailService.SendAdminRoleWelcomeEmailAsync(memberEmail, memberName, roleType, roleName, tutorialId);
+                // Är klubbadmin-rollen tillfällig (klubbens första admin) säger välkomstmejlet det, med datum.
+                DateTime? provisionalUntil = null;
+                if (roleType != "regional" && int.TryParse(roleIdentifier, out var provClubId))
+                {
+                    try
+                    {
+                        provisionalUntil = HttpContext.RequestServices.GetService<HpskSite.Services.ClubAdminRequests.ClubAdminProvisionalService>()
+                            ?.OpenOf(provClubId, memberId)?.ExpiresAt;
+                    }
+                    catch (Exception pex) { _logger.LogWarning(pex, "Välkomstmejlet: den tillfälliga rollen kunde inte läsas."); }
+                }
+
+                await _emailService.SendAdminRoleWelcomeEmailAsync(memberEmail, memberName, roleType, roleName, tutorialId, provisionalUntil);
 
                 _logger.LogInformation("Sent admin role welcome email to {MemberName} ({Email}) for {RoleType} {RoleIdentifier}",
                     memberName, memberEmail, roleType, roleIdentifier);

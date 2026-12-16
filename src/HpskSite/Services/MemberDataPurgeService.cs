@@ -67,6 +67,8 @@ namespace HpskSite.Services
             ("ChannelReadMarker",            "MemberId"),
             // Förfrågan om klubbadmin (2026-12-16): medlemmens egna förfrågningar är uppgifter om personen. Surrogat-Id; det filtrerade unika indexet (ClubId, MemberId, bara Open) tar krockar rad för rad.
             ("ClubAdminRequest",             "MemberId"),
+            // Tillfällig första klubbadmin: raden är en uppgift om personen och har inget värde utan den → hård radering.
+            ("ClubAdminProvisional",         "MemberId"),
             ("ClubChannelMember",            "MemberId"),
             // Klubbchatten: en reaktion (gilla) är en uppgift om personen och har inget värde utan den → hård radering (unikt (MessageId, MemberId): sammanslagningen tar krockar rad för rad).
             ("ClubChatReaction",             "MemberId"),

@@ -31,6 +31,7 @@ namespace HpskSite.Controllers
     {
         private readonly ClubAdminRequestService _requests;
         private readonly ClubAdminRequestNotifier _notifier;
+        private readonly ClubAdminProvisionalService _provisional;
         private readonly AdminAuthorizationService _auth;
         private readonly IMemberManager _memberManager;
         private readonly IMemberService _memberService;
@@ -43,9 +44,10 @@ namespace HpskSite.Controllers
             AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
             ClubAdminRequestService requests, ClubAdminRequestNotifier notifier, AdminAuthorizationService auth,
             IMemberManager memberManager, IMemberService memberService, IContentService contentService,
-            MemberActivityService activity, ILogger<ClubAdminRequestController> logger)
+            MemberActivityService activity, ClubAdminProvisionalService provisional, ILogger<ClubAdminRequestController> logger)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
+            _provisional = provisional;
             _requests = requests; _notifier = notifier; _auth = auth; _memberManager = memberManager;
             _memberService = memberService; _contentService = contentService; _activity = activity; _logger = logger;
         }
@@ -132,6 +134,73 @@ namespace HpskSite.Controllers
             return Json(new { success = r.Request != null, message = r.Request != null ? "Förfrågan är tillbakadragen." : r.Error });
         }
 
+        // ── Den tillfälliga första admin ─────────────────────────────────────────────────────
+
+        /// <summary>Är den inloggade en tillfällig admin för klubben? Bannern i klubbens adminpanel. Bara personens EGEN rad.</summary>
+        [HttpGet]
+        public async Task<IActionResult> ProvisionalStatus(int clubId)
+        {
+            var me = await CurrentAsync();
+            if (me == null) return NotLoggedIn;
+            try
+            {
+                var row = clubId > 0 ? _provisional.OpenOf(clubId, me.Id) : null;
+                if (row == null) return Json(new { success = true, provisional = false });
+                var now = DateTime.Now;
+                return Json(new
+                {
+                    success = true,
+                    provisional = true,
+                    until = row.ExpiresAt.ToString("yyyy-MM-dd"),
+                    daysLeft = ClubAdminProvisionalRules.DaysLeft(now, row.ExpiresAt)
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Klubb {Club}: läget för den tillfälliga adminrollen kunde inte läsas.", clubId);
+                return Json(new { success = false, message = "Läget kunde inte läsas just nu." });
+            }
+        }
+
+        /// <summary>"Jag fortsätter som admin": den tillfälliga rollen blir bestående. Bara personens egen rad — ingen kan bekräfta åt någon annan.</summary>
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> ConfirmProvisional(int clubId)
+        {
+            var me = await CurrentAsync();
+            if (me == null) return NotLoggedIn;
+            try
+            {
+                return _provisional.Confirm(clubId, me.Id)
+                    ? Json(new { success = true, message = "Tack! Du fortsätter som klubbadmin." })
+                    : Json(new { success = false, message = "Rollen är redan bekräftad eller finns inte längre." });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Klubb {Club}, medlem {Member}: den tillfälliga adminrollen kunde inte bekräftas.", clubId, me.Id);
+                return Json(new { success = false, message = "Något gick fel. Ladda om sidan och försök igen." });
+            }
+        }
+
+        /// <summary>
+        /// Kör det dagliga svepet över tillfälliga klubbadmin nu (bara sajtadmin) — för att prova och för att snabba på. Samma kod som det
+        /// dagliga jobbet; påminnelsen och borttagningen är villkorade UPDATE, så en extra körning ger aldrig ett extra mejl.
+        /// </summary>
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> RunProvisionalSweepNow()
+        {
+            if (!await _auth.IsCurrentUserAdminAsync()) return Deny();
+            try
+            {
+                var r = await _provisional.SweepAsync(DateTime.Now);
+                return Json(new { success = true, checkedRows = r.Checked, reminded = r.Reminded, removed = r.Removed, cancelled = r.Cancelled, keptNoOtherAdmin = r.KeptNoOtherAdmin });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Svepet över tillfälliga klubbadmin kunde inte köras.");
+                return Json(new { success = false, message = "Svepet kunde inte köras." });
+            }
+        }
+
         // ── De som avgör ─────────────────────────────────────────────────────────────────────
 
         /// <summary>
@@ -190,8 +259,10 @@ namespace HpskSite.Controllers
                 var r = await _requests.ApproveAsync(id, me.Id, ClubAdminRequestService.NameOf(me), note,
                     (clubId, clubName) => _auth.EnsureClubAdminGroup(clubId, clubName));
                 if (r.Request == null) return Json(new { success = false, message = r.Error });
-                await _notifier.DecidedAsync(r.Request, approved: true);
-                return Json(new { success = true, message = "Godkänd. Personen är nu klubbadmin och har fått ett mejl." });
+                var mailed = await _notifier.DecidedAsync(r.Request, approved: true);
+                return Json(new { success = true, message = mailed
+                    ? "Godkänd. Personen är nu klubbadmin och har fått ett mejl."
+                    : "Godkänd. Personen är nu klubbadmin. Mejlet till personen kunde inte skickas, så säg det till hen." });
             }
             catch (Exception ex)
             {
@@ -212,8 +283,10 @@ namespace HpskSite.Controllers
             {
                 var r = _requests.Reject(id, me.Id, ClubAdminRequestService.NameOf(me), note);
                 if (r.Request == null) return Json(new { success = false, message = r.Error });
-                await _notifier.DecidedAsync(r.Request, approved: false);
-                return Json(new { success = true, message = "Avslagen. Personen har fått ett mejl." });
+                var mailed = await _notifier.DecidedAsync(r.Request, approved: false);
+                return Json(new { success = true, message = mailed
+                    ? "Avslagen. Personen har fått ett mejl."
+                    : "Avslagen. Mejlet till personen kunde inte skickas." });
             }
             catch (Exception ex)
             {
