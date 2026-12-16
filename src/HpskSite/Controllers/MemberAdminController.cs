@@ -2058,29 +2058,8 @@ namespace HpskSite.Controllers
                         .ToHashSet();
                 }
 
-                // Pre-compute admin counts per club and per region (one pass over member groups)
-                // Used to show webadmins whether a club admin or kretsadmin was notified for each prospect.
-                var clubAdminCounts = new Dictionary<int, int>();
-                var regionalAdminCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                foreach (var group in _memberGroupService.GetAll())
-                {
-                    var groupName = group?.Name;
-                    if (string.IsNullOrEmpty(groupName)) continue;
-
-                    if (groupName.StartsWith("ClubAdmin_") &&
-                        int.TryParse(groupName.Substring("ClubAdmin_".Length), out var cid))
-                    {
-                        var count = _memberService.GetMembersByGroup(groupName)?.Count() ?? 0;
-                        if (count > 0) clubAdminCounts[cid] = count;
-                    }
-                    else if (groupName.StartsWith("RegionalAdmin_"))
-                    {
-                        var rcode = groupName.Substring("RegionalAdmin_".Length);
-                        if (string.IsNullOrEmpty(rcode)) continue;
-                        var count = _memberService.GetMembersByGroup(groupName)?.Count() ?? 0;
-                        if (count > 0) regionalAdminCounts[rcode] = count;
-                    }
-                }
+                // (Admin per klubb och krets slås upp längre ned, bara för klubbarna och kretsarna som har någon som väntar —
+                // förut ett grupp-uppslag för VARJE grupp på sajten.)
 
                 // Build clubId → region lookup for quick region resolution per prospect
                 var clubRegionLookup = clubs
@@ -2088,7 +2067,7 @@ namespace HpskSite.Controllers
                     .GroupBy(c => c.Id!.Value)
                     .ToDictionary(g => g.Key, g => g.First().RegionalFederation ?? "");
 
-                var pendingMembers = allMembers
+                var baseList = allMembers
                     // (klubbar lagrade som medlemmar filtreras bort i lasningen)
                     .Where(m => !m.IsApproved) // Only non-approved members
                     .Select(m => {
@@ -2105,13 +2084,6 @@ namespace HpskSite.Controllers
                             clubRegionLookup.TryGetValue(clubId, out region!);
                         }
 
-                        var clubAdminCount = parsedClubId.HasValue
-                            ? clubAdminCounts.GetValueOrDefault(parsedClubId.Value)
-                            : 0;
-                        var regionalAdminCount = !string.IsNullOrEmpty(region)
-                            ? regionalAdminCounts.GetValueOrDefault(region)
-                            : 0;
-
                         return new {
                             Id = m.Id,
                             Name = $"{m.Get("firstName")} {m.Get("lastName")}".Trim(),
@@ -2119,15 +2091,49 @@ namespace HpskSite.Controllers
                             ClubName = clubName,
                             ClubId = parsedClubId,
                             Region = region ?? "",
-                            ClubAdminCount = clubAdminCount,
-                            RegionalAdminCount = regionalAdminCount,
                             RegistrationDate = UmbracoTime.Local(m.CreateDate)
                         };
                     })
                     // Apply region filter (always enforced for regional admins)
                     .Where(m => !clubsInRegion.Any() || (m.ClubId.HasValue && clubsInRegion.Contains(m.ClubId.Value)))
-                    .OrderBy(m => m.RegistrationDate)
                     .ToList();
+
+                // Vem tar hand om varje person? Samma 30-dagarsregel som resten av sajten (ClubAdminRequestRules.IsActive):
+                // klubbens admin aktiv → grön (gul efter ett dygn utan svar), bara kretsens aktiv → gul, ingen aktiv → röd.
+                var nowUtc = DateTime.UtcNow;
+                List<(string Name, bool Active)> AdminsIn(string group) =>
+                    _memberService.GetMembersInRole(group)
+                        .Where(a => a.IsApproved && a.ContentType.Alias != ClubMemberTypeAlias)
+                        .Select(a => (HpskSite.Services.ClubAdminRequests.ClubAdminRequestService.NameOf(a),
+                                      HpskSite.Services.ClubAdminRequests.ClubAdminRequestRules.IsActive(_activity.Get(a.Id).Any, nowUtc)))
+                        .ToList();
+                var clubAdminsBy = baseList.Where(m => m.ClubId.HasValue).Select(m => m.ClubId!.Value).Distinct()
+                    .ToDictionary(id => id, id => AdminsIn($"ClubAdmin_{id}"));
+                var regionAdminsBy = baseList.Select(m => m.Region).Where(r => !string.IsNullOrEmpty(r)).Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(r => r, r => AdminsIn($"RegionalAdmin_{r}"), StringComparer.OrdinalIgnoreCase);
+                var nowLocal = HpskSite.Services.Hosting.SwedishTime.Now;
+
+                var pendingMembers = baseList.Select(m =>
+                {
+                    var clubAdmins = m.ClubId.HasValue && clubAdminsBy.TryGetValue(m.ClubId.Value, out var ca) ? ca : new List<(string Name, bool Active)>();
+                    var regionAdmins = !string.IsNullOrEmpty(m.Region) && regionAdminsBy.TryGetValue(m.Region, out var ra) ? ra : new List<(string Name, bool Active)>();
+                    var waited = Math.Max(0, (nowLocal - m.RegistrationDate).TotalDays);
+                    return new
+                    {
+                        m.Id, m.Name, m.Email, m.ClubName, m.ClubId, m.Region, m.RegistrationDate,
+                        ClubAdminCount = clubAdmins.Count,
+                        RegionalAdminCount = regionAdmins.Count,
+                        Level = HpskSite.Services.ClubAdminRequests.PendingMemberCoverageRules.Level(
+                            clubAdmins.Any(a => a.Active), regionAdmins.Any(a => a.Active), waited),
+                        WaitedDays = HpskSite.Services.ClubAdminRequests.PendingMemberCoverageRules.WaitedDays(nowLocal, m.RegistrationDate),
+                        ActiveClubAdmins = clubAdmins.Where(a => a.Active).Select(a => a.Name).ToList(),
+                        ActiveRegionalAdmins = regionAdmins.Where(a => a.Active).Select(a => a.Name).ToList()
+                    };
+                })
+                // Det som kräver sajtadmin först, sedan äldst först.
+                .OrderBy(m => HpskSite.Services.ClubAdminRequests.PendingMemberCoverageRules.Priority(m.Level))
+                .ThenBy(m => m.RegistrationDate)
+                .ToList();
 
                 return Json(new { success = true, data = pendingMembers });
             }
