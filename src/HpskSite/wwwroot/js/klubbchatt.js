@@ -300,8 +300,6 @@
                     badge: c.unreadLabel ? c.unreadLabel : null, unread: c.unread > 0 }));
             });
             g.pending.forEach(function (o) { rail.appendChild(row({ label: o.label, logo: o.logo, sub: o.sub, note: o.note, dim: true, name: 'start', club: g.s.clubId, href: '#vy=start&club=' + g.s.clubId })); });
-            // Kretsstyrelsen och kretsens admin skapar egna kanaler (arbetsgrupper) här; ingen annan ser raden.
-            if (g.region.canCreate) rail.appendChild(row({ label: 'Ny kanal', logo: null, sub: 'Arbetsgrupp i kretsen', note: 'Skapa', dim: true, name: 'nykrets', club: g.s.clubId, href: '#vy=nykrets&club=' + g.s.clubId }));
         });
         if (!any && !todo.length) rail.appendChild(h('div', { class: 'kc-help px-3 py-2', text: 'Du är inte med i någon klubbchatt än.' }));
     }
@@ -358,7 +356,6 @@
         if (v.name === 'inbjudan') return viewInvite(v.id);
         if (v.name === 'overlamning') return viewDelegation(v.id);
         if (v.name === 'ny') return viewNewChannel();
-        if (v.name === 'nykrets') return viewNewRegionChannel();
         if (v.name === 'om') return viewAbout(v.id);
         if (v.name === 'egna') return viewClubChannels();
         if (v.name === 'oppna') return viewOpen();
@@ -1684,46 +1681,6 @@
             h('label', { class: 'd-flex gap-2 align-items-start mb-3', for: 'kcNewOk' }, chk, h('span', { text: 'Jag har läst och tar ansvaret för kanalen.' })),
             btn,
             h('p', { class: 'kc-help mt-3 mb-0', text: 'Högst ' + st.limits.maxChannels + ' öppna egna kanaler per klubb och ' + st.limits.maxMembers + ' medlemmar per kanal. Kanalen är till för klubbens medlemmar från 18 år.' })));
-    }
-
-    // Ny kanal i kretsen (en arbetsgrupp): bara kretsstyrelsen och kretsens admin. Samma form som klubbens, utan urval och utan klubbval; de inbjudna är kretsens medlemmar.
-    function viewNewRegionChannel() {
-        var st = S.st, r = st.region, body = $('kcBody'); clear(body);
-        $('kcTitle').textContent = 'Ny kanal i kretsen'; $('kcSub').textContent = r ? r.name : '';
-        if (!r || !r.canCreate) {
-            var why = r && r.createRefusal === 'ClubFull' ? 'Kretsen har redan ' + r.limits.maxChannels + ' öppna egna kanaler. Stäng en som inte används, så går det att skapa en ny.' : 'Bara kretsens styrelse och administratör skapar egna kanaler i kretsen.';
-            body.appendChild(card('Du kan inte skapa en kanal just nu', why));
-            return;
-        }
-        var name = h('input', { class: 'form-control', id: 'kcNewName', type: 'text', maxlength: '60', placeholder: 'Till exempel Arbetsgrupp SM 2027' });
-        var desc = h('textarea', { class: 'form-control', id: 'kcNewDesc', rows: '2', maxlength: '300', placeholder: 'Vad är kanalen till för? (frivilligt)' });
-        var chooser = inviteChooser(0, true);
-        var chk = h('input', { type: 'checkbox', id: 'kcNewOk', class: 'form-check-input mt-1' });
-        var btn = h('button', { class: 'btn btn-primary', type: 'button', id: 'kcNewCreate', disabled: true, text: 'Skapa kanalen' });
-        chk.addEventListener('change', function () { btn.disabled = !chk.checked; });
-        btn.addEventListener('click', function () {
-            var ids = chooser.ids(); btn.disabled = true;
-            post('CreateRegionChannel', { clubId: st.clubId, name: name.value, description: desc.value, accepted: 'true' }).then(function (x) {
-                if (!x.success) { showMsg(x.message || 'Kanalen gick inte att skapa.'); btn.disabled = !chk.checked; return; }
-                function done(f) { if (f) flash(f.text, f.kind); load(false).then(function () { go('kanal', x.channelId); }); }
-                if (!ids.length) { done({ text: 'Kanalen är skapad. Bjud in medlemmar under Om kanalen.' }); return; }
-                post('Invite', { channelId: x.channelId, memberIds: ids.join(',') }).then(function (y) { var s = inviteSummary(y); done({ text: 'Kanalen är skapad. ' + s.text, kind: s.kind }); });
-            });
-        });
-        body.appendChild(h('div', { class: 'kc-card', id: 'kcNew' },
-            h('h2', { text: 'Ny kanal i kretsen' }),
-            h('label', { class: 'form-label', for: 'kcNewName', text: 'Namn' }), name,
-            h('label', { class: 'form-label mt-3', for: 'kcNewDesc', text: 'Syfte' }), desc,
-            h('div', { class: 'mt-3' }, chooser.el),
-            h('p', { class: 'kc-help mt-3', text: 'De du bjuder in kan vara medlemmar i vilken klubb som helst i kretsen. De får en rad i chatten och en notis, och ser meddelanden från den dag de går med.' }),
-            h('div', { class: 'fw-semibold mb-1', text: 'Innan kanalen öppnas' }),
-            h('ol', { class: 'ps-3' },
-                h('li', { text: 'Du tar bort inlägg som bryter mot reglerna.' }),
-                h('li', { text: 'Rapporter om inlägg i kanalen går till kretsstyrelsen. Den kan ta bort ett rapporterat inlägg men ser inte övriga meddelanden.' }),
-                h('li', { text: 'Du kan inte lämna kanalen innan du stängt den.' })),
-            h('label', { class: 'd-flex gap-2 align-items-start mb-3', for: 'kcNewOk' }, chk, h('span', { text: 'Jag har läst och tar ansvaret för kanalen.' })),
-            btn,
-            h('p', { class: 'kc-help mt-3 mb-0', text: 'Högst ' + r.limits.maxChannels + ' öppna egna kanaler per krets och ' + r.limits.maxMembers + ' medlemmar per kanal. Kanalen är för medlemmar från 18 år.' })));
     }
 
     // Om kanalen: medlemmarna, vem som ansvarar, vad som händer med meddelandena, och åtgärderna (tavla 9).

@@ -41,7 +41,12 @@ namespace HpskSite.Services.Chat
             public DateTime? LastMessage { get; set; }
         }
 
-        public List<ChatChannelOverviewRow> ChannelOverview(int clubId)
+        public List<ChatChannelOverviewRow> ChannelOverview(int clubId) => ChannelOverviewFor("Club", clubId);
+
+        /// <summary>Kretsens kanaler i samma form som klubbens (kretsens adminflik Kretschatt). Id:t är kretsens nod-id, aldrig ett klubbid.</summary>
+        public List<ChatChannelOverviewRow> ChannelOverviewRegion(int regionId) => ChannelOverviewFor("Region", regionId);
+
+        private List<ChatChannelOverviewRow> ChannelOverviewFor(string ownerType, int ownerId)
         {
             using var db = _open();
             return db.Fetch<ChatChannelOverviewRow>(@"
@@ -53,8 +58,8 @@ SELECT c.Id, c.Kind, c.Name, c.WriteMode, c.ShowReadCount, c.CreatedDate, c.Clos
        (SELECT COUNT(*) FROM ClubChatMessage x WHERE x.ChannelId = c.Id AND x.Kind = N'User' AND x.DeletedDate IS NULL AND x.CreatedDate >= DATEADD(DAY, -30, SYSDATETIME())) AS Messages30Days,
        (SELECT MAX(x.CreatedDate) FROM ClubChatMessage x WHERE x.ChannelId = c.Id AND x.Kind = N'User' AND x.DeletedDate IS NULL) AS LastMessage
   FROM ClubChannel c LEFT JOIN ClubChannelResponsibility r ON r.ChannelId = c.Id AND r.EndedDate IS NULL
- WHERE c.OwnerType = N'Club' AND c.OwnerId = @0
- ORDER BY CASE c.Kind WHEN N'Club' THEN 0 WHEN N'Board' THEN 1 ELSE 2 END, c.Name", clubId);
+ WHERE c.OwnerType = @0 AND c.OwnerId = @1
+ ORDER BY CASE c.Kind WHEN N'Club' THEN 0 WHEN N'Region' THEN 0 WHEN N'Board' THEN 1 WHEN N'RegionBoard' THEN 1 ELSE 2 END, c.Name", ownerType, ownerId);
         }
 
         public Dictionary<int, ChatClubOverviewRow> OverviewByClub()

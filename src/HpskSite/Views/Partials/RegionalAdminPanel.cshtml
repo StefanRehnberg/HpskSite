@@ -254,6 +254,7 @@
                     <option value="/ekonomi?type=1&id=@regionContentId">Ekonomi ↗</option>
                     @if (hemsidanUrl != null) { <option value="@hemsidanUrl">Hemsidan ↗</option> }
                     @if (hemsidanOffer) { <option value="hemsidan:offer">Hemsidan</option> }
+                    <option value="#regionChatTab">Kretschatt</option>
                     <option value="#regionSettingsTab">Inställningar</option>
                     <option value="#regionDocumentsTab" selected>Dokument</option>
                     <option value="#regionStatsTab">Statistik</option>
@@ -339,6 +340,10 @@
                     </button>
                 }
                 @* ⚠️ Fakturor-fliken är BORTTAGEN (2026-09-24) — den bor i Ekonomi → Fakturor. *@
+                @* Kretschatten: översikt över kretsens kanaler och knappen Ny kanal (Stefan 2026-12-15: skapandet bor här, inte som en rad i chattlistan). *@
+                <button class="nav-link" id="regionChat-tab" data-bs-toggle="tab" data-bs-target="#regionChatTab" type="button" role="tab" aria-controls="regionChatTab" aria-selected="false">
+                    <i class="bi bi-chat-dots me-2"></i>Kretschatt
+                </button>
                 <button class="nav-link" id="regionSettings-tab" data-bs-toggle="tab" data-bs-target="#regionSettingsTab" type="button" role="tab" aria-controls="regionSettingsTab" aria-selected="false">
                     <i class="bi bi-gear me-2"></i>Inställningar
                 </button>
@@ -763,6 +768,11 @@
                 regMedalVD["MedalScopeName"] = ViewBag.regionName as string ?? "";
             }
             @await Html.PartialAsync("_MedalHandoutPanel", null, regMedalVD)
+        </div>
+
+        <!-- Kretschatt: översikten och Ny kanal -->
+        <div class="tab-pane fade" id="regionChatTab">
+            @await Html.PartialAsync("_RegionChatOverview", regionContentId)
         </div>
 
         <!-- Statistik Sub-Tab -->

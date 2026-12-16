@@ -76,23 +76,22 @@ namespace HpskSite.Controllers
 
         /// <summary>
         /// Kretsens egen kanal (en arbetsgrupp). Bara kretsstyrelsen och kretsens egen administratör skapar (Stefan 2026-12-14); det finns inget val som släpper in andra medlemmar.
-        /// Kretsen härleds ur en av anroparens egna klubbar, aldrig ur ett id i anropet. Medlemsomfånget är Region: bara aktiva medlemmar i kretsens klubbar kan bjudas in.
+        /// Anropet bär kretsens id (från kretsens adminflik Kretschatt); anroparen prövas mot DEN kretsen (<c>ResolveAsync</c> kräver ett aktivt medlemskap i en av kretsens klubbar), så ett
+        /// annat kretsid ger samma nekande som en okänd krets. Medlemsomfånget är Region: bara aktiva medlemmar i kretsens klubbar kan bjudas in.
         /// Inga urval (grupper) i första steget — en kretskanal startar med bara skaparen.
         /// </summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [HpskSite.Services.Security.InCodeAuth("inloggad; kretsstyrelse eller kretsens egen admin (CanCreate med Board); ChatAccess mot kretsen; kretsen härleds ur anroparens klubb; PUB-avtalet (tillgängligheten); ansvaret godkänt")]
-        public async Task<IActionResult> CreateRegionChannel(int clubId, string? name, string? description, bool accepted)
+        [HpskSite.Services.Security.InCodeAuth("inloggad; kretsstyrelse eller kretsens egen admin (CanCreate med Board); ChatAccess mot kretsen i anropet (aktivt medlemskap i en av kretsens klubbar); PUB-avtalet (tillgängligheten); ansvaret godkänt")]
+        public async Task<IActionResult> CreateRegionChannel(int regionId, string? name, string? description, bool accepted)
         {
             var memberId = await CurrentMemberIdAsync();
             if (memberId == 0) return Fail("Logga in för att använda klubbchatten.", "login");
-            var clubs = _props.Read(new[] { "primaryClubId", "memberClubIds" }, new[] { memberId }).FirstOrDefault()?.AllClubIds ?? new List<int>();
-            var regionId = clubs.Contains(clubId) ? _regions.RegionOfClub(clubId) : 0;
             if (regionId <= 0) return Fail("Du har inte tillgång till kretschatten.", "denied");
             var owner = ChatOwner.Region(regionId);
-            if (await _availability.AvailabilityAsync(owner) != ChatAvailability.Available) return Fail("Kretschatten är inte öppen.", "unavailable");
-            var v = await _actors.ResolveAsync(memberId, owner);
+            var v = await _actors.ResolveAsync(memberId, owner);   // åtkomsten FÖRE tillgängligheten: ett kretsid utifrån avslöjar inte om kretsens chatt är öppen
             if (v == null || v.Access != ChatAccessDecision.Allowed) return Fail("Du har inte tillgång till kretschatten.", "denied");
+            if (await _availability.AvailabilityAsync(owner) != ChatAvailability.Available) return Fail("Kretschatten är inte öppen.", "unavailable");
             if (Throttled($"chat-create-region:{memberId}", 20, TimeSpan.FromHours(1))) return Fail("För många försök. Vänta en stund.", "rate");
 
             var refusal = ChatCustomChannelRules.CanCreate(v.ForChannel(false, false), ChatWhoCanCreate.Board, 0, _store.OpenCustomCountRegion(regionId));

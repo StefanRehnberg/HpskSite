@@ -1,0 +1,190 @@
+@model int
+@*
+    Menyvalet Kretschatt i kretsens adminpanel: spegling av klubbens Klubbchatt (_ClubChatOverview). Rubrik + ingress, blå Åtgärder-meny uppe till höger, en lista med grå Åtgärder per rad,
+    tomt läge som pekar på Åtgärder. Läget kommer från ClubChat/RegionOverview (bara antal och namn, aldrig innehåll).
+    Att skapa en egen kanal i kretsen (en arbetsgrupp) är en egen vy i fliken, inte en rad i chattlistan (Stefan 2026-12-15). De som ska vara med bjuds in under Om kanalen i chatten.
+    Modellen är kretsens id (kretsnodens id, aldrig ett klubbid).
+*@
+@{
+    var overviewRegionId = Model;
+}
+<div id="rcoRoot" data-region="@overviewRegionId">
+    @Html.AntiForgeryToken()
+    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+        <h5 class="mb-0"><i class="bi bi-chat-dots me-2"></i>Kretschatt</h5>
+        <div class="dropdown" id="rcoMenuWrap" style="display:none;">
+            <button class="btn btn-primary shadow dropdown-toggle" type="button" id="rcoMenuBtn" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="bi bi-sliders me-1"></i>Åtgärder
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end" id="rcoMenu" style="min-width:260px"></ul>
+        </div>
+    </div>
+
+    <div id="rcoMsg" class="small mb-2" role="status"></div>
+
+    <div id="rcoListView">
+        <p class="text-muted small mb-3" style="max-width:70ch">Kretsens eget alternativ till en Signal- eller WhatsApp-grupp, till exempel för en arbetsgrupp inför ett mästerskap. Här ser du vilka kanaler kretsen har, vem som ansvarar och hur många som är med. Du ser aldrig vad som skrivs.</p>
+        <div id="rcoStatus" class="alert alert-secondary py-2 mb-3"></div>
+        <div id="rcoAttention"></div>
+        <div id="rcoList"></div>
+    </div>
+
+    <div id="rcoNewView" style="display:none;">
+        <div class="mb-3"><button type="button" class="btn btn-sm btn-outline-secondary" id="rcoNewBack">← Till kanalerna</button></div>
+        <div class="card" style="max-width:720px"><div class="card-body">
+            <h5 class="card-title">Ny kanal i kretsen</h5>
+            <label class="form-label" for="rcoNewName">Namn</label>
+            <input class="form-control" id="rcoNewName" type="text" maxlength="60" placeholder="Till exempel Arbetsgrupp SM 2027" autocomplete="off">
+            <label class="form-label mt-3" for="rcoNewDesc">Syfte</label>
+            <textarea class="form-control" id="rcoNewDesc" rows="2" maxlength="300" placeholder="Vad är kanalen till för? (frivilligt)"></textarea>
+            <p class="small text-muted mt-3">Kanalen startar med bara dig. När den är skapad bjuder du in de som ska vara med under <strong>Om kanalen</strong> i chatten. De kan vara medlemmar i vilken klubb som helst i kretsen. De får ett mejl och en rad i chatten, och ser meddelanden från den dag de går med.</p>
+            <div class="fw-semibold mb-1">Innan kanalen öppnas</div>
+            <ol class="small ps-3">
+                <li>Du tar bort inlägg som bryter mot reglerna.</li>
+                <li>Rapporter om inlägg i kanalen går till kretsstyrelsen. Den kan ta bort ett rapporterat inlägg men ser inte övriga meddelanden.</li>
+                <li>Du kan inte lämna kanalen innan du stängt den.</li>
+            </ol>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="rcoNewOk">
+                <label class="form-check-label" for="rcoNewOk">Jag har läst och tar ansvaret för kanalen.</label>
+            </div>
+            <div id="rcoNewErr" class="text-danger small mb-2" role="alert"></div>
+            <button type="button" class="btn btn-primary" id="rcoNewCreate" disabled>Skapa kanalen</button>
+            <p class="small text-muted mt-3 mb-0" id="rcoNewLimits"></p>
+        </div></div>
+    </div>
+</div>
+
+<script>
+(function () {
+    if (window.__rcoInit) return; window.__rcoInit = true;
+    var root = document.getElementById('rcoRoot'); if (!root) return;
+    var regionId = parseInt(root.getAttribute('data-region'), 10) || 0; if (!regionId) return;
+    var BASE = '/umbraco/surface/ClubChat/';
+    var data = null, loaded = false, showClosed = false;
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]; }); }
+    function token() { var t = root.querySelector('input[name="__RequestVerificationToken"]'); return t ? t.value : ''; }
+    function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+    function msg(html, kind) { var m = $('rcoMsg'); m.className = 'small mb-2 text-' + (kind || 'success'); m.innerHTML = html || ''; }
+    function post(action, params) {
+        return fetch(BASE + action, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams(params || {}).toString(),
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token(), 'Accept': 'application/json' } }).then(function (r) { return r.json(); });
+    }
+
+    function load(note) {
+        $('rcoList').innerHTML = '<div class="text-muted small">Läser…</div>';
+        fetch(BASE + 'RegionOverview?regionId=' + regionId, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (d) { data = d; loaded = true; render(); if (note) msg(note); })
+            .catch(function () { $('rcoList').innerHTML = '<div class="text-danger small">Översikten gick inte att läsa. Försök igen.</div>'; });
+    }
+
+    function render() {
+        var d = data;
+        if (!d || !d.success) {
+            $('rcoMenuWrap').style.display = 'none'; $('rcoStatus').style.display = 'none'; $('rcoAttention').innerHTML = '';
+            $('rcoList').innerHTML = '<div class="text-center text-muted py-4 border rounded">' + esc((d && d.message) || 'Översikten är inte tillgänglig.') + '</div>';
+            return;
+        }
+        $('rcoStatus').style.display = '';
+        renderStatus(d); renderMenu(d); renderAttention(d); renderList(d);
+    }
+
+    function renderStatus(d) {
+        var t;
+        if (!d.available) t = 'Kretschatten öppnas när kretsens egen administratör godkänt personuppgiftsavtalet (PUB). Det görs i chatten, under <strong>Kretsens chatt</strong> i listan. <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Öppna chatten</a>';
+        else if (d.canCreate) t = 'Kretschatten är igång. Skapa en egen kanal för en arbetsgrupp under <strong>Åtgärder → Ny kanal…</strong>.';
+        else if (d.createRefusal === 'ClubFull') t = 'Kretschatten är igång. Kretsen har redan ' + d.limits.maxChannels + ' öppna egna kanaler. Stäng en som inte används, så går det att skapa en ny.';
+        else t = 'Kretschatten är igång. Egna kanaler skapas av kretsstyrelsen och kretsens administratör, när de är medlemmar i en av kretsens klubbar.';
+        if (!d.isMember) t += '<div class="mt-1">Du är administratör för kretsen men inte medlem i någon av dess klubbar. Du kan se hur chatten används, men inte öppna den.</div>';
+        $('rcoStatus').innerHTML = t;
+    }
+
+    function item(act, icon, label) { return '<li><a class="dropdown-item" href="#" data-act="' + act + '"><i class="bi ' + icon + ' me-2"></i>' + label + '</a></li>'; }
+    function linkItem(href, icon, label) { return '<li><a class="dropdown-item" href="' + esc(href) + '" target="_blank" rel="noopener"><i class="bi ' + icon + ' me-2"></i>' + label + '</a></li>'; }
+    function renderMenu(d) {
+        var h = '';
+        if (d.canCreate) h += item('new', 'bi-plus-circle', 'Ny kanal…');
+        if (d.canOpen) h += linkItem(d.url, 'bi-chat-dots', 'Öppna chatten');
+        if (d.canOpen && d.reportsOpen > 0) h += linkItem(d.url + '#vy=kretsrapporter', 'bi-flag', 'Anmälda inlägg (' + d.reportsOpen + ')…');
+        $('rcoMenu').innerHTML = h;
+        $('rcoMenuWrap').style.display = h ? '' : 'none';
+    }
+
+    function renderAttention(d) {
+        var box = $('rcoAttention');
+        if (d.canOpen && d.reportsOpen > 0) {
+            box.innerHTML = '<div class="alert alert-warning py-2 d-flex flex-wrap justify-content-between align-items-center gap-2"><span><strong>Behöver åtgärd:</strong> ' +
+                plural(d.reportsOpen, 'inlägg har anmälts', 'inlägg har anmälts') + ' av medlemmar och väntar på att kretsstyrelsen tar ställning.</span>' +
+                '<a class="btn btn-sm btn-outline-secondary" href="' + esc(d.url) + '#vy=kretsrapporter" target="_blank" rel="noopener">Behandla →</a></div>';
+        } else box.innerHTML = '';
+    }
+
+    var KIND = { Region: 'Hela kretsen', RegionBoard: 'Bara kretsstyrelsen', Custom: 'Egen kanal' };
+    function rowActions(c, d) {
+        if (c.closed || !d.canOpen) return '';
+        var h = '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=kanal&id=' + c.id + '" target="_blank" rel="noopener"><i class="bi bi-chat-dots me-2"></i>Öppna kanalen</a></li>';
+        if (c.kind === 'Custom') h += '<li><a class="dropdown-item" href="' + esc(d.url) + '#vy=om&id=' + c.id + '" target="_blank" rel="noopener"><i class="bi bi-person-plus me-2"></i>Medlemmar och inbjudningar…</a></li>';
+        return h;
+    }
+    function renderList(d) {
+        var closedCount = d.channels.filter(function (c) { return c.closed; }).length;
+        var rows = d.channels.filter(function (c) { return showClosed || !c.closed; });
+        if (!d.channels.length) {
+            $('rcoList').innerHTML = '<div class="text-center text-muted py-4 border rounded">Inga kanaler än. ' + (d.canCreate ? 'Skapa en under <strong>Åtgärder → Ny kanal…</strong>.' : (d.available ? '' : 'Kretschatten öppnas när avtalet är godkänt.')) + '</div>';
+            return;
+        }
+        var m30 = d.channels.reduce(function (n, c) { return n + c.messages30Days; }, 0);
+        var h = '<div class="d-flex flex-wrap align-items-center gap-3 mb-2">' +
+            (closedCount ? '<div class="form-check mb-0"><input class="form-check-input" type="checkbox" id="rcoShowClosed"' + (showClosed ? ' checked' : '') + '><label class="form-check-label small" for="rcoShowClosed">Visa stängda kanaler (' + closedCount + ')</label></div>' : '') +
+            '<span class="small text-muted ms-auto">' + plural(rows.length, 'kanal', 'kanaler') + ' · ' + plural(m30, 'meddelande', 'meddelanden') + ' senaste 30 dagarna</span></div>';
+        h += '<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Kanal</th><th class="d-none d-md-table-cell">Ansvarig</th><th class="text-end">Medlemmar</th><th class="text-end d-none d-md-table-cell">Meddelanden, 30 dagar</th><th class="d-none d-md-table-cell">Senast</th><th></th></tr></thead><tbody>';
+        rows.forEach(function (c) {
+            var who = c.hasResponsible ? esc(c.responsible) : '<span class="text-warning-emphasis">Ingen ansvarig</span>';
+            var tags = [c.name === KIND[c.kind] ? '' : (KIND[c.kind] || ''), c.closed ? 'stängd' : ''].filter(Boolean).join(' · ');
+            var sub = tags ? '<div class="small text-muted">' + tags + '</div>' : '';
+            if (!c.closed && !c.hasResponsible && c.kind === 'Custom') sub += '<div class="small text-warning-emphasis">Kanalen är skrivskyddad tills kretsen utsett en ansvarig.</div>';
+            sub += '<div class="small d-md-none">Ansvarig: ' + who + '</div>';
+            sub += '<div class="small text-muted d-md-none">' + plural(c.messages30Days, 'meddelande', 'meddelanden') + ' senaste 30 dagarna' + (c.lastMessage ? ', senast ' + esc(c.lastMessage) : '') + '</div>';
+            var members = c.members == null ? (c.kind === 'RegionBoard' ? 'Kretsstyrelsen' : 'Hela kretsen') : String(c.members) + (c.invited ? ' <span class="text-muted small">+' + c.invited + ' inbjudna</span>' : '');
+            var act = rowActions(c, d);
+            var btn = act ? '<div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config=\'{"strategy":"fixed"}\' aria-expanded="false" title="Åtgärder för ' + esc(c.name) + '"><i class="bi bi-sliders me-2"></i>Åtgärder</button><ul class="dropdown-menu dropdown-menu-end">' + act + '</ul></div>' : '';
+            h += '<tr><td><span class="fw-semibold">' + esc(c.name) + '</span>' + sub + '</td><td class="d-none d-md-table-cell">' + who + '</td><td class="text-end">' + members + '</td>' +
+                '<td class="text-end d-none d-md-table-cell">' + c.messages30Days + '</td><td class="d-none d-md-table-cell">' + (c.lastMessage ? esc(c.lastMessage) : '<span class="text-muted">–</span>') + '</td><td class="text-end">' + btn + '</td></tr>';
+        });
+        h += '</tbody></table></div>';
+        $('rcoList').innerHTML = h;
+        var sc = $('rcoShowClosed'); if (sc) sc.addEventListener('change', function () { showClosed = sc.checked; renderList(data); });
+    }
+
+    // ── Ny kanal: en egen vy i fliken ──
+    function showNew(on) { $('rcoListView').style.display = on ? 'none' : ''; $('rcoNewView').style.display = on ? '' : 'none'; $('rcoMenuWrap').style.display = on || !$('rcoMenu').innerHTML ? 'none' : ''; }
+    function openNew() {
+        msg('');
+        $('rcoNewName').value = ''; $('rcoNewDesc').value = ''; $('rcoNewOk').checked = false; $('rcoNewCreate').disabled = true; $('rcoNewErr').textContent = '';
+        $('rcoNewLimits').textContent = 'Högst ' + data.limits.maxChannels + ' öppna egna kanaler per krets och ' + data.limits.maxMembers + ' medlemmar per kanal. Kanalen är för medlemmar från 18 år.';
+        showNew(true); $('rcoNewName').focus();
+    }
+    $('rcoNewOk').addEventListener('change', function () { $('rcoNewCreate').disabled = !$('rcoNewOk').checked; });
+    $('rcoNewBack').addEventListener('click', function () { showNew(false); });
+    $('rcoNewCreate').addEventListener('click', function () {
+        var b = $('rcoNewCreate'); b.disabled = true; $('rcoNewErr').textContent = '';
+        post('CreateRegionChannel', { regionId: regionId, name: $('rcoNewName').value, description: $('rcoNewDesc').value, accepted: 'true' }).then(function (r) {
+            if (!r.success) { $('rcoNewErr').textContent = r.message || 'Kanalen gick inte att skapa.'; b.disabled = !$('rcoNewOk').checked; return; }
+            showNew(false);
+            var url = (data && data.url ? data.url : '/klubbchatt') + '#vy=om&id=' + r.channelId;
+            load('Kanalen är skapad. <a href="' + esc(url) + '" target="_blank" rel="noopener">Bjud in medlemmar under Om kanalen →</a>');
+        }).catch(function () { $('rcoNewErr').textContent = 'Det gick inte att skapa kanalen. Försök igen.'; b.disabled = !$('rcoNewOk').checked; });
+    });
+    root.addEventListener('click', function (ev) {
+        var a = ev.target.closest('[data-act]'); if (!a) return;
+        ev.preventDefault();
+        if (a.getAttribute('data-act') === 'new') openNew();
+    });
+
+    // Läses varje gång menyvalet öppnas.
+    var tab = document.getElementById('regionChat-tab');
+    if (tab) tab.addEventListener('shown.bs.tab', function () { showNew(false); load(); });
+})();
+</script>
