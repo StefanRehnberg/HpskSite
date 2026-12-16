@@ -810,7 +810,7 @@
             });
             // "…" efter den sista: öppnar hela emojibiblioteket (Stefan 2026-12-16). Den valda emojin lagras som tecknet; de fem ovan som sina nycklar.
             row.appendChild(h('button', { class: 'kc-emoji kc-emoji-more', type: 'button', 'data-react-more': m.id, 'aria-label': 'Fler reaktioner', title: 'Fler reaktioner', text: '…',
-                onclick: function () { openEmojiPicker(m); } }));
+                onclick: function () { openEmojiPicker({ title: 'Välj reaktion', selected: m.myReaction, onPick: function (e) { react(m, reactionKey(e)); } }); } }));
             menuItems.push(h('li', null, row));
             if (canReply || m.canEdit || m.canReport || m.canDelete) menuItems.push(h('li', null, h('hr', { class: 'dropdown-divider' })));
         }
@@ -1001,7 +1001,8 @@
     function recentEmoji() { try { var r = JSON.parse(localStorage.getItem('kcRecentEmoji') || '[]'); return Array.isArray(r) ? r.filter(function (x) { return typeof x === 'string'; }).slice(0, 16) : []; } catch (e) { return []; } }
     function rememberEmoji(e) { try { localStorage.setItem('kcRecentEmoji', JSON.stringify([e].concat(recentEmoji().filter(function (x) { return bareEmoji(x) !== bareEmoji(e); })).slice(0, 16))); } catch (x) { /* privat läge */ } }
 
-    function openEmojiPicker(m) {
+    // Biblioteket väljer EN emoji och lämnar den till onPick: reaktionerna ("…") och skrivrutan (😊) använder samma. opts: { title, selected (reaktionsnyckel att markera), onPick(emoji) }.
+    function openEmojiPicker(opts) {
         var wrap = h('div', { class: 'kc-ep', id: 'kcEmojiPicker' });
         var search = h('input', { class: 'form-control', type: 'search', id: 'kcEmojiSearch', placeholder: 'Sök, till exempel hjärta eller bil', 'aria-label': 'Sök emoji', autocomplete: 'off', maxlength: '40' });
         var tabs = h('div', { class: 'kc-ep-tabs', role: 'tablist', 'aria-label': 'Kategorier' });
@@ -1009,17 +1010,17 @@
         var status = h('div', { class: 'kc-help kc-ep-status', 'aria-live': 'polite' });
         wrap.appendChild(search); wrap.appendChild(tabs); wrap.appendChild(status); wrap.appendChild(grid);
         grid.appendChild(h('div', { class: 'kc-help', text: 'Hämtar emojis…' }));
-        form('Välj reaktion', wrap, 'Stäng', function () { return null; });
+        form(opts.title, wrap, 'Stäng', function () { return null; });
 
         function pick(e) {
             rememberEmoji(e);
             modal('kcFormModal').hide();
-            react(m, reactionKey(e));
+            opts.onPick(e);
         }
         function cell(e, name) {
             var emoji = typeof e === 'string' ? e : e[0];   // "senast använda" är bara tecknen, bibliotekets rader är [tecken, namn, sökord]
             var key = reactionKey(emoji);
-            return h('button', { class: 'kc-ep-cell', type: 'button', 'aria-label': name || emojiName(emoji), title: name || emojiName(emoji), 'aria-pressed': m.myReaction === key ? 'true' : 'false', text: emoji, onclick: function () { pick(emoji); } });
+            return h('button', { class: 'kc-ep-cell', type: 'button', 'aria-label': name || emojiName(emoji), title: name || emojiName(emoji), 'aria-pressed': opts.selected && opts.selected === key ? 'true' : 'false', text: emoji, onclick: function () { pick(emoji); } });
         }
         loadEmoji().then(function (d) {
             var current = 'recent', recent = recentEmoji();
@@ -1238,6 +1239,21 @@
         var picked = null;   // { blob, name, url }
         var fileInput = h('input', { type: 'file', id: 'kcImageInput', accept: 'image/jpeg,image/png,image/webp', class: 'd-none', 'aria-label': 'Välj en bild' });
         var attach = h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcAttach', text: 'Lägg till bild' });
+        // Emoji i texten (Stefan 2026-12-16): bara med mus och tangentbord. På en pekskärm har tangentbordet redan emoji, och en andra väljare bredvid vore dubbelt upp och tar plats.
+        // Windows och Mac har en egen panel, men få känner till den, och den visar inte bara det enheten kan rita. Valet sätts in där markören står och fokus stannar i rutan.
+        var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+        var emojiBtn = coarse ? null : h('button', { class: 'btn btn-outline-secondary', type: 'button', id: 'kcEmojiBtn', title: 'Lägg in emoji', 'aria-label': 'Lägg in emoji', text: '😊' });
+        if (emojiBtn) emojiBtn.addEventListener('click', function () {
+            openEmojiPicker({ title: 'Välj emoji', selected: null, onPick: function (e) {
+                if (ta.value.length + e.length > 2000) { showMsg('Meddelandet är för långt för att få plats med emojin.'); return; }
+                var s = ta.selectionStart == null ? ta.value.length : ta.selectionStart, en = ta.selectionEnd == null ? s : ta.selectionEnd;
+                ta.value = ta.value.slice(0, s) + e + ta.value.slice(en);
+                var pos = s + e.length;
+                // Dialogen stängs med en toning; fokus tillbaka först när den är borta, annars tar dialogen tillbaka det.
+                setTimeout(function () { ta.focus(); ta.setSelectionRange(pos, pos); }, 350);
+                ta.dispatchEvent(new Event('input', { bubbles: true }));   // utkast, räknare, höjd
+            } });
+        });
         var preview = h('div', { id: 'kcImagePreview' });
         // Svarsfältet ovanför skrivrutan: "Svarar Per Holm" + utdrag + Avbryt. Ett svar följer bara med en textmeddelande (en bild skickas utan svar).
         var replyBar = h('div', { id: 'kcReplyBar' });
@@ -1316,7 +1332,7 @@
         box.appendChild(ta);
         box.appendChild(preview);
         box.appendChild(fileInput);
-        box.appendChild(h('div', { class: 'kc-sendrow d-flex justify-content-between align-items-center mt-2 gap-2 flex-wrap' }, h('span', { class: 'd-flex align-items-center gap-2' }, attach, counter), btn));
+        box.appendChild(h('div', { class: 'kc-sendrow d-flex justify-content-between align-items-center mt-2 gap-2 flex-wrap' }, h('span', { class: 'd-flex align-items-center gap-2' }, attach, emojiBtn, counter), btn));
     }
 
     // Förminskar en vald bild i webbläsaren innan den laddas upp (mobilbilder är ofta 8–12 MB): längsta sidan högst 1600 px, JPEG. Redan små bilder skickas orörda.

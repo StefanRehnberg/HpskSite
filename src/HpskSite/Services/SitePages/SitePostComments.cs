@@ -57,11 +57,14 @@ namespace HpskSite.Services.SitePages
         {
             if (string.IsNullOrWhiteSpace(raw)) return (null, "Skriv något först.");
             var sb = new StringBuilder(raw.Length);
-            foreach (var ch in raw.Replace("\r\n", "\n").Replace('\r', '\n'))
+            var input = raw.Replace("\r\n", "\n").Replace('\r', '\n');
+            for (var i = 0; i < input.Length; i++)
             {
+                var ch = input[i];
                 if (ch == '\n' || ch == '\t') { sb.Append(ch == '\t' ? ' ' : ch); continue; }
                 if (char.IsControl(ch)) continue;
-                if (IsHiddenFormatting(ch)) continue;
+                // Sammanfogaren mellan två emojis (👩‍💻, 🏳️‍🌈) är en del av emojin och ska vara kvar; en sammanfogare var som helst annars är ett osynligt tecken och rensas.
+                if (IsHiddenFormatting(ch) && !EmojiText.IsJoinerBetweenEmojis(input, i)) continue;
                 sb.Append(ch);
             }
             var text = System.Text.RegularExpressions.Regex.Replace(sb.ToString(), @"\n{3,}", "\n\n").Trim();

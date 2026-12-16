@@ -61,15 +61,7 @@ namespace HpskSite.Services.Chat
 
         private static string StripVariant(string s) => s.Replace("️", "");
 
-        /// <summary>Tecken som kan vara en emoji (eller ingå i en): Unicodes emojiområden. Hudtonerna (1F3FB-1F3FF) och regionindikatorerna (flaggor) ligger inom 1F000-1FAFF.</summary>
-        private static bool IsBase(int v) =>
-            v is 0x00A9 or 0x00AE or 0x203C or 0x2049 or 0x2122 or 0x2139 or 0x24C2 or 0x3030 or 0x303D or 0x3297 or 0x3299
-            || v is >= 0x2194 and <= 0x21AA
-            || v is >= 0x231A and <= 0x23FF
-            || v is >= 0x25AA and <= 0x25FE
-            || v is >= 0x2600 and <= 0x27BF
-            || v is 0x2934 or 0x2935
-            || v is >= 0x2B05 and <= 0x2B55
-            || v is >= 0x1F000 and <= 0x1FAFF;
+        /// <summary>Samma avgränsning som texten använder (<see cref="EmojiText.IsBase"/>): vad som är en emoji ska aldrig skilja sig mellan reaktioner och meddelanden.</summary>
+        private static bool IsBase(int v) => EmojiText.IsBase(v);
     }
 }
