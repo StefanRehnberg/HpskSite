@@ -43,6 +43,28 @@ namespace HpskSite.Tests
             Assert.Equal(1, Place(6));      // egen klass räknas för sig
         }
 
+        [Fact]
+        public void Vid_lika_poang_och_innertior_avgor_aterrakningen_fran_sista_serien()
+        {
+            static NationalListRow R(int member, params int[] series) => new(member, "RT_C_1u", 1, series.Sum(), 4, 0, series, 0);
+            var ranked = NationalListRows.Rank(new[]
+            {
+                // Alla fem: 294 poäng och 4 innertior. Återräkningen läser serierna från sista och bakåt.
+                R(1, 50, 48, 49, 47, 50, 50),      // bakifrån 50, 50, ...  -> bäst
+                R(2, 49, 49, 49, 49, 49, 49),      // bakifrån 49, 49, 49, 49, 49, 49
+                R(3, 49, 48, 49, 49, 49, 50),      // bakifrån 50, 49, 49, 49, 48, 49
+                R(4, 48, 49, 49, 49, 49, 50),      // bakifrån 50, 49, 49, 49, 49, 48 -> före 3
+                R(5, 49, 49, 49, 49, 49, 49),      // helt lika som 2: delad placering
+            });
+            int Place(int m) => ranked.Single(r => r.MemberId == m).Place;
+            Assert.Equal(new[] { 1, 4, 3, 2, 5 }, ranked.Select(r => r.MemberId).ToArray());
+            Assert.Equal(1, Place(1));
+            Assert.Equal(2, Place(4));
+            Assert.Equal(3, Place(3));
+            Assert.Equal(4, Place(2));
+            Assert.Equal(4, Place(5));            // helt lika serier: delad placering
+        }
+
         private static int Host(SiteSqlFixture f, int season, int occasion) => f.Db.ExecuteScalar<int>(
             "INSERT INTO dbo.Competition ([Key], Name, CreateDate, UpdateDate, NationalSeasonId, NationalOccasionNo) VALUES (NEWID(), N'Test', SYSDATETIME(), SYSDATETIME(), @0, @1); SELECT CAST(SCOPE_IDENTITY() AS int);", season, occasion);
 

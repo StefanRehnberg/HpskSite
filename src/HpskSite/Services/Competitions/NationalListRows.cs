@@ -10,8 +10,8 @@ namespace HpskSite.Services.Competitions
     /// <summary>
     /// Rikstävlingens nationella lista (steg 5): alla GODKÄNDA och oförändrade skjutkort över klubbarnas värdtävlingar, rangordnade per klass.
     /// Beräknas vid läsning ur <c>PrecisionResultEntry</c> + <c>NationalCardCheck</c> (två frågor för hela året, ingen fråga per klubb).
-    /// Poängordning: poäng, därefter innertior (inbjudan 2026: "innertior avgör vid lika"); lika på båda delar samma placering.
-    /// Tie-break efter innertior (SHB F.6.11.2.1) är ett öppet beslut och ingår inte.
+    /// Poängordning som vanliga precisionstävlingar (Stefan 2026-12-17): poäng, innertior, därefter återräkning från sista serien bakåt
+    /// (<see cref="CountBack"/>); lika på allt detta delar placering.
     /// </summary>
     public static class NationalListRows
     {
@@ -25,17 +25,44 @@ namespace HpskSite.Services.Competitions
         /// </summary>
         public static bool IsPublished(DateTime? publishAt, DateTime now) => publishAt.HasValue && now >= publishAt.Value;
 
-        /// <summary>Rena regler: rangordnar korten per klass. Samma poäng och samma innertior = samma placering (nästa placering hoppar över).</summary>
+        /// <summary>
+        /// Vid lika poäng och lika innertior: återräkning från sista serien till första (som <c>SeriesCountBackComparer</c> i vanliga
+        /// precisionstävlingar; Stefan 2026-12-17: "normal precisionstävlings regler"). Positivt = <paramref name="x"/> är bättre.
+        /// </summary>
+        public static int CountBack(IReadOnlyList<int> x, IReadOnlyList<int> y)
+        {
+            for (var i = Math.Max(x.Count, y.Count) - 1; i >= 0; i--)
+            {
+                var a = i < x.Count ? x[i] : 0; var b = i < y.Count ? y[i] : 0;
+                if (a != b) return a.CompareTo(b);
+            }
+            return 0;
+        }
+
+        private static bool SameRank(NationalListRow a, NationalListRow b) => a.Total == b.Total && a.Xs == b.Xs && CountBack(a.SeriesScores, b.SeriesScores) == 0;
+
+        /// <summary>
+        /// Rena regler: rangordnar korten per klass: poäng, innertior, återräkning från sista serien. Lika på allt detta = samma placering
+        /// (nästa placering hoppar över).
+        /// </summary>
         public static List<NationalListRow> Rank(IEnumerable<NationalListRow> rows)
         {
             var result = new List<NationalListRow>();
+            var cmp = Comparer<NationalListRow>.Create((a, b) =>
+            {
+                if (a.Total != b.Total) return b.Total.CompareTo(a.Total);
+                if (a.Xs != b.Xs) return b.Xs.CompareTo(a.Xs);
+                var cb = CountBack(a.SeriesScores, b.SeriesScores);
+                return cb != 0 ? -cb : a.MemberId.CompareTo(b.MemberId);
+            });
             foreach (var group in rows.GroupBy(r => r.ClassId, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
-                var ordered = group.OrderByDescending(r => r.Total).ThenByDescending(r => r.Xs).ThenBy(r => r.MemberId).ToList();
+                var ordered = group.ToList();
+                ordered.Sort(cmp);
                 for (var i = 0; i < ordered.Count; i++)
                 {
                     var r = ordered[i];
-                    var place = i > 0 && ordered[i - 1].Total == r.Total && ordered[i - 1].Xs == r.Xs ? result[^1].Place : i + 1;
+                    var place = i > 0 && SameRank(ordered[i - 1], r) ? result[^1].Place : i + 1;
                     result.Add(r with { Place = place });
                 }
             }
