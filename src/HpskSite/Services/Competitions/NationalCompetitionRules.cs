@@ -43,6 +43,22 @@ namespace HpskSite.Services.Competitions
             }
         }
 
+        /// <summary>Fälten (formulärnycklarna) en klubb får ändra på sin värdtävling. Allt annat styrs av rikstävlingen.</summary>
+        public static readonly IReadOnlySet<string> HostFormFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "competitionName", "description", "venue", "competitionDate", "competitionEndDate",
+            "competitionDirector", "contactEmail", "contactPhone", "competitionManagers",
+            "confirmDateChange"
+        };
+
+        /// <summary>Tar bort alla formulärfält som en värdtävling inte får ändra. Returnerar de borttagna nycklarna.</summary>
+        public static IReadOnlyList<string> RestrictFormFields(IDictionary<string, object> fields)
+        {
+            var removed = fields.Keys.Where(k => !HostFormFields.Contains(k)).ToList();
+            foreach (var k in removed) fields.Remove(k);
+            return removed;
+        }
+
         /// <summary>
         /// Vid uppdatering: identiteten (säsong, klubb, tillfälle) är spärrad. En vanlig tävling kan aldrig göras nationell
         /// och en nationell kan aldrig bli vanlig genom en redigering.

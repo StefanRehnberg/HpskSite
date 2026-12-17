@@ -99,5 +99,27 @@ namespace HpskSite.Tests
             NationalCompetitionRules.Normalize(c);
             Assert.Equal(1, c.NationalOccasionNo);
         }
+
+        [Fact]
+        public void Formularet_far_bara_andra_klubbens_egna_falt_pa_en_vardtavling()
+        {
+            var fields = new Dictionary<string, object>
+            {
+                ["competitionName"] = "Namn", ["description"] = "Text", ["venue"] = "Banan", ["competitionDate"] = "2027-05-01",
+                ["competitionEndDate"] = "2027-05-02", ["competitionDirector"] = "A", ["contactEmail"] = "a@b.se", ["contactPhone"] = "1",
+                ["competitionManagers"] = new[] { 1 }, ["confirmDateChange"] = true,
+                // Det här får aldrig gå igenom:
+                ["registrationFee"] = "100", ["maxParticipants"] = 5, ["shootingClassIds"] = "A", ["isAwardingStandardMedals"] = true,
+                ["competitionLevel"] = "Riks", ["clubId"] = 999, ["registrationCloseDate"] = "2027-01-01", ["isClubOnly"] = true,
+                ["allowTeams"] = true, ["mergeConfig"] = "x", ["swishNumber"] = "0701234567", ["competitionType"] = "Fält",
+            };
+            var removed = NationalCompetitionRules.RestrictFormFields(fields);
+            Assert.Equal(10, fields.Count);
+            Assert.All(fields.Keys, k => Assert.Contains(k, NationalCompetitionRules.HostFormFields));
+            Assert.Contains("registrationFee", removed);
+            Assert.Contains("shootingClassIds", removed);
+            Assert.Contains("clubId", removed);
+            Assert.Contains("allowTeams", removed);
+        }
     }
 }

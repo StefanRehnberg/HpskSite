@@ -225,7 +225,16 @@ namespace HpskSite.Controllers
                     faltskytteSelfServiceResults = content.FaltskytteSelfServiceResults,
                     subCompetitionName = content.SubCompetitionName ?? "",
                     // Direktplacering
-                    direktplaceringConfig = content.DirektplaceringConfig ?? ""
+                    direktplaceringConfig = content.DirektplaceringConfig ?? "",
+                    // Rikstävlingens värdtävling: dialogen visas i ett begränsat läge och klasserna kommer från rikstävlingen (skrivskyddat).
+                    nationalSeasonId = content.NationalSeasonId,
+                    nationalClassGroups = content.NationalSeasonId > 0
+                        ? HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => new
+                        {
+                            group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
+                            classes = HpskSite.Models.NationalClasses.ForWeapon(w).Select(c => c.Name).ToArray()
+                        }).ToArray()
+                        : null
                 };
 
                 Console.WriteLine($"Returning competition data for: {content.Name}");
@@ -432,6 +441,9 @@ namespace HpskSite.Controllers
                 // Rikstävlingens värdtävling: dagarna måste ligga inom den nationella periodens datum (tavla 9). Vägras, rättas inte tyst.
                 if (content.NationalSeasonId > 0 && request.Fields != null)
                 {
+                    // Formuläret får bara ändra det klubben äger (namn, datum, plats, beskrivning, ledning). Allt annat tas bort här,
+                    // så en manipulerad förfrågan kan inte ändra reglerna, avgifter, klasser eller anmälan (Stefan 2026-12-17).
+                    HpskSite.Services.Competitions.NationalCompetitionRules.RestrictFormFields(request.Fields);
                     var scopes = HttpContext.RequestServices.GetRequiredService<Umbraco.Cms.Infrastructure.Scoping.IScopeProvider>();
                     HpskSite.Services.Competitions.NationalCompetitionInfo? national;
                     using (var s = scopes.CreateScope(autoComplete: true))
@@ -843,6 +855,8 @@ namespace HpskSite.Controllers
                 var competition = _competitions.GetSaved(request.CompetitionId);
                 if (competition == null)
                     return Json(new { success = false, message = "Tävlingen hittades inte." });
+                if (competition.NationalSeasonId > 0)
+                    return Json(new { success = false, message = "Rikstävlingens gren kan inte ändras." });
 
                 var state = InspectTypeChange(request.CompetitionId, competition.CompetitionType ?? "");
                 if (!state.CanChange)

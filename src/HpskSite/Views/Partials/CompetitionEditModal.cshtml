@@ -123,6 +123,16 @@
     input[type="text"].date-input {
         font-family: monospace;
     }
+    /* Rikstävlingens värdtävling: bara det klubben äger får synas (hpskEditApplyNationalMode sätter klassen). */
+    #competitionEditModal.hpsk-national .hpsk-nat-hide-item,
+    #competitionEditModal.hpsk-national .hpsk-section[data-title="Tävlingsserie"],
+    #competitionEditModal.hpsk-national .hpsk-section[data-title="Deltävling"],
+    #competitionEditModal.hpsk-national .hpsk-section[data-title="Anmälansinformation"],
+    #competitionEditModal.hpsk-national .hpsk-section[data-title="Konfiguration"],
+    #competitionEditModal.hpsk-national .hpsk-section[data-title="Egenbokning"],
+    #competitionEditModal.hpsk-national .hpsk-section[data-title="Fältskytte-inställningar"],
+    #competitionEditModal.hpsk-national .hpsk-section[data-title="Arrangör / Synlighet"],
+    #competitionEditModal.hpsk-national .hpsk-section[data-title="Nivå och mästerskap"] { display: none !important; }
 </style>
 
 <!-- Flatpickr CSS and JS from CDN -->
@@ -167,7 +177,7 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                        ⚠ INTE ett name-falt: det far inte folja med i FormData till
                        SaveCompetition, som droppar competitionType i alias-kartan anda. Bytet
                        gar via sin egen endpoint. *@
-                    <div class="mb-3">
+                    <div class="mb-3 hpsk-nat-hide-item">
                         <label for="edit_competitionTypeSelect" class="form-label">Gren</label>
                         <div class="d-flex gap-2 align-items-start">
                             <select class="form-select" id="edit_competitionTypeSelect" style="max-width:320px" disabled>
@@ -189,6 +199,15 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                         <textarea class="form-control" id="edit_description" name="description" rows="4">@compDesc</textarea>
                     </div>
 
+                    @* Rikstävlingens värdtävling: klasserna styrs av rikstävlingen och visas bara. Fylls av hpskEditApplyNationalMode. *@
+                    <div class="card mb-3 d-none" id="edit_nationalClassesCard">
+                        <div class="card-body">
+                            <div class="fw-semibold mb-1">Skjutklasser</div>
+                            <div class="small text-muted mb-2">Klasserna styrs av rikstävlingen och gäller alla klubbar. De kan inte ändras här.</div>
+                            <div id="edit_nationalClassesList" class="small"></div>
+                        </div>
+                    </div>
+
 
                     <hr>
                     </section>
@@ -205,7 +224,9 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                     </div>
 
                     @* Optional link to a shooting range in the Skjutbanedatabas — club list / search / map *@
+                    <div class="hpsk-nat-hide-item">
                     @await Html.PartialAsync("_CompetitionRangePicker", "edit_")
+                    </div>
 
                     <hr>
                     </section>
@@ -782,7 +803,7 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                         <div id="edit_nationalCheckerMsg" class="small text-danger mt-1" role="alert"></div>
                     </div>
 
-                    <div class="mb-3">
+                    <div class="mb-3 hpsk-nat-hide-item">
                         <label for="edit_swishNumber" class="form-label">Swish-nummer</label>
                         <div class="input-group">
                             <input type="text" class="form-control" id="edit_swishNumber" name="swishNumber" value="@swishNumber"
@@ -798,7 +819,7 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
 
                     @if (editModalIsSiteAdmin)
                     {
-                    <div class="mb-3">
+                    <div class="mb-3 hpsk-nat-hide-item">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="edit_addToMenu" name="addToMenu" @(addToMenu == true ? "checked" : "")>
                             <label class="form-check-label" for="edit_addToMenu">
@@ -1216,6 +1237,7 @@ window.populateEditModal = function(competition) {
     setFieldValue('edit_competitionId', competition.id || '');
     hpskEditLoadMedalRules(parseInt(competition.id, 10) || 0);
     hpskEditLoadNationalChecker(parseInt(competition.id, 10) || 0);
+    hpskEditApplyNationalMode(competition);
 
     // Checkboxes
     onEditAllowTeamsChange();
@@ -1407,6 +1429,49 @@ function updateShootingClassIds() {
 
 // Rikstävlingens kontrollant: raden visas bara när servern säger att tävlingen är en värdtävling. Valet sparas direkt (egen ändpunkt),
 // inte med formuläret, och servern prövar att kontrollanten inte leder tävlingen.
+// Rikstävlingens värdtävling: begränsat läge. Servern tar ändå bort allt utom klubbens egna fält (NationalCompetitionRules.RestrictFormFields).
+window._hpskEditIsNational = false;
+function hpskEditApplyNationalMode(competition) {
+    var isNational = (parseInt(competition && competition.nationalSeasonId, 10) || 0) > 0;
+    window._hpskEditIsNational = isNational;
+    var modal = document.getElementById('competitionEditModal');
+    if (modal) modal.classList.toggle('hpsk-national', isNational);
+    // Dolda fält får inte stoppa sparningen: webbläsarens validering når även dolda fält (required/min). Återställs för en vanlig tävling.
+    if (modal) {
+        var hiddenTitles = ['Tävlingsserie', 'Deltävling', 'Anmälansinformation', 'Konfiguration', 'Egenbokning', 'Fältskytte-inställningar', 'Arrangör / Synlighet', 'Nivå och mästerskap'];
+        var scopes = [].slice.call(modal.querySelectorAll('.hpsk-nat-hide-item'));
+        [].slice.call(modal.querySelectorAll('.hpsk-section')).forEach(function (s) { if (hiddenTitles.indexOf(s.getAttribute('data-title')) !== -1) scopes.push(s); });
+        scopes.forEach(function (sc) {
+            [].slice.call(sc.querySelectorAll('input, select, textarea')).forEach(function (f) {
+                if (isNational) {
+                    if (f.hasAttribute('required')) { f.setAttribute('data-nat-req', '1'); f.removeAttribute('required'); }
+                    if (f.hasAttribute('min')) { f.setAttribute('data-nat-min', f.getAttribute('min')); f.removeAttribute('min'); }
+                } else {
+                    if (f.getAttribute('data-nat-req')) { f.setAttribute('required', ''); f.removeAttribute('data-nat-req'); }
+                    if (f.hasAttribute('data-nat-min')) { f.setAttribute('min', f.getAttribute('data-nat-min')); f.removeAttribute('data-nat-min'); }
+                }
+            });
+        });
+    }
+    var card = document.getElementById('edit_nationalClassesCard');
+    var list = document.getElementById('edit_nationalClassesList');
+    var ledning = document.querySelector('#competitionEditModal .hpsk-section[data-title="Tävlingsledning & Betalning"], #competitionEditModal .hpsk-section[data-title="Tävlingsledning"]');
+    if (ledning) ledning.setAttribute('data-title', isNational ? 'Tävlingsledning' : 'Tävlingsledning & Betalning');
+    if (card && list) {
+        card.classList.toggle('d-none', !isNational);
+        list.innerHTML = '';
+        (isNational && competition.nationalClassGroups ? competition.nationalClassGroups : []).forEach(function (g) {
+            var row = document.createElement('div');
+            row.className = 'mb-1';
+            var b = document.createElement('strong'); b.textContent = g.group + ': ';
+            row.appendChild(b);
+            row.appendChild(document.createTextNode((g.classes || []).join(', ')));
+            list.appendChild(row);
+        });
+    }
+    if (typeof window.hpskEditModalSyncSections === 'function') window.hpskEditModalSyncSections();
+}
+
 var _hpskNationalChecker = { competitionId: 0, memberId: 0 };
 function hpskEditShowNationalChecker(name) {
     var box = document.getElementById('edit_nationalCheckerName');
@@ -1780,7 +1845,8 @@ function saveCompetition() {
         fields.teamResultSeriesCount = parseInt(fields.teamResultSeriesCount, 10) || 0;
     }
 
-    const requiredDateFields = ['competitionDate', 'registrationOpenDate', 'registrationCloseDate'];
+    // Rikstävlingens värdtävling har ingen egen anmälan (rikstävlingens årsinställningar styr den).
+    const requiredDateFields = window._hpskEditIsNational ? ['competitionDate'] : ['competitionDate', 'registrationOpenDate', 'registrationCloseDate'];
     for (let field of requiredDateFields) {
         if (!fields[field]) {
             showNotification(`${field} är obligatorisk`, 'error');
