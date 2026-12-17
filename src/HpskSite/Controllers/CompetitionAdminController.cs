@@ -520,7 +520,7 @@ namespace HpskSite.Controllers
 
                 // Alla publicerade tävlingar ur tävlingslagringen (C3-planen S3) — de ligger under navet.
                 // includeNational: klubbens rikstävlingsrader (värdtävlingarna) hör till arrangörens egen lista; behörighetsfiltret nedan avgör vem som ser dem.
-                var allCompetitions = _competitions.List(includeDrafts: true, includeNational: true);   // arrangörens egen lista: dolda tävlingar ingår (behörighetsfiltret nedan avgör vem som ser dem)
+                var allCompetitions = _competitions.List(includeDrafts: true, includeNational: true);   // national-list-ok: klubbens egen värdtävling hör hemma i klubbens lista. Arrangörens egen lista: dolda tävlingar ingår (behörighetsfiltret nedan avgör vem som ser dem)
 
                 // Build club -> region lookup from published cache (only if needed for region filtering)
                 // Resolved once, not per competition — the filter runs over every node in the hub.
@@ -1557,6 +1557,7 @@ namespace HpskSite.Controllers
         /// </summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("CanEditCompetitionAsync: samma behörighet som Redigera tävlingen")]
         public async Task<IActionResult> AddNationalOccasion([FromBody] DeleteCompetitionRequest request)
         {
             var source = _competitions.GetSaved(request.CompetitionId);

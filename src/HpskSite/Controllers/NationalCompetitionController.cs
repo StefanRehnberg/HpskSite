@@ -55,6 +55,7 @@ namespace HpskSite.Controllers
         }
 
         [HttpGet("")]
+        [HpskSite.Services.Security.PublicEndpoint("Rikstävlingens publika sida (anmälan kräver inloggning i Register)")]
         public async Task<IActionResult> Index(int year, string? notice = null)
         {
             var national = Find(year, out var hostRows);
@@ -83,6 +84,7 @@ namespace HpskSite.Controllers
         /// <summary>Skytten väljer klubb: värdtävlingen skapas om den saknas och skytten skickas dit, där den vanliga anmälan finns.</summary>
         [HttpPost("anmal")]
         [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("Inloggad medlem; klubben prövas mot medlemskapet")]
         public async Task<IActionResult> Register(int year, int clubId)
         {
             var national = Find(year, out _);
@@ -108,6 +110,7 @@ namespace HpskSite.Controllers
 
         /// <summary>Dialogen "Flytta start" (tavla 3): skyttens starter per klass, klubbarna hen får skjuta hos, och vilka som är låsta.</summary>
         [HttpGet("min-start")]
+        [HpskSite.Services.Security.InCodeAuth("Inloggad medlem; bara den egna startlistan")]
         public async Task<IActionResult> MyStarts(int year)
         {
             var national = Find(year, out _);
@@ -132,6 +135,7 @@ namespace HpskSite.Controllers
         /// <summary>Flyttar skyttens start i en vapengrupp till en annan av hens klubbar. Klubben prövas mot medlemskapet på servern.</summary>
         [HttpPost("flytta")]
         [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("Inloggad medlem; klubben prövas mot medlemskapet")]
         public async Task<IActionResult> MoveStart(int year, string group, int clubId)
         {
             var national = Find(year, out _);

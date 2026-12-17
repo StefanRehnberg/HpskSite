@@ -8,6 +8,9 @@ using Umbraco.Cms.Infrastructure.Scoping;
 
 namespace HpskSite.Controllers
 {
+    /// <summary>Ett godkänt skjutkort för utskrift.</summary>
+    public record NationalPrintCard(string Name, string ClassLabel, List<(int Series, string Shots, int Sum)> Series, int Total, int Xs, string CheckedBy);
+
     /// <summary>
     /// Kontrollantens kö "Skjutkort att kontrollera" (steg 4, skiva 3; wireframens tavla 6). Routad MVC-controller utan Umbraco-nod, som
     /// <c>/marken/verifiera</c>. Två sätt in: länken/QR:en på telefonen (<c>?t=</c>, utan konto) eller inloggad som kontrollant (<c>?c=</c>).
@@ -56,10 +59,12 @@ namespace HpskSite.Controllers
         private string NameOf(int memberId) => _members.GetById(memberId)?.Name ?? $"Medlem #{memberId}";
 
         [HttpGet("")]
+        [HpskSite.Services.Security.PublicEndpoint("Skalet (en sida utan data); listan, kortet och beslutet prövar kontrollanten")]
         public IActionResult Index(string? t, int c = 0) => View("~/Views/NationalCardCheck.cshtml", (t ?? "", c));
 
         /// <summary>Kön: ett kort per skytt och klass, med total, X och läge.</summary>
         [HttpGet("lista")]
+        [HpskSite.Services.Security.InCodeAuth("ResolveAsync: signerad länk eller inloggad == vald kontrollant")]
         public async Task<IActionResult> List(string? t, int c = 0)
         {
             var who = await ResolveAsync(t, c);
@@ -71,6 +76,7 @@ namespace HpskSite.Controllers
 
         /// <summary>Ett kort med serierna, för kontrollen.</summary>
         [HttpGet("kort")]
+        [HpskSite.Services.Security.InCodeAuth("ResolveAsync: signerad länk eller inloggad == vald kontrollant")]
         public async Task<IActionResult> Card(string? t, int c, int memberId, string cardClass)
         {
             var who = await ResolveAsync(t, c);
@@ -90,6 +96,7 @@ namespace HpskSite.Controllers
         /// <summary>Godkänn eller avvisa (avvisa kräver orsak). Beslutet gäller kortets resultat just nu.</summary>
         [HttpPost("beslut")]
         [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("ResolveAsync: signerad länk eller inloggad == vald kontrollant")]
         public async Task<IActionResult> Decide(string? t, int c, int memberId, string cardClass, bool approve, string? reason)
         {
             var who = await ResolveAsync(t, c);
@@ -102,6 +109,7 @@ namespace HpskSite.Controllers
 
         /// <summary>Länken och QR:en till kontrollantens kö, för den som får redigera tävlingen (skjutledaren lämnar den vidare). Svarar ingen kontrollant vald → fel.</summary>
         [HttpGet("lank")]
+        [HpskSite.Services.Security.InCodeAuth("CanEditCompetitionAsync (Saved)")]
         public async Task<IActionResult> Link(int competitionId)
         {
             if (competitionId <= 0 || !await _auth.CanEditCompetitionAsync(competitionId, AdminAuthorizationService.CompetitionRead.Saved))
@@ -118,6 +126,26 @@ namespace HpskSite.Controllers
             using var data = gen.CreateQrCode(url, QRCoder.QRCodeGenerator.ECCLevel.M);
             var png = new QRCoder.PngByteQRCode(data).GetGraphic(8);
             return Json(new { success = true, url, qr = "data:image/png;base64," + Convert.ToBase64String(png), name = NameOf(checker), days = (int)NationalCardLinkService.Lifetime.TotalDays });
+        }
+
+        /// <summary>
+        /// Utskriftsvy: de GODKÄNDA skjutkorten med serierna och två underskriftsrader (skjutledare, kontrollant), som underlag för de analoga korten
+        /// (Stefans beslut 2026-12-17). Personalen läser (som resultatinmatningen); okontrollerade kort finns inte med.
+        /// </summary>
+        [HttpGet("skriv-ut")]
+        [HpskSite.Services.Security.InCodeAuth("HasCompetitionStaffAccessAsync (Saved): tävlingens personal")]
+        public async Task<IActionResult> Print(int competitionId)
+        {
+            if (competitionId <= 0 || !await _auth.HasCompetitionStaffAccessAsync(competitionId, AdminAuthorizationService.CompetitionRead.Saved))
+                return StatusCode(403, "Åtkomst nekad.");
+            using var scope = _scopes.CreateScope(autoComplete: true);
+            if (!NationalCardCheckerRows.IsNationalHost(scope.Database, competitionId)) return NotFound();
+            var cards = NationalCardRows.Cards(scope.Database, competitionId).Where(c => c.State == NationalCardState.Approved)
+                .Select(c => new NationalPrintCard(NameOf(c.MemberId), HpskSite.Models.NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
+                    c.Series.Select(s => (s.Series, s.Shots, NationalCardRows.SumOf(s.Shots))).ToList(),
+                    c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)), c.Series.Sum(s => NationalCardRows.XOf(s.Shots)), c.DecidedByName))
+                .OrderBy(c => c.ClassLabel, StringComparer.Ordinal).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            return View("~/Views/NationalCardPrint.cshtml", cards);
         }
 
         private object Row(NationalCardRows.Card c) => new

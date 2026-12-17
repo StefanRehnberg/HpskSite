@@ -124,6 +124,28 @@
             + '<a href="#medaljer" onclick="if (window.hpskGoToMedalRules) { hpskGoToMedalRules(); return false; }">Medaljer och priser</a></div>';
     }
 
+    // Rikstävlingens skjutkortskontroll: det som väntar på kontrollanten och det som avvisats ("Att rätta"). Visas bara på en värdtävling.
+    function cardCheckNote(s) {
+        const c = s.cardCheck;
+        if (!c) return '';
+        let h = '';
+        if ((c.rejected || []).length) {
+            h += '<div class="alert alert-danger py-2 px-3 mt-3 mb-0" role="alert"><div class="fw-semibold mb-1"><i class="bi bi-exclamation-octagon me-1"></i>Att rätta ('
+                + c.rejected.length + ')</div><ul class="mb-1 ps-3">'
+                + c.rejected.map(r => '<li><b>' + esc(r.name) + '</b>, ' + esc(r.classLabel) + ': ' + esc(r.reason)
+                    + (r.by ? ' <span class="text-muted">(' + esc(r.by) + ')</span>' : '') + '</li>').join('')
+                + '</ul><div class="small">Rätta serierna i inmatningen. Kortet kontrolleras om och visas i resultatlistan först när det är godkänt.</div></div>';
+        }
+        if (!c.checkerChosen) {
+            h += '<div class="ns-note"><i class="bi bi-person-check me-1"></i>Ingen kontrollant är vald. Resultatlistan visar inga resultat förrän skjutkorten är kontrollerade. Välj kontrollant i Redigera tävlingen.</div>';
+        } else if (c.total > 0) {
+            h += '<div class="ns-note"><i class="bi bi-clipboard-check me-1"></i>Skjutkort: <b>' + c.approved + ' av ' + c.total + '</b> kontrollerade'
+                + (c.pending ? ', ' + c.pending + ' väntar på kontroll' : '') + '. Bara kontrollerade resultat visas i resultatlistan.'
+                + (c.approved > 0 ? ' <a href="/hemortens/kontroll/skriv-ut?competitionId=' + compId + '" target="_blank" rel="noopener">Skriv ut de godkända korten</a>' : '') + '</div>';
+        }
+        return h;
+    }
+
     function render() {
         const s = state, p = s.phase;
         card.className = 'ns-card' + (p === 'ShootOff' ? ' ns-warn' : p === 'Done' ? ' ns-done' : '');
@@ -137,7 +159,8 @@
                 // Påminnelsen om en opublicerad finalstartlista försvann vid publiceringen (Sune 3).
                 + ((s.groups || []).some(x => x.hasFinalsList && !x.finalsPublished)
                     ? '<div class="ns-note"><i class="bi bi-exclamation-triangle me-1"></i>Finalstartlistan är inte publicerad, så skyttarna ser den inte. <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-ns="publish-finals" data-groups="' + unpubFinalGroups() + '">Publicera den</button></div>'
-                    : '');
+                    : '')
+                + cardCheckNote(s);
             return;
         }
 
@@ -269,7 +292,7 @@
                 : PHASE_TITLE[p] || '') + '</div>'
             + '<p class="ns-fact">' + fact + '</p>'
             + groupList()
-            + '<div class="ns-actions">' + actions + '</div>' + extra + medalNote(p);
+            + '<div class="ns-actions">' + actions + '</div>' + extra + medalNote(p) + cardCheckNote(s);
     }
 
     function renderError(msg) {

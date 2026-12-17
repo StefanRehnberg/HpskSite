@@ -37,6 +37,7 @@ namespace HpskSite.Controllers
         private string NameOf(int memberId) => memberId > 0 ? _members.GetById(memberId)?.Name ?? $"Medlem #{memberId}" : "";
 
         [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("CanEditCompetitionAsync (Saved)")]
         public async Task<IActionResult> Get(int competitionId)
         {
             if (competitionId <= 0 || !await CanEdit(competitionId)) return Json(new { success = false, message = "Åtkomst nekad." });
@@ -49,6 +50,7 @@ namespace HpskSite.Controllers
         /// <summary>Väljer kontrollant (<paramref name="memberId"/> 0 = ta bort valet). Prövas mot tävlingens ledare på servern.</summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("CanEditCompetitionAsync (Saved)")]
         public async Task<IActionResult> Set(int competitionId, int memberId)
         {
             if (competitionId <= 0 || !await CanEdit(competitionId)) return Json(new { success = false, message = "Åtkomst nekad." });
