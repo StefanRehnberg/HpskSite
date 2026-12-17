@@ -383,7 +383,7 @@ VALUES (@0, @1, @2, @3, NULL, @6, @4, NULL, @5)", competitionId, registrationId,
         /// så en skytt inte kan ha samma vapengrupp hos två klubbar. En vanlig tävling (NationalSeasonId = 0) rörs inte: en fråga, inget mer.
         /// Anmälan skriver aldrig <c>Competition</c>-raden.
         /// </summary>
-        private static void ProjectNationalStarts(NPoco.IDatabase db, int competitionId, int memberId, IReadOnlyList<string> classKeys)
+        internal static void ProjectNationalStarts(NPoco.IDatabase db, int competitionId, int memberId, IReadOnlyList<string> classKeys)
         {
             var nationalId = db.ExecuteScalar<int>("SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0", competitionId);
             if (nationalId <= 0 || memberId <= 0) return;

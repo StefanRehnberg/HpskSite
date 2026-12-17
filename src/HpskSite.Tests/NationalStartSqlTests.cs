@@ -1,0 +1,64 @@
+using HpskSite.Services.Registrations;
+using Microsoft.Data.SqlClient;
+using Xunit;
+
+namespace HpskSite.Tests
+{
+    /// <summary>
+    /// Rikstävlingen K1 mot den riktiga databasen (HPSK_TEST_SQL, transaktion som rullas tillbaka): en skytt kan ha en vapengrupp hos EN värd.
+    /// Unik-nyckeln <c>UX_NationalStart_NationalMemberGroup</c> är det som håller; släpps den ska provet falla.
+    /// </summary>
+    [Collection(SiteSqlCollection.Name)]
+    public class NationalStartSqlTests
+    {
+        private const int Member = 2147480901;
+
+        private static int NewCompetition(SiteSqlFixture f, int nationalSeasonId) => f.Db.ExecuteScalar<int>(@"
+INSERT INTO dbo.Competition ([Key], Name, CreateDate, UpdateDate, NationalSeasonId, NationalOccasionNo)
+VALUES (NEWID(), 'ZZ NationalStart-prov', SYSDATETIME(), SYSDATETIME(), @0, IIF(@0 > 0, 1, 0));
+SELECT CAST(SCOPE_IDENTITY() AS int);", nationalSeasonId);
+
+        private static int Rows(SiteSqlFixture f, int competitionId) =>
+            f.Db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.NationalStart WHERE HostCompetitionId = @0 AND MemberId = @1", competitionId, Member);
+
+        [SqlFact]
+        public void Samma_vapengrupp_hos_tva_varden_ger_unik_krock_men_efter_avanmalan_gar_det()
+        {
+            using var f = new SiteSqlFixture();
+            var a = NewCompetition(f, 1);
+            var b = NewCompetition(f, 1);
+
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, a, Member, new[] { "RT_C_2" });
+            Assert.Equal(1, Rows(f, a));
+
+            var ex = Assert.Throws<SqlException>(() => SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "RT_C_2" }));
+            Assert.Contains("UX_NationalStart_NationalMemberGroup", ex.Message);
+            Assert.Equal(0, Rows(f, b));
+
+            // Annan vapengrupp hos B är tillåten.
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "RT_B_3" });
+            Assert.Equal(1, Rows(f, b));
+
+            // Avanmälan hos A (tom klasslista) frigör gruppen.
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, a, Member, new string[0]);
+            Assert.Equal(0, Rows(f, a));
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "RT_C_2", "RT_B_3" });
+            Assert.Equal(2, Rows(f, b));
+        }
+
+        [SqlFact]
+        public void Vanlig_tavling_projiceras_inte_och_vardraden_syns_inte_i_standardlistan()
+        {
+            using var f = new SiteSqlFixture();
+            var ordinary = NewCompetition(f, 0);
+            var host = NewCompetition(f, 1);
+
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, ordinary, Member, new[] { "RT_C_2" });
+            Assert.Equal(0, Rows(f, ordinary));
+
+            // Samma filter som SqlCompetitionStore.List utan includeNational.
+            var visible = f.Db.Fetch<int>("SELECT Id FROM dbo.Competition WHERE Id IN (@0, @1) AND NationalSeasonId = 0", ordinary, host);
+            Assert.Equal(new[] { ordinary }, visible);
+        }
+    }
+}
