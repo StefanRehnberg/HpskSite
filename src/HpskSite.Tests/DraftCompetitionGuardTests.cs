@@ -269,7 +269,7 @@ namespace HpskSite.Tests
             "Controllers/CompetitionAdminController.cs", "Controllers/PlanningController.Prep.cs",
             "Routing/CompetitionUrlContentFinder.cs", "Services/Addresses/CompetitionAddressService.cs",
             "Services/CompetitionHostBackfillService.cs", "Services/Competitions/CompetitionPostCache.cs",
-            "Services/SeriesCalculationService.cs",
+            "Services/SeriesCalculationService.cs", "Services/Competitions/NationalHostService.cs",
             // Skyddsnätets jämförelser och lagringen själv
             "Services/C3/CompetitionStoreComparison.cs", "Services/Competitions/CompetitionStoreSwitch.cs",
             "Services/Competitions/NodeCompetitionStore.cs", "Services/Competitions/SqlCompetitionStore.cs",
@@ -310,7 +310,7 @@ namespace HpskSite.Tests
         {
             "Routing/CompetitionUrlContentFinder.cs", "Services/Addresses/CompetitionAddressService.cs",
             "Services/CompetitionHostBackfillService.cs", "Services/Competitions/CompetitionPostCache.cs",
-            "Services/Competitions/CompetitionStoreSwitch.cs", "Services/Competitions/ICompetitionStore.cs",
+            "Services/Competitions/CompetitionStoreSwitch.cs", "Services/Competitions/ICompetitionStore.cs", "Services/Competitions/NationalHostService.cs",
             "Services/Competitions/NodeCompetitionStore.cs", "Services/Competitions/SqlCompetitionStore.cs",
         };
 

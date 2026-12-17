@@ -47,6 +47,34 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalSeasonId);
         }
 
         [SqlFact]
+        public void Vardanspraket_ar_idempotent_och_id_sparas()
+        {
+            using var f = new SiteSqlFixture();
+            const int nat = 2147480777, club = 2147480778;
+
+            Assert.Equal(0, HpskSite.Services.Competitions.NationalHostRows.ClaimHost(f.Db, nat, club));
+            Assert.Equal(0, HpskSite.Services.Competitions.NationalHostRows.ClaimHost(f.Db, nat, club));   // andra anspråket skapar ingen ny rad
+            Assert.Equal(1, f.Db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.NationalClubHost WHERE NationalId = @0 AND ClubId = @1", nat, club));
+            Assert.Contains(club, HpskSite.Services.Competitions.NationalHostRows.HostsWithoutCompetition(f.Db, nat));
+
+            HpskSite.Services.Competitions.NationalHostRows.MarkCreating(f.Db, nat, club);
+            Assert.NotNull(f.Db.ExecuteScalar<DateTime?>("SELECT CreatingAt FROM dbo.NationalClubHost WHERE NationalId = @0 AND ClubId = @1", nat, club));
+
+            HpskSite.Services.Competitions.NationalHostRows.SetDefaultCompetition(f.Db, nat, club, 4242);
+            Assert.Equal(4242, HpskSite.Services.Competitions.NationalHostRows.ClaimHost(f.Db, nat, club));
+            Assert.Null(f.Db.ExecuteScalar<DateTime?>("SELECT CreatingAt FROM dbo.NationalClubHost WHERE NationalId = @0 AND ClubId = @1", nat, club));
+            Assert.DoesNotContain(club, HpskSite.Services.Competitions.NationalHostRows.HostsWithoutCompetition(f.Db, nat));
+        }
+
+        [Fact]
+        public void Vardtavlingens_namn_bar_klubben()
+        {
+            Assert.Equal("Rikstävlingen Precision 2027 – Haaplinge PK",
+                HpskSite.Services.Competitions.NationalHostService.HostName("Rikstävlingen Precision 2027", "Haaplinge PK"));
+            Assert.Equal("Rikstävlingen Precision 2027", HpskSite.Services.Competitions.NationalHostService.HostName("Rikstävlingen Precision 2027", " "));
+        }
+
+        [SqlFact]
         public void Vanlig_tavling_projiceras_inte_och_vardraden_syns_inte_i_standardlistan()
         {
             using var f = new SiteSqlFixture();
