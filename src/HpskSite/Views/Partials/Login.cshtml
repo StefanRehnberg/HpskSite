@@ -12,9 +12,8 @@
 @{
     var loginModel = new LoginModel();
 
-    // "Min sida" (the member dashboard) is the default landing page after login.
-    var minSidaUrl = Model.SiteRoot()?.Children?.FirstOrDefault(x => x.ContentType.Alias == "userProfile")?.Url()
-                     ?? "/user-profile-page/";
+    // The start page is the default landing page after login.
+    var minSidaUrl = "/";
 
     // Where to send the member after a successful login:
     //  1) an explicit ?returnUrl= (set when a protected page bounced them here),
