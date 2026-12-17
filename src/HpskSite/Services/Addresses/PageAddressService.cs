@@ -314,7 +314,7 @@ namespace HpskSite.Services.Addresses
             => int.TryParse(segment, out year) && segment.Length == 4 && year is > 1990 and < 2200;
 
         /// <summary>Toppnivåsegment som adresserna äger — ingen nod får heta så (spärren i PageAddressReservedNames).</summary>
-        public static readonly string[] ReservedTopSegments = { "sm", "ssm", "vsm", "osm", "nsm", "tavlingar" };
+        public static readonly string[] ReservedTopSegments = { "sm", "ssm", "vsm", "osm", "nsm", "tavlingar", "hemortens" };
 
         /// <summary>Sortens segment i adressen: <c>tavlingar</c>, <c>handelser</c>, <c>serier</c>.</summary>
         public const string CompetitionsSegment = "tavlingar";
