@@ -37,6 +37,7 @@
         <a href="@returnUrl" class="active">Start</a>
         <a href="#anmalan">Anmäl dig</a>
         <a href="#klubbar">Klubbar som deltar</a>
+        <a href="#resultat">Resultat</a>
     </nav>
 
     @if (!string.IsNullOrEmpty(m.Notice))
@@ -99,4 +100,101 @@
             </ul>
         }
     </section>
+
+    @* Den nationella listan (steg 5). Visas först när publiceringsdatumet passerat; servern avgör, sidan frågar bara. *@
+    <section class="sm-section" id="resultat" data-results-url="/hemortens/@n.SeasonYear/resultat">
+        <h2>Resultat <small class="text-muted fs-6">inofficiell lista</small></h2>
+        <div id="natResMsg" class="text-muted" role="status">Laddar …</div>
+        <div id="natResPreview" class="alert alert-info d-none" role="status">Förhandsvisning för administratör. Listan är inte publicerad.</div>
+        <div id="natResMine" class="card mb-3 d-none"><div class="card-body py-2"><div class="fw-semibold mb-1">Din placering</div><div id="natResMineList" class="small"></div></div></div>
+        <div id="natResControls" class="d-none">
+            <div class="row g-2 mb-3">
+                <div class="col-12 col-md-4">
+                    <label class="form-label small mb-1" for="natResGroup">Vapengrupp</label>
+                    <select id="natResGroup" class="form-select"></select>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label small mb-1" for="natResClass">Klass</label>
+                    <select id="natResClass" class="form-select"></select>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label small mb-1" for="natResSearch">Sök namn eller klubb</label>
+                    <input id="natResSearch" type="search" class="form-control" autocomplete="off">
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-2" id="natResTable">
+                    <thead><tr><th>Plac.</th><th>Namn</th><th>Klubb</th><th class="text-end">Poäng</th><th class="text-end">X</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <div id="natResCount" class="small text-muted mb-2"></div>
+            <button type="button" id="natResMore" class="btn btn-outline-secondary d-none">Visa fler</button>
+        </div>
+    </section>
 </div>
+
+<script>
+(function () {
+    var sec = document.getElementById('resultat');
+    if (!sec) return;
+    var url = sec.getAttribute('data-results-url');
+    var $ = function (id) { return document.getElementById(id); };
+    var state = { groups: [], skip: 0, timer: null };
+    var months = ['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
+    function dateText(s) { var p = (s || '').split('-'); return p.length === 3 ? parseInt(p[2], 10) + ' ' + months[parseInt(p[1], 10) - 1] + ' ' + p[0] : ''; }
+    function msg(t) { $('natResMsg').textContent = t; $('natResMsg').classList.toggle('d-none', !t); }
+    function get(params) {
+        var qs = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+        return fetch(url + (qs ? '?' + qs : ''), { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error('status ' + r.status); return r.json(); });
+    }
+    function option(sel, value, text) { var o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); }
+    function fillClasses() {
+        var g = state.groups[parseInt($('natResGroup').value, 10)] || { classes: [] };
+        var sel = $('natResClass'); sel.innerHTML = '';
+        g.classes.forEach(function (c) { option(sel, c.id, c.name + ' (' + c.count + ')'); });
+    }
+    function cell(tr, text, cls) { var td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td); return td; }
+    function load(append) {
+        var klass = $('natResClass').value;
+        if (!klass) return;
+        if (!append) state.skip = 0;
+        get({ klass: klass, q: $('natResSearch').value, skip: state.skip }).then(function (d) {
+            var body = $('natResTable').querySelector('tbody');
+            if (!append) body.innerHTML = '';
+            (d.rows || []).forEach(function (r) {
+                var tr = document.createElement('tr'); if (r.mine) { tr.style.setProperty('--bs-table-bg', 'var(--bs-success-bg-subtle)'); tr.style.setProperty('--bs-table-color', 'var(--bs-body-color)'); tr.setAttribute('data-mine', '1'); }
+                cell(tr, r.place); cell(tr, r.name); cell(tr, r.club); cell(tr, r.total, 'text-end'); cell(tr, r.xs, 'text-end');
+                tr.title = (r.series || []).join(' · ');
+                body.appendChild(tr);
+            });
+            state.skip += (d.rows || []).length;
+            $('natResCount').textContent = d.total === 0 ? 'Inga skyttar i klassen.' : 'Visar ' + body.children.length + ' av ' + d.total;
+            $('natResMore').classList.toggle('d-none', !d.more);
+        }).catch(function () { $('natResCount').textContent = 'Listan kunde inte hämtas. Försök igen.'; });
+    }
+    get({}).then(function (d) {
+        if (!d.published) {
+            msg(d.publishAt ? 'Resultaten publiceras efter sista tävlingsdagen (' + dateText(d.publishAt) + ').' : 'Resultaten publiceras efter sista tävlingsdagen.');
+            return;
+        }
+        msg('');
+        state.groups = d.groups || [];
+        $('natResPreview').classList.toggle('d-none', !d.preview);
+        $('natResControls').classList.remove('d-none');
+        var gs = $('natResGroup');
+        state.groups.forEach(function (g, i) { option(gs, i, g.group); });
+        fillClasses();
+        if (d.mine && d.mine.length) {
+            var list = $('natResMineList'); list.innerHTML = '';
+            d.mine.forEach(function (m) { var div = document.createElement('div'); div.textContent = m.label + ': plats ' + m.place + ' av ' + m.of + ' · ' + m.total + ' poäng, ' + m.xs + ' X'; list.appendChild(div); });
+            $('natResMine').classList.remove('d-none');
+        }
+        gs.addEventListener('change', function () { fillClasses(); load(false); });
+        $('natResClass').addEventListener('change', function () { load(false); });
+        $('natResSearch').addEventListener('input', function () { clearTimeout(state.timer); state.timer = setTimeout(function () { load(false); }, 300); });
+        $('natResMore').addEventListener('click', function () { load(true); });
+        load(false);
+    }).catch(function () { msg('Resultaten kunde inte hämtas. Försök igen senare.'); });
+})();
+</script>

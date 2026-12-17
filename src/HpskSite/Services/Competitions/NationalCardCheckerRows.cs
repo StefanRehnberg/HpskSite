@@ -34,7 +34,11 @@ ELSE
 
         /// <summary>Är tävlingen en klubbs rikstävlingsvärd? Bara då finns fältet Kontrollant.</summary>
         public static bool IsNationalHost(IDatabase db, int competitionId) =>
-            competitionId > 0 && db.ExecuteScalar<int>("SELECT COUNT(1) FROM dbo.NationalClubHost WHERE DefaultCompetitionId = @0", competitionId) > 0;
+            competitionId > 0 && db.ExecuteScalar<int>(
+                // Klubbens första tävling (DefaultCompetitionId) ELLER något av dess övriga tillfällen: de är tävlingar med NationalSeasonId men
+                // står inte i NationalClubHost. Utan andra grenen slapp tillfälle 2 och uppåt både kontrollanten och resultatgrinden.
+                "SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.NationalClubHost WHERE DefaultCompetitionId = @0) " +
+                "OR EXISTS (SELECT 1 FROM dbo.Competition WHERE Id = @0 AND NationalSeasonId > 0) THEN 1 ELSE 0 END", competitionId) > 0;
 
         /// <summary>
         /// Medlemmar som leder värdtävlingen: de namngivna tävlingsledarna (<c>competitionManagers</c>) och rosterrader i rollerna

@@ -37,11 +37,15 @@ namespace HpskSite.Controllers
         private readonly CompetitionLinks _links;
         private readonly NationalEntryService _entries;
         private readonly Umbraco.Cms.Core.Cache.AppCaches _caches;
+        private readonly AdminAuthorizationService _auth;
+        private readonly Umbraco.Cms.Core.Services.IMemberService _memberService;
 
         public NationalCompetitionController(IUmbracoContextAccessor umbraco, IScopeProvider scopes, IMemberManager members,
-            ClubMembershipService memberships, ClubService clubs, NationalHostService hosts, CompetitionLinks links, NationalEntryService entries, Umbraco.Cms.Core.Cache.AppCaches caches)
+            ClubMembershipService memberships, ClubService clubs, NationalHostService hosts, CompetitionLinks links, NationalEntryService entries, Umbraco.Cms.Core.Cache.AppCaches caches,
+            AdminAuthorizationService auth, Umbraco.Cms.Core.Services.IMemberService memberService)
         {
             _umbraco = umbraco; _scopes = scopes; _members = members; _memberships = memberships; _clubs = clubs; _hosts = hosts; _links = links; _entries = entries; _caches = caches;
+            _auth = auth; _memberService = memberService;
         }
 
         private NationalCompetitionInfo? Find(int year, out IReadOnlyList<(int ClubId, int CompetitionId)> hosts)
@@ -145,6 +149,68 @@ namespace HpskSite.Controllers
             var r = await _entries.MoveStartAsync(national.Id, memberId, current.Name ?? "", group ?? "", clubId, _clubs.GetClubNameById(clubId) ?? "");
             if (r.Ok) _caches.RuntimeCache.Clear($"member_competitions_{memberId}");   // profilens lista är cachad i 30 s
             return Json(new { success = r.Ok, message = r.Ok ? "Starten är flyttad." : r.Error });
+        }
+
+        private const int ListPageSize = 50;
+
+        /// <summary>
+        /// Den nationella listan (steg 5). Publik först när <c>PublishAt</c> passerat (räknas ur datumet vid läsning, Expertgruppen K10);
+        /// före det ser bara sajtadmin den, märkt som förhandsvisning. Utan <c>klass</c>: klasserna med antal. Med <c>klass</c>: en sida av listan
+        /// (sök på namn eller klubb med <c>q</c>). Inloggad får dessutom sina egna placeringar (<c>mine</c>).
+        /// </summary>
+        [HttpGet("resultat")]
+        [HpskSite.Services.Security.PublicEndpoint("Publik nationell lista; visas bara efter PublishAt (sajtadmin ser förhandsvisning)")]
+        public async Task<IActionResult> Results(int year, string? klass = null, string? q = null, int skip = 0)
+        {
+            var national = Find(year, out _);
+            if (national == null) return NotFound();
+            var published = NationalListRows.IsPublished(national.PublishAt, DateTime.Now);
+            var preview = false;
+            if (!published)
+            {
+                if (!await _auth.IsCurrentUserAdminAsync())
+                    return Json(new { published = false, publishAt = national.PublishAt?.ToString("yyyy-MM-dd") });
+                preview = true;
+            }
+
+            var rules = HpskSite.Models.NationalRules.For(national.RulesYear > 0 ? national.RulesYear : national.SeasonYear);
+            var all = _caches.RuntimeCache.GetCacheItem($"national-list_{national.Id}", () =>
+            {
+                using var scope = _scopes.CreateScope(autoComplete: true);
+                return NationalListRows.Load(scope.Database, national.Id, rules?.Series ?? 6);
+            }, TimeSpan.FromSeconds(60)) ?? new List<NationalListRow>();
+
+            var byClass = all.GroupBy(r => r.ClassId).ToDictionary(g => g.Key, g => g.Count());
+            var groups = HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => new
+            {
+                group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
+                classes = HpskSite.Models.NationalClasses.ForWeapon(w).Select(c => new { id = c.Id, name = c.Name, count = byClass.GetValueOrDefault(c.Id) }).ToList()
+            }).ToList();
+
+            var memberId = await CurrentMemberIdAsync();
+            var mine = memberId <= 0 ? null : all.Where(r => r.MemberId == memberId).Select(r => new
+            {
+                classId = r.ClassId, label = HpskSite.Models.NationalClasses.GetById(r.ClassId)?.Label ?? r.ClassId,
+                place = r.Place, of = byClass.GetValueOrDefault(r.ClassId), total = r.Total, xs = r.Xs
+            }).ToList();
+
+            object? rowsOut = null; var total = 0; var more = false;
+            if (!string.IsNullOrWhiteSpace(klass) && byClass.ContainsKey(klass))
+            {
+                var inClass = all.Where(r => r.ClassId == klass).ToList();
+                var names = inClass.Select(r => r.MemberId).Distinct().Chunk(1000).SelectMany(ids => _memberService.GetAllMembers(ids)).ToDictionary(m => m.Id, m => m.Name ?? "");
+                var named = inClass.Select(r => (Row: r, Name: names.GetValueOrDefault(r.MemberId, ""),
+                    Club: r.RepresentedClubId > 0 ? _clubs.GetClubNameById(r.RepresentedClubId) ?? "" : "")).ToList();
+                var term = (q ?? "").Trim();
+                if (term.Length > 0)
+                    named = named.Where(n => n.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) || n.Club.Contains(term, StringComparison.CurrentCultureIgnoreCase)).ToList();
+                total = named.Count;
+                skip = Math.Max(0, skip);
+                var page = named.Skip(skip).Take(ListPageSize).ToList();
+                more = skip + page.Count < total;
+                rowsOut = page.Select(n => new { place = n.Row.Place, name = n.Name, club = n.Club, total = n.Row.Total, xs = n.Row.Xs, series = n.Row.SeriesScores, mine = n.Row.MemberId == memberId });
+            }
+            return Json(new { published = true, preview, groups, mine, rows = rowsOut, total, more });
         }
 
         private async Task<int> CurrentMemberIdAsync()
