@@ -425,7 +425,7 @@ namespace HpskSite.Routing
             if (competitions == null) yield break;
             // includeDrafts: arrangörens egen sida måste gå att nå. Indexet är gemensamt för alla tittare, så spärren mot
             // andra ligger i TryFindContent (MustHideAsync), aldrig här. Publicera bumpar CompetitionCacheVersion.
-            foreach (var c in competitions.List(includeDrafts: true))
+            foreach (var c in competitions.List(includeDrafts: true, includeNational: true))
             {
                 var year = c.CompetitionDate?.Year ?? 0;
                 if (year == 0 && c.SeriesId is > 0 && series?.Get(c.SeriesId.Value) is { } s)
