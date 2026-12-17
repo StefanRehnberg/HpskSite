@@ -174,6 +174,8 @@ namespace HpskSite.Services
             ("NationalStart",                "MemberId"),
             // Rikstävlingens skjutkortskontroll (steg 4): kontrollen av skyttens kort rensas med skytten; kontrollantens namn släpps i AssignmentColumns.
             ("NationalCardCheck",            "MemberId"),
+            // Värdtävlingens valda kontrollant (skiva 2): valet försvinner med medlemmen.
+            ("NationalCardChecker",          "MemberId"),
             // Planera dagen: personens eget läge (skjuter först, reserv …) är en uppgift om personen.
             ("PlanningShooterMode",          "MemberId"),
             // Utanför mästerskapet: beslutsloggen (vem som fick sin flagga satt/borttagen) hör till skytten och rensas bara med en

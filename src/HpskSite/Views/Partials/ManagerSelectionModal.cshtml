@@ -193,16 +193,27 @@ function managerPickerCompetitionId() {
     return (window.CompetitionConfig && window.CompetitionConfig.competitionId) || 0;
 }
 
-function openManagerSelectionModal(fieldId, badgesId) {
-    if (fieldId) managerTarget.fieldId = fieldId;
-    if (badgesId) managerTarget.badgesId = badgesId;
+// Enval-läge (t.ex. rikstävlingens kontrollant): opts = { single: true, title, current: id, onSave(id) }. Utan opts är allt som förut.
+let managerPickerOpts = null;
+function openManagerSelectionModal(fieldId, badgesId, opts) {
+    managerPickerOpts = opts && opts.single ? opts : null;
+    const titleEl = document.getElementById('managerSelectionModalLabel');
+    if (titleEl) titleEl.innerHTML = '<i class="bi bi-people"></i> ' + (managerPickerOpts && managerPickerOpts.title ? escapeHtml(managerPickerOpts.title) : 'Välj tävlingsledare');
+    const selLabel = document.querySelector('#selectedManagersSection label');
+    if (selLabel) selLabel.firstChild.textContent = managerPickerOpts ? 'Vald (' : 'Valda tävlingsledare (';
+    if (!managerPickerOpts) {
+        if (fieldId) managerTarget.fieldId = fieldId;
+        if (badgesId) managerTarget.badgesId = badgesId;
+    }
 
     // Get current selected managers from the target modal's hidden field
-    const fieldEl = document.getElementById(managerTarget.fieldId);
+    const fieldEl = managerPickerOpts ? null : document.getElementById(managerTarget.fieldId);
     const currentIds = fieldEl ? fieldEl.value : '';
-    managerSelectionState.selectedManagerIds = currentIds
-        ? currentIds.split(',').map(id => parseInt(id)).filter(id => !isNaN(id))
-        : [];
+    managerSelectionState.selectedManagerIds = managerPickerOpts
+        ? (managerPickerOpts.current > 0 ? [managerPickerOpts.current] : [])
+        : currentIds
+            ? currentIds.split(',').map(id => parseInt(id)).filter(id => !isNaN(id))
+            : [];
 
     // Load clubs if not already loaded
     if (managerSelectionState.allClubs.length === 0) {
@@ -445,6 +456,7 @@ function renderManagerMembersList() {
 
 // Add manager to selection
 function addManagerToSelection(memberId) {
+    if (managerPickerOpts) managerSelectionState.selectedManagerIds = [];   // enval: den nya ersätter den gamla
     if (!managerSelectionState.selectedManagerIds.includes(memberId)) {
         managerSelectionState.selectedManagerIds.push(memberId);
         updateSelectedManagersDisplay();
@@ -492,6 +504,13 @@ function updateSelectedManagersDisplay() {
 
 // Save manager selection
 function saveManagerSelection() {
+    if (managerPickerOpts) {
+        const cb = managerPickerOpts.onSave;
+        const picked = managerSelectionState.selectedManagerIds[0] || 0;
+        bootstrap.Modal.getInstance(document.getElementById('managerSelectionModal')).hide();
+        if (typeof cb === 'function') cb(picked);
+        return;
+    }
     // Update the hidden field in whichever edit modal opened the picker
     const fieldEl = document.getElementById(managerTarget.fieldId);
     if (fieldEl) fieldEl.value = managerSelectionState.selectedManagerIds.join(',');

@@ -760,6 +760,22 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                         <input type="hidden" id="edit_competitionManagerIds" name="competitionManagerIds" value="@string.Join(",", competitionManagerIds)" />
                     </div>
 
+                    @* Rikstävlingens värdtävling (steg 4): kontrollanten av skjutkorten. Visas bara när servern säger att tävlingen är en värd. *@
+                    <div class="mb-3 d-none" id="edit_nationalCheckerRow">
+                        <label class="form-label">Kontrollant</label>
+                        <div>
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="edit_nationalCheckerBtn" onclick="hpskEditPickNationalChecker()">
+                                <i class="bi bi-person-check"></i> Välj kontrollant
+                            </button>
+                        </div>
+                        <div class="form-text">
+                            Kontrollerar skjutkorten innan resultaten visas. Får inte vara skjutledare eller tävlingsledare, och kan inte kontrollera sitt eget kort.
+                            Valet sparas direkt.
+                        </div>
+                        <div id="edit_nationalCheckerName" class="mt-2"></div>
+                        <div id="edit_nationalCheckerMsg" class="small text-danger mt-1" role="alert"></div>
+                    </div>
+
                     <div class="mb-3">
                         <label for="edit_swishNumber" class="form-label">Swish-nummer</label>
                         <div class="input-group">
@@ -1193,6 +1209,7 @@ window.populateEditModal = function(competition) {
     setFieldValue('edit_shootingClassIds', competition.shootingClassIds || '');
     setFieldValue('edit_competitionId', competition.id || '');
     hpskEditLoadMedalRules(parseInt(competition.id, 10) || 0);
+    hpskEditLoadNationalChecker(parseInt(competition.id, 10) || 0);
 
     // Checkboxes
     onEditAllowTeamsChange();
@@ -1380,6 +1397,54 @@ function updateShootingClassIds() {
         .map(cb => cb.value)
         .join(',');
     document.getElementById('edit_shootingClassIds').value = selected;
+}
+
+// Rikstävlingens kontrollant: raden visas bara när servern säger att tävlingen är en värdtävling. Valet sparas direkt (egen ändpunkt),
+// inte med formuläret, och servern prövar att kontrollanten inte leder tävlingen.
+var _hpskNationalChecker = { competitionId: 0, memberId: 0 };
+function hpskEditShowNationalChecker(name) {
+    var box = document.getElementById('edit_nationalCheckerName');
+    var btn = document.getElementById('edit_nationalCheckerBtn');
+    if (box) box.innerHTML = name ? '<span class="badge bg-info">' + escapeHtml(name) + '</span>' : '<small class="text-muted">Ingen kontrollant vald</small>';
+    if (btn) btn.innerHTML = '<i class="bi bi-person-check"></i> ' + (name ? 'Byt kontrollant' : 'Välj kontrollant');
+}
+async function hpskEditLoadNationalChecker(competitionId) {
+    var row = document.getElementById('edit_nationalCheckerRow');
+    if (!row) return;
+    row.classList.add('d-none');
+    _hpskNationalChecker = { competitionId: 0, memberId: 0 };
+    var msg = document.getElementById('edit_nationalCheckerMsg'); if (msg) msg.textContent = '';
+    if (!competitionId) return;
+    try {
+        var r = await fetch('/umbraco/surface/NationalCardChecker/Get?competitionId=' + competitionId, { credentials: 'same-origin' });
+        var d = await r.json();
+        if (!d.success || !d.applicable) return;
+        _hpskNationalChecker = { competitionId: competitionId, memberId: d.memberId || 0 };
+        hpskEditShowNationalChecker(d.name || '');
+        row.classList.remove('d-none');
+    } catch (e) { /* fältet är ett tillägg: ett fel gör bara att raden inte visas */ }
+}
+function hpskEditPickNationalChecker() {
+    openManagerSelectionModal(null, null, {
+        single: true, title: 'Välj kontrollant', current: _hpskNationalChecker.memberId,
+        onSave: async function (picked) {
+            var msg = document.getElementById('edit_nationalCheckerMsg'); if (msg) msg.textContent = '';
+            if ((picked || 0) === _hpskNationalChecker.memberId) return;
+            var tokenEl = document.querySelector('input[name="__RequestVerificationToken"]');
+            var body = new URLSearchParams({ competitionId: _hpskNationalChecker.competitionId, memberId: picked || 0 });
+            try {
+                var r = await fetch('/umbraco/surface/NationalCardChecker/Set', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': tokenEl ? tokenEl.value : '' },
+                    body: body.toString()
+                });
+                var d = await r.json();
+                if (!d.success) { if (msg) msg.textContent = d.message || 'Kontrollanten kunde inte sparas.'; return; }
+                _hpskNationalChecker.memberId = d.memberId || 0;
+                hpskEditShowNationalChecker(d.name || '');
+            } catch (e) { if (msg) msg.textContent = 'Kontrollanten kunde inte sparas.'; }
+        }
+    });
 }
 
 // Medaljer och priser: läsraden under Mästerskap. Läser tillståndet från servern varje gång modalen fylls (ingen kopia av värdet),
