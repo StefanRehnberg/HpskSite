@@ -172,6 +172,8 @@ namespace HpskSite.Services
             // (rensning och sammanslagning går tabell för tabell; en unik krock vid sammanslagning rapporteras, den rättas inte tyst).
             ("NationalEntry",                "MemberId"),
             ("NationalStart",                "MemberId"),
+            // Rikstävlingens skjutkortskontroll (steg 4): kontrollen av skyttens kort rensas med skytten; kontrollantens namn släpps i AssignmentColumns.
+            ("NationalCardCheck",            "MemberId"),
             // Planera dagen: personens eget läge (skjuter först, reserv …) är en uppgift om personen.
             ("PlanningShooterMode",          "MemberId"),
             // Utanför mästerskapet: beslutsloggen (vem som fick sin flagga satt/borttagen) hör till skytten och rensas bara med en
@@ -216,6 +218,8 @@ namespace HpskSite.Services
         {
             ("StaffAssignment", "MemberId",
                 "DisplayName = N'Borttagen medlem', Phone = NULL, Email = NULL, OriginalName = NULL, Note = NULL, HasAdminAccess = 0"),
+            // Kontrollanten som godkände/avvisade ett skjutkort släpps vid gallring; kontrollen står kvar (namnet blir "Borttagen medlem").
+            ("NationalCardCheck", "DecidedByMemberId", "DecidedByName = N'Borttagen medlem'"),
             ("WorkArea",        "ResponsibleMemberId", "ResponsibleName = NULL"),
             ("WorkItem",        "AssignedMemberId",    "AssignedName = NULL"),
             // Tävlingsplaneringen (2026-10-21): deltagarraden står kvar så att meddelandena behåller
