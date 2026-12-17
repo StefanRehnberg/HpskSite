@@ -231,11 +231,20 @@ VALUES (@0, @1, @2, @3, @4, @5)",
                     db.Execute(cleanup.LogSql, cleanup.Args);
                     db.Execute(cleanup.DeleteSql, cleanup.Args);
                 }
+
+                ProjectNationalStarts(db, r.CompetitionId, r.MemberId, r.IsActive ? classes.Select(c => c.Class).ToList() : new List<string>());
             }
             catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627
                                                                     && ex.Message.Contains("UX_CompetitionRegistration_ActiveMember"))
             {
                 throw new InvalidOperationException($"{r.MemberName} är redan anmäld till tävlingen.", ex);
+            }
+            catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627
+                                                                    && ex.Message.Contains("UX_NationalStart_NationalMemberGroup"))
+            {
+                // K1: en skytt skjuter en vapengrupp hos EN klubb i rikstävlingen.
+                throw new InvalidOperationException(
+                    $"{r.MemberName} är redan anmäld i den vapengruppen hos en annan klubb i rikstävlingen. Avanmäl den starten först.", ex);
             }
 
             scope.Complete();
@@ -369,13 +378,34 @@ VALUES (@0, @1, @2, @3, NULL, @6, @4, NULL, @5)", competitionId, registrationId,
 
         private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
 
+        /// <summary>
+        /// Rikstävlingens K1-invariant: en värdtävlings anmälan projiceras till <c>NationalStart</c> (unik på tävling, medlem, vapengrupp),
+        /// så en skytt inte kan ha samma vapengrupp hos två klubbar. En vanlig tävling (NationalSeasonId = 0) rörs inte: en fråga, inget mer.
+        /// Anmälan skriver aldrig <c>Competition</c>-raden.
+        /// </summary>
+        private static void ProjectNationalStarts(NPoco.IDatabase db, int competitionId, int memberId, IReadOnlyList<string> classKeys)
+        {
+            var nationalId = db.ExecuteScalar<int>("SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0", competitionId);
+            if (nationalId <= 0 || memberId <= 0) return;
+
+            db.Execute("DELETE FROM dbo.NationalStart WHERE HostCompetitionId = @0 AND MemberId = @1", competitionId, memberId);
+            foreach (var (group, classKey) in NationalStartProjection.Project(classKeys))
+                db.Execute(@"
+INSERT INTO dbo.NationalStart (NationalId, MemberId, WeaponGroup, ClassKey, HostCompetitionId)
+VALUES (@0, @1, @2, @3, @4)", nationalId, memberId, group, classKey, competitionId);
+        }
+
         public bool Delete(int competitionId, int registrationId)
         {
             if (competitionId <= 0 || registrationId <= 0) return false;
             using var scope = _scopeProvider.CreateScope();
             // Klasserna och de sammanslagna äldre id:na följer med (ON DELETE CASCADE).
+            var memberId = scope.Database.FirstOrDefault<int?>(
+                "SELECT MemberId FROM dbo.CompetitionRegistration WHERE Id = @0 AND CompetitionId = @1", registrationId, competitionId);
             var n = scope.Database.Execute(
                 "DELETE FROM dbo.CompetitionRegistration WHERE Id = @0 AND CompetitionId = @1", registrationId, competitionId);
+            if (n > 0 && memberId is > 0)
+                scope.Database.Execute("DELETE FROM dbo.NationalStart WHERE HostCompetitionId = @0 AND MemberId = @1", competitionId, memberId);
             scope.Complete();
             return n > 0;
         }
