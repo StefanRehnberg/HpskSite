@@ -89,7 +89,8 @@ namespace HpskSite.Controllers
             {
                 success = true,
                 card = Row(card),
-                series = card.Series.Select(s => new { number = s.Series, shots = s.Shots, sum = NationalCardRows.SumOf(s.Shots) })
+                hash = card.ResultHash,
+                series = card.Series.Select(s => new { number = s.Series, shots = NationalCardRows.Text(s.Shots), sum = NationalCardRows.SumOf(s.Shots) })
             });
         }
 
@@ -97,12 +98,12 @@ namespace HpskSite.Controllers
         [HttpPost("beslut")]
         [ValidateAntiForgeryToken]
         [HpskSite.Services.Security.InCodeAuth("ResolveAsync: signerad länk eller inloggad == vald kontrollant")]
-        public async Task<IActionResult> Decide(string? t, int c, int memberId, string cardClass, bool approve, string? reason)
+        public async Task<IActionResult> Decide(string? t, int c, int memberId, string cardClass, bool approve, string? reason, string? hash = null)
         {
             var who = await ResolveAsync(t, c);
             if (who == null) return StatusCode(403, new { success = false, message = "Länken gäller inte längre, eller så är du inte kontrollant för den här tävlingen." });
             using var scope = _scopes.CreateScope();
-            var r = NationalCardRows.Decide(scope.Database, who.Value.Host, memberId, cardClass ?? "", approve, who.Value.Member, NameOf(who.Value.Member), reason);
+            var r = NationalCardRows.Decide(scope.Database, who.Value.Host, memberId, cardClass ?? "", approve, who.Value.Member, NameOf(who.Value.Member), reason, hash);
             if (r.Ok) scope.Complete();
             return Json(new { success = r.Ok, message = r.Error });
         }
@@ -142,7 +143,7 @@ namespace HpskSite.Controllers
             if (!NationalCardCheckerRows.IsNationalHost(scope.Database, competitionId)) return NotFound();
             var cards = NationalCardRows.Cards(scope.Database, competitionId).Where(c => c.State == NationalCardState.Approved)
                 .Select(c => new NationalPrintCard(NameOf(c.MemberId), HpskSite.Models.NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
-                    c.Series.Select(s => (s.Series, s.Shots, NationalCardRows.SumOf(s.Shots))).ToList(),
+                    c.Series.Select(s => (s.Series, NationalCardRows.Text(s.Shots), NationalCardRows.SumOf(s.Shots))).ToList(),
                     c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)), c.Series.Sum(s => NationalCardRows.XOf(s.Shots)), c.DecidedByName))
                 .OrderBy(c => c.ClassLabel, StringComparer.Ordinal).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             return View("~/Views/NationalCardPrint.cshtml", cards);

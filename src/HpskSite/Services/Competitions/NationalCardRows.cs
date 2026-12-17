@@ -57,8 +57,12 @@ namespace HpskSite.Services.Competitions
         /// <summary>Antal X i en serie.</summary>
         public static int XOf(string? shots) => Shots(shots).Count(s => s == "X");
 
+        /// <summary>Skotten ur en serie. SaveResult lagrar dem som en JSON-array (["10","9","X"]); äldre och handskrivna värden är text med blanksteg/komma.</summary>
         private static IEnumerable<string> Shots(string? shots) =>
-            (shots ?? "").Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim().ToUpperInvariant());
+            (shots ?? "").Split(new[] { ' ', ',', ';', '[', ']', '"' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim().ToUpperInvariant());
+
+        /// <summary>Skotten som läsbar text ("10 9 9 X 8") för kontrollantens kort och utskriften.</summary>
+        public static string Text(string? shots) => string.Join(" ", Shots(shots));
 
         /// <summary>Kortets läge ur den lagrade kontrollen och den aktuella kontrollsumman. Rena regler.</summary>
         public static NationalCardState StateOf(string? storedStatus, string? storedHash, string currentHash)
@@ -102,13 +106,17 @@ namespace HpskSite.Services.Competitions
         /// Beslutet gäller kortets resultat just nu (kontrollsumman lagras). Svarar (true, null) eller (false, text som kan visas).
         /// </summary>
         public static (bool Ok, string? Error) Decide(IDatabase db, int hostCompetitionId, int memberId, string cardClass, bool approve,
-            int deciderMemberId, string deciderName, string? reason)
+            int deciderMemberId, string deciderName, string? reason, string? seenHash = null)
         {
             if (deciderMemberId > 0 && deciderMemberId == memberId) return (false, "Du kan inte kontrollera ditt eget skjutkort.");
             if (!approve && string.IsNullOrWhiteSpace(reason)) return (false, "Skriv vad som ska rättas.");
 
             var card = Cards(db, hostCompetitionId).FirstOrDefault(c => c.MemberId == memberId && Norm(c.CardClass) == Norm(cardClass));
             if (card == null) return (false, "Skjutkortet finns inte (inga inmatade serier).");
+
+            // Kontrollanten godkänner det hen såg: har kortet ändrats sedan hen öppnade det vägras beslutet.
+            if (!string.IsNullOrEmpty(seenHash) && !string.Equals(seenHash, card.ResultHash, StringComparison.OrdinalIgnoreCase))
+                return (false, "Skjutkortet har ändrats medan du tittade. Öppna det igen och kontrollera de nya värdena.");
 
             db.Execute(@"
 IF EXISTS (SELECT 1 FROM dbo.NationalCardCheck WITH (UPDLOCK, HOLDLOCK) WHERE HostCompetitionId = @0 AND MemberId = @1 AND CardClass = @2)

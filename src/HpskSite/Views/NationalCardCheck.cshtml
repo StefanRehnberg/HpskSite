@@ -100,7 +100,7 @@
             document.getElementById('back').onclick = () => showList();
             const decide = async (approve, reason) => {
                 content.querySelectorAll('button').forEach(b => b.disabled = true);
-                const body = new URLSearchParams({ memberId: c.memberId, cardClass: c.cardClass, approve: approve, reason: reason || '' });
+                const body = new URLSearchParams({ memberId: c.memberId, cardClass: c.cardClass, approve: approve, reason: reason || '', hash: res.data.hash || '' });
                 if (TOKEN) body.set('t', TOKEN); else body.set('c', HOST);
                 const r = await api('/hemortens/kontroll/beslut', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': csrf() }, body: body.toString() });
                 if (r.ok && r.data && r.data.success) return showList(approve ? card.name + ' är godkänd.' : card.name + ' är avvisad. Skjutledaren ser vad som ska rättas.');

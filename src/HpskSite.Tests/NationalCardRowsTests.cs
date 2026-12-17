@@ -20,6 +20,32 @@ namespace HpskSite.Tests
         }
 
         [Theory]
+        [InlineData("[\"10\",\"9\",\"9\",\"X\",\"8\"]", 46, 1, "10 9 9 X 8")]   // så lagrar SaveResult serierna (JSON-array)
+        [InlineData("X 10 9 9 8", 46, 1, "X 10 9 9 8")]
+        [InlineData("10,9,9,X,8", 46, 1, "10 9 9 X 8")]
+        [InlineData(null, 0, 0, "")]
+        public void Skotten_laser_bade_SaveResults_JSON_och_text(string? shots, int sum, int xs, string text)
+        {
+            Assert.Equal(sum, NationalCardRows.SumOf(shots));
+            Assert.Equal(xs, NationalCardRows.XOf(shots));
+            Assert.Equal(text, NationalCardRows.Text(shots));
+        }
+
+        [SqlFact]
+        public void Beslut_pa_ett_kort_som_ändrats_sedan_kontrollanten_tittade_vagras()
+        {
+            using var f = new SiteSqlFixture();
+            Enter(f, 1, "X 10 9 9 8");
+            var seen = NationalCardRows.Cards(f.Db, Host).Single().ResultHash;
+            f.Db.Execute("UPDATE dbo.PrecisionResultEntry SET Shots = N'10 10 10 10 10' WHERE CompetitionId = @0 AND MemberId = @1", Host, Shooter);
+
+            Assert.False(NationalCardRows.Decide(f.Db, Host, Shooter, "RT_C_1u", true, Checker, "Olle", null, seen).Ok);
+            Assert.Equal(0, f.Db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.NationalCardCheck WHERE HostCompetitionId = @0", Host));
+            var now = NationalCardRows.Cards(f.Db, Host).Single().ResultHash;
+            Assert.True(NationalCardRows.Decide(f.Db, Host, Shooter, "RT_C_1u", true, Checker, "Olle", null, now).Ok);
+        }
+
+        [Theory]
         [InlineData(null, null, NationalCardState.Pending)]
         [InlineData("Approved", "AA", NationalCardState.Approved)]
         [InlineData("Approved", "BB", NationalCardState.Pending)]   // ändrat efter godkännandet: dolt igen
