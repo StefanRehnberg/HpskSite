@@ -1427,7 +1427,7 @@
                 cur.lastReadSent = upTo;
                 var ch = channelOf(cur.id); if (ch) { ch.unread = 0; ch.mentioned = false; ch.unreadLabel = ''; renderRail(); }
             }
-        });
+        }, function () { /* inget nät just nu: lastReadSent är oförändrad, så nästa hämtning försöker igen */ });
     }
 
     // Redigera: en dialog med texten förifylld (inte i flödet, som ritas om av pollen). Bara texten ändras; en bild lämnas orörd.
@@ -1980,7 +1980,7 @@
                 if (sig(st) === sig(S.all[id])) return;
                 S.all[id] = st; mergeRegions(); if (S.st && S.st.clubId === id) S.st = st;
                 renderRail();
-            });
+            }, function () { /* inget nät just nu (t.ex. telefonen väcks): försök igen om en minut, utan felruta */ });
         });
     }, 60000);
 
@@ -2189,7 +2189,8 @@
     // ── Start ──────────────────────────────────────────────────────────────────────────────
     window.addEventListener('hashchange', function () { if (S.st) route(); });
     // Framme: hämta direkt och säg att jag tittar. Dold: säg det också, så servern slutar räkna mig som närvarande och notiserna kommer (annars först när närvaron löpt ut).
-    document.addEventListener('visibilitychange', function () { if (S.cur) fetchLatest(false); });
+    // Telefonen som väcks har inget nät på en stund: ett misslyckat bakgrundsanrop ska vara tyst (pollen tar över), inte visa sajtens felruta.
+    document.addEventListener('visibilitychange', function () { if (S.cur) fetchLatest(false).catch(function () { /* inget nät just nu */ }); });
     // Ett klick på en notis medan chatten redan är öppen: service workern ber sidan byta till notisens kanal (adressens #-del). Sidan laddas inte om.
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.onmessage = function (e) {
