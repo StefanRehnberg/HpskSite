@@ -1,0 +1,113 @@
+using HpskSite.Services;
+using HpskSite.Services.Competitions;
+using Microsoft.AspNetCore.Mvc;
+using Umbraco.Cms.Core.Security;
+using Umbraco.Cms.Core.Web;
+using Umbraco.Cms.Infrastructure.Scoping;
+using Umbraco.Extensions;
+
+namespace HpskSite.Controllers
+{
+    /// <summary>En klubb skytten kan tävla för i rikstävlingen.</summary>
+    public record NationalClubChoice(int ClubId, string Name);
+
+    /// <summary>En klubb vars värdtävling finns, med länk till dess sida.</summary>
+    public record NationalHostLink(string ClubName, string Url);
+
+    public record NationalPageModel(
+        NationalCompetitionInfo National, bool LoggedIn, bool RegistrationOpen, string? Notice,
+        IReadOnlyList<NationalClubChoice> MyClubs, IReadOnlyList<NationalHostLink> Hosts);
+
+    /// <summary>
+    /// Rikstävlingen på hemortens banor: tävlingens egen sida <c>/hemortens/{år}/</c> (wireframens tavla 1). Routad controller utan Umbraco-nod,
+    /// som SM-sidorna; allt som varierar mellan åren (namn, period, anmälningsdag, status) läses ur <c>NationalCompetition</c>.
+    /// Själva anmälan görs på klubbens värdtävling, som skapas när skytten väljer vilken klubb hen tävlar för.
+    /// </summary>
+    [Route("hemortens/{year:int}")]
+    public class NationalCompetitionController : Controller
+    {
+        private const string Discipline = "Precision";
+
+        private readonly IUmbracoContextAccessor _umbraco;
+        private readonly IScopeProvider _scopes;
+        private readonly IMemberManager _members;
+        private readonly ClubMembershipService _memberships;
+        private readonly ClubService _clubs;
+        private readonly NationalHostService _hosts;
+        private readonly CompetitionLinks _links;
+
+        public NationalCompetitionController(IUmbracoContextAccessor umbraco, IScopeProvider scopes, IMemberManager members,
+            ClubMembershipService memberships, ClubService clubs, NationalHostService hosts, CompetitionLinks links)
+        {
+            _umbraco = umbraco; _scopes = scopes; _members = members; _memberships = memberships; _clubs = clubs; _hosts = hosts; _links = links;
+        }
+
+        private NationalCompetitionInfo? Find(int year, out IReadOnlyList<(int ClubId, int CompetitionId)> hosts)
+        {
+            using var scope = _scopes.CreateScope();
+            var n = NationalHostRows.FindBySeason(scope.Database, Discipline, year);
+            hosts = n == null ? Array.Empty<(int, int)>() : NationalHostRows.CreatedHosts(scope.Database, n.Id);
+            scope.Complete();
+            // Ett utkast eller arkiverat år finns inte för besökaren.
+            return n == null || n.IsArchived || n.Status == "Draft" ? null : n;
+        }
+
+        [HttpGet("")]
+        public async Task<IActionResult> Index(int year, string? notice = null)
+        {
+            var national = Find(year, out var hostRows);
+            if (national == null) return NotFound();
+            if (!_umbraco.TryGetUmbracoContext(out var ctx) || ctx.Content?.GetAtRoot().FirstOrDefault() is not { } root)
+                return StatusCode(500, "Umbraco-kontext saknas.");
+
+            var memberId = await CurrentMemberIdAsync();
+            var myClubs = new List<NationalClubChoice>();
+            if (memberId > 0)
+                foreach (var m in _memberships.GetForMember(memberId).Where(m => m.MembershipStatus != "Utträdd" && m.MembershipStatus != "Avliden"))
+                    myClubs.Add(new NationalClubChoice(m.ClubId, _clubs.GetClubNameById(m.ClubId) ?? $"Klubb {m.ClubId}"));
+
+            var hosts = hostRows
+                .Select(h => new NationalHostLink(_clubs.GetClubNameById(h.ClubId) ?? "", _links.Url(h.CompetitionId)))
+                .Where(h => h.ClubName != "")
+                .OrderBy(h => h.ClubName, StringComparer.Create(new System.Globalization.CultureInfo("sv-SE"), true)).ToList();
+
+            var open = national.Status == "Open" && (national.RegistrationClosesAt == null || DateTime.Now <= national.RegistrationClosesAt);
+            ViewBag.Title = national.Name;
+            // Master.cshtml kräver en IPublishedContent som modell (som SM-sidorna); sidans egna data ligger i ViewData.
+            ViewData["National"] = new NationalPageModel(national, memberId > 0, open, notice, myClubs, hosts);
+            return View("NationalCompetition", root);
+        }
+
+        /// <summary>Skytten väljer klubb: värdtävlingen skapas om den saknas och skytten skickas dit, där den vanliga anmälan finns.</summary>
+        [HttpPost("anmal")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Register(int year, int clubId)
+        {
+            var national = Find(year, out _);
+            if (national == null) return NotFound();
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId <= 0) return Redirect($"/login-register?returnUrl={Uri.EscapeDataString($"/hemortens/{year}/")}");
+            if (national.Status != "Open" || (national.RegistrationClosesAt != null && DateTime.Now > national.RegistrationClosesAt))
+                return Redirect($"/hemortens/{year}/?notice={Uri.EscapeDataString("Anmälan är inte öppen.")}");
+            // Servern prövar medlemskapet; ett klubb-id från formuläret litas aldrig på.
+            var member = _memberships.Get(memberId, clubId);
+            if (member == null || member.MembershipStatus is "Utträdd" or "Avliden")
+                return Redirect($"/hemortens/{year}/?notice={Uri.EscapeDataString("Du är inte aktiv medlem i den klubben.")}");
+            try
+            {
+                var hostId = await _hosts.EnsureHostAsync(national.Id, clubId, _clubs.GetClubNameById(clubId) ?? "");
+                return Redirect(_links.Url(hostId));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Redirect($"/hemortens/{year}/?notice={Uri.EscapeDataString(ex.Message)}");
+            }
+        }
+
+        private async Task<int> CurrentMemberIdAsync()
+        {
+            var current = await _members.GetCurrentMemberAsync();
+            return current != null && int.TryParse(current.Id, out var id) ? id : 0;
+        }
+    }
+}

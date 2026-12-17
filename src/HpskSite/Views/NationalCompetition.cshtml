@@ -1,0 +1,102 @@
+@*
+    /hemortens/{år}/ — rikstävlingens egen sida (wireframens tavla 1). Renderas av NationalCompetitionController (routad, ingen Umbraco-nod).
+    Allt som varierar mellan åren kommer ur NationalCompetition. Formen är SM-sidornas (hero, länkrad, sektioner), så CSS:en delas.
+    Resultat, Regler & klasser och Skjuttillfällen läggs till när de finns — en länk som leder ingenstans visas inte.
+*@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = "Master.cshtml";
+    var m = (HpskSite.Controllers.NationalPageModel)ViewData["National"]!;
+    var n = m.National;
+    var sv = new System.Globalization.CultureInfo("sv-SE");
+    string period = n.PeriodStart != null && n.PeriodEnd != null
+        ? $"{n.PeriodStart.Value.ToString("d MMMM", sv)} – {n.PeriodEnd.Value.ToString("d MMMM yyyy", sv)}"
+        : "";
+    var returnUrl = $"/hemortens/{n.SeasonYear}/";
+    ViewBag.MetaDescription = $"{n.Name}: skjut på din egen klubbs bana under perioden {period}. Anmäl dig och se vilka klubbar som deltar.";
+}
+
+<link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
+
+<div class="container sm-page my-4">
+
+    <header class="sm-hero">
+        <div class="sm-kicker">Rikstävlingen · Pistolskytteförbundet</div>
+        <h1>@n.Name</h1>
+        <p class="sm-hero-sub">Precision@(period != "" ? " · " + period : "") · Skjuts på din klubbs bana</p>
+        <div class="sm-hero-facts">
+            <span>📋 Inofficiell lista</span>
+            @if (n.RegistrationClosesAt != null)
+            {
+                <span>📅 Sista anmälningsdag: @n.RegistrationClosesAt.Value.ToString("d MMMM yyyy", sv)</span>
+            }
+        </div>
+    </header>
+
+    <nav class="sm-nav" aria-label="Sidor om @n.Name">
+        <a href="@returnUrl" class="active">Start</a>
+        <a href="#anmalan">Anmäl dig</a>
+        <a href="#klubbar">Klubbar som deltar</a>
+    </nav>
+
+    @if (!string.IsNullOrEmpty(m.Notice))
+    {
+        <div class="alert alert-warning" role="alert">@m.Notice</div>
+    }
+
+    <section class="sm-section" id="anmalan">
+        <h2>Anmälan</h2>
+        @if (n.Status == "Published" || n.Status == "Closed")
+        {
+            <p class="mb-0">Anmälan är stängd.</p>
+        }
+        else if (!m.RegistrationOpen)
+        {
+            <p class="mb-0">Anmälan är inte öppen.</p>
+        }
+        else if (!m.LoggedIn)
+        {
+            <p>Logga in för att anmäla dig. Du skjuter på din egen klubbs bana och anmäler dig där.</p>
+            <a class="btn btn-success" href="/login-register?returnUrl=@Uri.EscapeDataString(returnUrl)">Logga in och anmäl dig</a>
+        }
+        else if (m.MyClubs.Count == 0)
+        {
+            <p class="mb-0">Du är inte aktiv medlem i någon klubb. Rikstävlingen skjuts på en klubbs bana — gå med i en klubb först.</p>
+        }
+        else
+        {
+            <p>Välj klubben du tävlar för. Du kommer till klubbens tävlingssida, där du väljer klass och anmäler dig.</p>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var c in m.MyClubs)
+                {
+                    <form method="post" action="/hemortens/@n.SeasonYear/anmal">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="clubId" value="@c.ClubId" />
+                        <button type="submit" class="btn btn-success">Anmäl via @c.Name</button>
+                    </form>
+                }
+            </div>
+        }
+        @if (n.PublishAt != null && n.Status != "Published")
+        {
+            <p class="text-muted small mt-3 mb-0">⏳ Resultaten publiceras efter sista tävlingsdagen, @n.PublishAt.Value.ToString("d MMMM yyyy", sv). Klubbarna ser sina egna resultat på sin tävlingssida under perioden.</p>
+        }
+    </section>
+
+    <section class="sm-section" id="klubbar">
+        <h2>Klubbar som deltar</h2>
+        @if (m.Hosts.Count == 0)
+        {
+            <p class="mb-0">Ingen klubb har skapat sin tävling än.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled mb-0">
+                @foreach (var h in m.Hosts)
+                {
+                    <li class="mb-1"><a href="@h.Url">@h.ClubName</a></li>
+                }
+            </ul>
+        }
+    </section>
+</div>

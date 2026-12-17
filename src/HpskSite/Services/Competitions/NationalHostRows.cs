@@ -30,6 +30,18 @@ namespace HpskSite.Services.Competitions
 SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
 FROM dbo.NationalCompetition WHERE Id = @0", id);
 
+        /// <summary>Årets nationella tävling i en gren (adressen <c>/hemortens/{år}/</c>).</summary>
+        public static NationalCompetitionInfo? FindBySeason(IDatabase db, string discipline, int seasonYear) => db.FirstOrDefault<NationalCompetitionInfo>(@"
+SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
+FROM dbo.NationalCompetition WHERE Discipline = @0 AND SeasonYear = @1", discipline, seasonYear);
+
+        /// <summary>Klubbar vars värdtävling är skapad: (klubb, tävling), i klubb-id-ordning.</summary>
+        public static IReadOnlyList<(int ClubId, int CompetitionId)> CreatedHosts(IDatabase db, int nationalId) =>
+            db.Fetch<HostRow>("SELECT ClubId, DefaultCompetitionId AS CompetitionId FROM dbo.NationalClubHost WHERE NationalId = @0 AND DefaultCompetitionId > 0 ORDER BY ClubId", nationalId)
+                .Select(r => (r.ClubId, r.CompetitionId)).ToList();
+
+        private sealed class HostRow { public int ClubId { get; set; } public int CompetitionId { get; set; } }
+
         /// <summary>Klubbens anspråk på att vara värd: raden skapas om den saknas (idempotent). Svarar värdtävlingens id, 0 = inte skapad än.</summary>
         public static int ClaimHost(IDatabase db, int nationalId, int clubId)
         {
