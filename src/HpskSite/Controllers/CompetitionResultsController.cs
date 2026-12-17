@@ -130,6 +130,7 @@ namespace HpskSite.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("HasCompetitionStaffAccessAsync (Saved): tävlingens personal")]
         public async Task<IActionResult> SaveResult([FromBody] ResultEntryRequest request)
         {
             try
@@ -137,10 +138,9 @@ namespace HpskSite.Controllers
                 // Authentication gate (2026-08-05). This endpoint had NO authorization at all:
                 // an anonymous caller with only an antiforgery token could persist a result row
                 // for any competition — proven against dev, see notes/authsweep-findings-2026-08-05.md.
-                // Deliberately authentication-only, NOT the three-tier role check: deciding *which*
-                // logged-in member may enter results is a separate change that has to accept the
-                // hosting krets's admins (see memory competition-host-shape-auth), and it is not
-                // one to make weeks before SM. Every legitimate caller is already logged in —
+                // Det här steget är bara autentisering. Vem som får skriva resultat prövas nedan (2026-12-17) med
+                // HasCompetitionStaffAccessAsync, som också släpper in kretsens admin när kretsen är värd.
+                // Every legitimate caller is already logged in —
                 // StationPage.cshtml renders a login prompt rather than the pad when anonymous.
                 var callingMember = await _memberManager.GetCurrentMemberAsync();
                 if (callingMember == null)
@@ -162,6 +162,16 @@ namespace HpskSite.Controllers
                         Success = false,
                         Message = "Ogiltig begäran. Kontrollera att alla fält är korrekt ifyllda."
                     });
+                }
+
+                // AUKTORISERING (2026-12-17, Stefan): bara tävlingens personal får skriva resultat. Förut räckte det att vara
+                // inloggad (autentiseringsgrinden ovan) — vilken medlem som helst kunde skriva ett resultat till vilken
+                // tävling som helst. Samma kontroll som inmatningssidan (/station) släpper in: sajtadmin, tävlingsansvarig,
+                // personer med appåtkomst via bemanningen, klubbadmin och skjutledare för värdklubben samt kretsen när den är värd.
+                if (!await _adminAuthorizationService.HasCompetitionStaffAccessAsync(request.CompetitionId, AdminAuthorizationService.CompetitionRead.Saved))
+                {
+                    _logger.LogWarning("SaveResult nekad: medlem {MemberId} är inte personal på tävling {CompetitionId}", callingMember.Id, request.CompetitionId);
+                    return Json(new ResultEntryResponse { Success = false, Message = "Du har inte behörighet att registrera resultat i den här tävlingen." });
                 }
 
                 // VALIDATION: Check if competition is external
@@ -1118,6 +1128,7 @@ namespace HpskSite.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("HasCompetitionStaffAccessAsync (Saved): tävlingens personal")]
         public async Task<IActionResult> DeleteResult([FromBody] DeleteResultRequest request)
         {
             try
@@ -1142,6 +1153,13 @@ namespace HpskSite.Controllers
                         Success = false,
                         Message = "Ogiltig begäran. Kontrollera att alla fält är korrekt ifyllda."
                     });
+                }
+
+                // AUKTORISERING (2026-12-17): som SaveResult — bara tävlingens personal får ta bort ett resultat.
+                if (!await _adminAuthorizationService.HasCompetitionStaffAccessAsync(request.CompetitionId, AdminAuthorizationService.CompetitionRead.Saved))
+                {
+                    _logger.LogWarning("DeleteResult nekad: medlem {MemberId} är inte personal på tävling {CompetitionId}", callingMember.Id, request.CompetitionId);
+                    return Json(new ResultEntryResponse { Success = false, Message = "Du har inte behörighet att ta bort resultat i den här tävlingen." });
                 }
 
                 // Delete result from database
