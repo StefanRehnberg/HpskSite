@@ -14,6 +14,35 @@ namespace HpskSite.Services.Competitions
 IF NOT EXISTS (SELECT 1 FROM dbo.NationalEntry WITH (UPDLOCK, HOLDLOCK) WHERE NationalId = @0 AND MemberId = @1)
     INSERT INTO dbo.NationalEntry (NationalId, MemberId, RepresentedClubId) VALUES (@0, @1, @2);", nationalId, memberId, clubId);
 
+        public sealed class StartRow
+        {
+            public string WeaponGroup { get; set; } = "";
+            public string ClassKey { get; set; } = "";
+            public int HostCompetitionId { get; set; }
+            public int HostClubId { get; set; }
+        }
+
+        /// <summary>Skyttens starter i rikstävlingen med värdklubben (via <c>NationalClubHost</c>).</summary>
+        public static IReadOnlyList<StartRow> StartsFor(IDatabase db, int nationalId, int memberId) => db.Fetch<StartRow>(@"
+SELECT s.WeaponGroup, s.ClassKey, s.HostCompetitionId, ISNULL(h.ClubId, 0) AS HostClubId
+FROM dbo.NationalStart s
+LEFT JOIN dbo.NationalClubHost h ON h.NationalId = s.NationalId AND h.DefaultCompetitionId = s.HostCompetitionId
+WHERE s.NationalId = @0 AND s.MemberId = @1
+ORDER BY s.WeaponGroup", nationalId, memberId);
+
+        /// <summary>Klassen (RT_…) skytten har i vapengruppen, eller null.</summary>
+        public static string? ClassForGroup(IDatabase db, int nationalId, int memberId, string weaponGroup) =>
+            db.ExecuteScalar<string?>("SELECT ClassKey FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId = @1 AND WeaponGroup = @2",
+                nationalId, memberId, weaponGroup);
+
+        /// <summary>
+        /// Finns något inmatat resultat för skytten i värdtävlingen? ⚠️ Medvetet grövre än "per klass": hur resultatraden namnger en
+        /// rikstävlingsklass fastställs först i steg 4 (inmatningen), och ett falskt lås är ofarligt medan ett falskt upplåst lås
+        /// förlorar en serie. Skärps i steg 4 när klassnamnet i resultatraden är känt.
+        /// </summary>
+        public static bool SeriesEntered(IDatabase db, int hostCompetitionId, int memberId) =>
+            db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.PrecisionResultEntry WHERE CompetitionId = @0 AND MemberId = @1", hostCompetitionId, memberId) > 0;
+
         /// <summary>Värdtävlingen skytten redan skjuter vapengruppen hos, eller 0.</summary>
         public static int HostForGroup(IDatabase db, int nationalId, int memberId, string weaponGroup) =>
             db.ExecuteScalar<int?>("SELECT HostCompetitionId FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId = @1 AND WeaponGroup = @2",

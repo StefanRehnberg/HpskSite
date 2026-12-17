@@ -35,11 +35,12 @@ namespace HpskSite.Controllers
         private readonly ClubService _clubs;
         private readonly NationalHostService _hosts;
         private readonly CompetitionLinks _links;
+        private readonly NationalEntryService _entries;
 
         public NationalCompetitionController(IUmbracoContextAccessor umbraco, IScopeProvider scopes, IMemberManager members,
-            ClubMembershipService memberships, ClubService clubs, NationalHostService hosts, CompetitionLinks links)
+            ClubMembershipService memberships, ClubService clubs, NationalHostService hosts, CompetitionLinks links, NationalEntryService entries)
         {
-            _umbraco = umbraco; _scopes = scopes; _members = members; _memberships = memberships; _clubs = clubs; _hosts = hosts; _links = links;
+            _umbraco = umbraco; _scopes = scopes; _members = members; _memberships = memberships; _clubs = clubs; _hosts = hosts; _links = links; _entries = entries;
         }
 
         private NationalCompetitionInfo? Find(int year, out IReadOnlyList<(int ClubId, int CompetitionId)> hosts)
@@ -102,6 +103,42 @@ namespace HpskSite.Controllers
             {
                 return Redirect($"/hemortens/{year}/?notice={Uri.EscapeDataString(ex.Message)}");
             }
+        }
+
+        /// <summary>Dialogen "Flytta start" (tavla 3): skyttens starter per klass, klubbarna hen får skjuta hos, och vilka som är låsta.</summary>
+        [HttpGet("min-start")]
+        public async Task<IActionResult> MyStarts(int year)
+        {
+            var national = Find(year, out _);
+            if (national == null) return NotFound();
+            var memberId = await CurrentMemberIdAsync();
+            if (memberId <= 0) return Unauthorized();
+            var clubs = _memberships.GetForMember(memberId).Where(m => m.MembershipStatus != "Utträdd" && m.MembershipStatus != "Avliden")
+                .Select(m => new { id = m.ClubId, name = _clubs.GetClubNameById(m.ClubId) ?? $"Klubb {m.ClubId}" }).ToList();
+            using var scope = _scopes.CreateScope();
+            var starts = NationalEntryRows.StartsFor(scope.Database, national.Id, memberId)
+                .Select(s => new
+                {
+                    group = s.WeaponGroup,
+                    label = HpskSite.Models.NationalClasses.GetById(s.ClassKey)?.Label ?? s.ClassKey,
+                    hostClubId = s.HostClubId,
+                    locked = NationalEntryRows.SeriesEntered(scope.Database, s.HostCompetitionId, memberId)
+                }).ToList();
+            scope.Complete();
+            return Json(new { clubs, starts });
+        }
+
+        /// <summary>Flyttar skyttens start i en vapengrupp till en annan av hens klubbar. Klubben prövas mot medlemskapet på servern.</summary>
+        [HttpPost("flytta")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> MoveStart(int year, string group, int clubId)
+        {
+            var national = Find(year, out _);
+            if (national == null) return NotFound();
+            var current = await _members.GetCurrentMemberAsync();
+            if (current == null || !int.TryParse(current.Id, out var memberId)) return Unauthorized();
+            var r = await _entries.MoveStartAsync(national.Id, memberId, current.Name ?? "", group ?? "", clubId, _clubs.GetClubNameById(clubId) ?? "");
+            return Json(new { success = r.Ok, message = r.Ok ? "Starten är flyttad." : r.Error });
         }
 
         private async Task<int> CurrentMemberIdAsync()

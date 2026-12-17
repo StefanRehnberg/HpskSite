@@ -66,6 +66,28 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalSeasonId);
             Assert.DoesNotContain(club, HpskSite.Services.Competitions.NationalHostRows.HostsWithoutCompetition(f.Db, nat));
         }
 
+        [SqlFact]
+        public void Flytt_starter_klass_och_lasning_laser_ratt_rader()
+        {
+            using var f = new SiteSqlFixture();
+            const int nat = 2147480801, club = 2147480802;
+            var host = NewCompetition(f, nat);
+            HpskSite.Services.Competitions.NationalHostRows.ClaimHost(f.Db, nat, club);
+            HpskSite.Services.Competitions.NationalHostRows.SetDefaultCompetition(f.Db, nat, club, host);
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, host, Member, new[] { "RT_C_2", "RT_B_3" });
+
+            var starts = HpskSite.Services.Competitions.NationalEntryRows.StartsFor(f.Db, nat, Member);
+            Assert.Equal(2, starts.Count);
+            Assert.All(starts, s => { Assert.Equal(host, s.HostCompetitionId); Assert.Equal(club, s.HostClubId); });
+            Assert.Equal("RT_C_2", HpskSite.Services.Competitions.NationalEntryRows.ClassForGroup(f.Db, nat, Member, "C"));
+            Assert.Null(HpskSite.Services.Competitions.NationalEntryRows.ClassForGroup(f.Db, nat, Member, "A"));
+
+            // Inmatad serie hos värden = låst; utan resultatrad = öppet.
+            Assert.False(HpskSite.Services.Competitions.NationalEntryRows.SeriesEntered(f.Db, host, Member));
+            f.Db.Execute("INSERT INTO dbo.PrecisionResultEntry (CompetitionId, SeriesNumber, MemberId, TeamNumber, Position, ShootingClass, Shots, EnteredBy, EnteredAt, LastModified) VALUES (@0, 1, @1, 0, 0, 'RT_C_2', '', 0, SYSDATETIME(), SYSDATETIME())", host, Member);
+            Assert.True(HpskSite.Services.Competitions.NationalEntryRows.SeriesEntered(f.Db, host, Member));
+        }
+
         [Fact]
         public void Vardtavlingens_namn_bar_klubben()
         {
