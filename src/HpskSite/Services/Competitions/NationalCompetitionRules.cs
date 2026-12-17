@@ -1,0 +1,67 @@
+using HpskSite.Models.Competitions;
+
+namespace HpskSite.Services.Competitions
+{
+    /// <summary>
+    /// Rikstävlingen på hemortens banor: normalisering vid skrivning (Expertgruppen K4, lager 1).
+    /// En klubbs värdtävling i den nationella tävlingen (<see cref="CompetitionInfo.NationalSeasonId"/> &gt; 0) får aldrig
+    /// bära avgifter, standardmedaljer, mästerskap, mergning eller egenbokning av banan. Ren funktion, ingen databas.
+    /// En vanlig tävling (0) rörs aldrig av <see cref="Normalize"/>.
+    /// </summary>
+    public static class NationalCompetitionRules
+    {
+        /// <summary>Tvingar värdtävlingens fält till det rikstävlingen tillåter. Gör inget när <c>NationalSeasonId</c> är 0.</summary>
+        public static void Normalize(CompetitionInfo c, DateTime? periodStart = null, DateTime? periodEnd = null)
+        {
+            if (c.NationalSeasonId <= 0) return;
+
+            c.RegistrationFee = null;
+            c.JuniorRegistrationFee = null;
+            c.TeamRegistrationFee = null;
+            c.StafettRegistrationFee = null;
+            c.SubCompetitionFee = null;
+            c.SubCompetitionFeeMode = null;
+            c.SwishNumber = null;
+
+            c.IsAwardingStandardMedals = false;
+            c.CompetitionScope = null;
+            c.MedalGroupingMode = null;
+            c.MedalPlaces = 0;
+            c.MedalTieRule = null;
+            c.MergeConfig = null;
+            c.AllowSelfReporting = true;
+            c.RangeId = 0;
+
+            if (c.NationalOccasionNo < 1) c.NationalOccasionNo = 1;
+
+            if (periodStart.HasValue && periodEnd.HasValue)
+            {
+                var from = periodStart.Value.Date;
+                var to = periodEnd.Value.Date;
+                if (c.CompetitionDate.HasValue) c.CompetitionDate = Clamp(c.CompetitionDate.Value, from, to);
+                if (c.CompetitionEndDate.HasValue) c.CompetitionEndDate = Clamp(c.CompetitionEndDate.Value, from, to);
+            }
+        }
+
+        /// <summary>
+        /// Vid uppdatering: identiteten (säsong, klubb, tillfälle) är spärrad. En vanlig tävling kan aldrig göras nationell
+        /// och en nationell kan aldrig bli vanlig genom en redigering.
+        /// </summary>
+        public static void ApplyUpdate(CompetitionInfo after, int beforeSeasonId, int beforeOccasionNo, int beforeClubId,
+            DateTime? periodStart = null, DateTime? periodEnd = null)
+        {
+            after.NationalSeasonId = beforeSeasonId;
+            after.NationalOccasionNo = beforeOccasionNo;
+            if (beforeSeasonId <= 0) return;
+            after.ClubId = beforeClubId;
+            Normalize(after, periodStart, periodEnd);
+        }
+
+        private static DateTime Clamp(DateTime value, DateTime from, DateTime to)
+        {
+            if (value.Date < from) return from + value.TimeOfDay;
+            if (value.Date > to) return to + value.TimeOfDay;
+            return value;
+        }
+    }
+}

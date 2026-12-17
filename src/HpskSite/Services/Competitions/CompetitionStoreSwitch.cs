@@ -60,13 +60,23 @@ namespace HpskSite.Services.Competitions
         public CompetitionUpdateResult<CompetitionInfo> Update(int id, long? expectedVersion, Action<CompetitionInfo> change)
         {
             if (CompetitionStoreSettings.IsWriteFrozen(_settings)) throw new CompetitionWriteFrozenException();
-            return Current.Update(id, expectedVersion, change);
+            // Rikstävlingen (K4 lager 1): identiteten spärras och värdtävlingens fält normaliseras vid varje skrivning.
+            return Current.Update(id, expectedVersion, info =>
+            {
+                int season = info.NationalSeasonId, occasion = info.NationalOccasionNo, club = info.ClubId;
+                change(info);
+                NationalCompetitionRules.ApplyUpdate(info, season, occasion, club);
+            });
         }
 
         public CompetitionUpdateResult<CompetitionInfo> Create(int? seriesId, string name, Action<CompetitionInfo> init)
         {
             if (CompetitionStoreSettings.IsWriteFrozen(_settings)) throw new CompetitionWriteFrozenException();
-            return Current.Create(seriesId, name, init);
+            return Current.Create(seriesId, name, info =>
+            {
+                init(info);
+                NationalCompetitionRules.Normalize(info);
+            });
         }
 
         public CompetitionUpdateResult<CompetitionInfo> MoveToSeries(int id, int? seriesId)

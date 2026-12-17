@@ -1,0 +1,103 @@
+using System;
+using HpskSite.Models.Competitions;
+using HpskSite.Services.Competitions;
+using Xunit;
+
+namespace HpskSite.Tests
+{
+    /// <summary>Rikstävlingen: normalisering vid skrivning (K4 lager 1).</summary>
+    public class NationalCompetitionRulesTests
+    {
+        private static CompetitionInfo Dirty(int season, int occasion = 1) => new()
+        {
+            NationalSeasonId = season,
+            NationalOccasionNo = occasion,
+            ClubId = 7,
+            RegistrationFee = "100",
+            JuniorRegistrationFee = "50",
+            TeamRegistrationFee = "300",
+            StafettRegistrationFee = "200",
+            SubCompetitionFee = "20",
+            SubCompetitionFeeMode = "x",
+            SwishNumber = "123",
+            IsAwardingStandardMedals = true,
+            CompetitionScope = "Kretsmästerskap",
+            MedalGroupingMode = "class",
+            MedalPlaces = 3,
+            MedalTieRule = "shared",
+            MergeConfig = "{}",
+            AllowSelfReporting = false,
+            RangeId = 9,
+            CompetitionDate = new DateTime(2027, 1, 1, 10, 0, 0),
+            CompetitionEndDate = new DateTime(2027, 12, 31),
+        };
+
+        [Fact]
+        public void Nationell_tvingas_till_tillatna_varden()
+        {
+            var c = Dirty(1);
+            NationalCompetitionRules.Normalize(c, new DateTime(2027, 3, 1), new DateTime(2027, 5, 31));
+
+            Assert.Null(c.RegistrationFee);
+            Assert.Null(c.JuniorRegistrationFee);
+            Assert.Null(c.TeamRegistrationFee);
+            Assert.Null(c.StafettRegistrationFee);
+            Assert.Null(c.SubCompetitionFee);
+            Assert.Null(c.SubCompetitionFeeMode);
+            Assert.Null(c.SwishNumber);
+            Assert.False(c.IsAwardingStandardMedals);
+            Assert.Null(c.CompetitionScope);
+            Assert.Null(c.MedalGroupingMode);
+            Assert.Equal(0, c.MedalPlaces);
+            Assert.Null(c.MedalTieRule);
+            Assert.Null(c.MergeConfig);
+            Assert.True(c.AllowSelfReporting);
+            Assert.Equal(0, c.RangeId);
+            Assert.Equal(new DateTime(2027, 3, 1, 10, 0, 0), c.CompetitionDate);
+            Assert.Equal(new DateTime(2027, 5, 31), c.CompetitionEndDate);
+        }
+
+        [Fact]
+        public void Vanlig_tavling_rors_aldrig()
+        {
+            var c = Dirty(0, 0);
+            NationalCompetitionRules.Normalize(c, new DateTime(2027, 3, 1), new DateTime(2027, 5, 31));
+
+            Assert.Equal("100", c.RegistrationFee);
+            Assert.True(c.IsAwardingStandardMedals);
+            Assert.Equal("Kretsmästerskap", c.CompetitionScope);
+            Assert.Equal(9, c.RangeId);
+            Assert.False(c.AllowSelfReporting);
+            Assert.Equal(new DateTime(2027, 12, 31), c.CompetitionEndDate);
+        }
+
+        [Fact]
+        public void Uppdatering_spar_identiteten()
+        {
+            var c = Dirty(0, 0);
+            c.NationalSeasonId = 5; c.NationalOccasionNo = 3; c.ClubId = 99; // försök att göra en vanlig tävling nationell
+            NationalCompetitionRules.ApplyUpdate(c, 0, 0, 7);
+            Assert.Equal(0, c.NationalSeasonId);
+            Assert.Equal(0, c.NationalOccasionNo);
+            Assert.Equal(99, c.ClubId); // en vanlig tävling får byta värd som förut
+            Assert.Equal("100", c.RegistrationFee);
+
+            var n = Dirty(2, 4);
+            n.NationalSeasonId = 0; n.NationalOccasionNo = 9; n.ClubId = 99;
+            NationalCompetitionRules.ApplyUpdate(n, 2, 4, 7);
+            Assert.Equal(2, n.NationalSeasonId);
+            Assert.Equal(4, n.NationalOccasionNo);
+            Assert.Equal(7, n.ClubId);
+            Assert.Null(n.RegistrationFee);
+            Assert.True(n.AllowSelfReporting);
+        }
+
+        [Fact]
+        public void Tillfalle_blir_minst_ett_for_nationell()
+        {
+            var c = Dirty(1, 0);
+            NationalCompetitionRules.Normalize(c);
+            Assert.Equal(1, c.NationalOccasionNo);
+        }
+    }
+}
