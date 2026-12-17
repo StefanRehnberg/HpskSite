@@ -23,6 +23,28 @@ namespace HpskSite.Tests
         }
 
         [Fact]
+        public void Rikstavlingen_ArEnPeriod_OchKrockarVarkenMedEnVanligTavlingEllerSig()
+        {
+            // En kort period (3 dagar) räknas ändå som period: rikstävlingen kan skjutas när som helst under säsongen.
+            var nat = E("national", 7, "Precision", D);
+            nat.EndDate = D.AddDays(2);
+            var comp = E("competition", 1, "Precision", D);
+            KretsCalendarConflicts.Mark(new[] { nat, comp });
+            nat.IsPeriod.Should().BeTrue();
+            nat.Conflicts.Should().BeEmpty();
+            comp.Conflicts.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void Rikstavlingens_Titel_BarSiffranNarKretsenHarKlubbar()
+        {
+            var n = new HpskSite.Services.Competitions.NationalCompetitionInfo { Name = "Rikstävlingen Precision 2027" };
+            HpskSite.Services.Competitions.NationalCalendarSource.Title(n, 0).Should().Be("Rikstävlingen Precision 2027");
+            HpskSite.Services.Competitions.NationalCalendarSource.Title(n, 1).Should().Be("Rikstävlingen Precision 2027 – 1 klubb i kretsen");
+            HpskSite.Services.Competitions.NationalCalendarSource.Title(n, 3).Should().Be("Rikstävlingen Precision 2027 – 3 klubbar i kretsen");
+        }
+
+        [Fact]
         public void OlikaGrenar_KrockarInte()
         {
             var a = E("competition", 1, "Precision", D);

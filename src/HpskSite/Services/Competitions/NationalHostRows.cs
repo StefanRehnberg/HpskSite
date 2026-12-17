@@ -35,6 +35,14 @@ FROM dbo.NationalCompetition WHERE Id = @0", id);
 SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
 FROM dbo.NationalCompetition WHERE Discipline = @0 AND SeasonYear = @1", discipline, seasonYear);
 
+        /// <summary>Rikstävlingar som besökaren får se (inte utkast, inte arkiverade) och vars period möter [from, to].</summary>
+        public static IReadOnlyList<NationalCompetitionInfo> ForCalendar(IDatabase db, DateTime from, DateTime to) => db.Fetch<NationalCompetitionInfo>(@"
+SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
+FROM dbo.NationalCompetition
+WHERE Status <> 'Draft' AND IsArchived = 0 AND PeriodStart IS NOT NULL AND PeriodEnd IS NOT NULL
+  AND PeriodStart < @1 AND PeriodEnd >= @0
+ORDER BY PeriodStart, Id", from, to.AddDays(1));
+
         /// <summary>Klubbar vars värdtävling är skapad: (klubb, tävling), i klubb-id-ordning.</summary>
         public static IReadOnlyList<(int ClubId, int CompetitionId)> CreatedHosts(IDatabase db, int nationalId) =>
             db.Fetch<HostRow>("SELECT ClubId, DefaultCompetitionId AS CompetitionId FROM dbo.NationalClubHost WHERE NationalId = @0 AND DefaultCompetitionId > 0 ORDER BY ClubId", nationalId)

@@ -290,6 +290,7 @@ namespace HpskSite.Composers
                 sp => sp.GetRequiredService<HpskSite.Services.Competitions.SwitchingCompetitionStore>());
             builder.Services.AddScoped<HpskSite.Services.Competitions.CompetitionPostCache>();
             builder.Services.AddScoped<HpskSite.Services.Competitions.NationalHostService>();
+            builder.Services.AddScoped<HpskSite.Services.Competitions.NationalCalendarSource>();
             builder.Services.AddScoped<HpskSite.Services.Competitions.NationalEntryService>();
             builder.Services.AddScoped<HpskSite.Services.Competitions.NodeCompetitionSeriesStore>();
             builder.Services.AddScoped<HpskSite.Services.Competitions.SqlCompetitionSeriesStore>();
