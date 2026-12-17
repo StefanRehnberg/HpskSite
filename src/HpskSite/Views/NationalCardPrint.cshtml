@@ -1,4 +1,4 @@
-@model List<HpskSite.Controllers.NationalPrintCard>
+@model List<HpskSite.Services.Competitions.NationalPrintCard>
 @{
     Layout = null;
 }
@@ -25,7 +25,10 @@
             <h4 class="mb-0">Skjutkort för utskrift</h4>
             <div class="text-muted small">Bara godkända skjutkort. @Model.Count st.</div>
         </div>
-        <button type="button" class="btn btn-primary" onclick="window.print()">Skriv ut</button>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" href="/hemortens/kontroll/underlag.csv?competitionId=@Context.Request.Query["competitionId"]">Hämta som CSV (Excel)</a>
+            <button type="button" class="btn btn-primary" onclick="window.print()">Skriv ut</button>
+        </div>
     </div>
     @if (Model.Count == 0)
     {
@@ -34,14 +37,19 @@
     @foreach (var c in Model)
     {
         <div class="print-card">
-            <div class="d-flex justify-content-between"><b>@c.Name</b><span>@c.ClassLabel</span></div>
+            <div class="d-flex justify-content-between"><b>@c.Name@(string.IsNullOrWhiteSpace(c.Club) ? "" : " · " + c.Club)</b><span>@c.ClassLabel</span></div>
             <table class="table table-sm mt-2 mb-2">
                 <thead><tr><th>Serie</th><th>Skott</th><th class="text-end">Summa</th></tr></thead>
                 <tbody>
                     @foreach (var s in c.Series)
                     {
                         <tr><td>@s.Series</td><td>@s.Shots</td><td class="text-end">@s.Sum</td></tr>
+                        @if (s.Series == 3)
+                        {
+                            <tr class="table-light"><td colspan="2" class="text-end small">Spegel 1 (serie 1–3)</td><td class="text-end small">@c.Mirror1</td></tr>
+                        }
                     }
+                    <tr class="table-light"><td colspan="2" class="text-end small">Spegel 2 (serie 4–6)</td><td class="text-end small">@c.Mirror2</td></tr>
                 </tbody>
             </table>
             <div><b>Total @c.Total · @c.Xs X</b></div>

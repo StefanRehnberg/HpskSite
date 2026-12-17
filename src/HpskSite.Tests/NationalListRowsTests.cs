@@ -65,6 +65,57 @@ namespace HpskSite.Tests
             Assert.Equal(4, Place(5));            // helt lika serier: delad placering
         }
 
+        /// <summary>
+        /// Facit: förbundets slutliga resultatlista 2026 (ligger i gitignorerade notes/kallor — provet hoppar över sig själv när filen saknas).
+        /// De rader som har serierna med måste komma i den ordning <see cref="NationalListRows.CountBack"/> ger: poäng, innertior, återräkning.
+        /// </summary>
+        [Fact]
+        public void Forbundets_slutlista_2026_foljer_samma_ordning_som_Rank()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "notes", "kallor", "rikstavling"))) dir = dir.Parent;
+            var file = dir == null ? null : Directory.GetFiles(Path.Combine(dir.FullName, "notes", "kallor", "rikstavling"), "Resultatlista*Precision 2026.txt")
+                .FirstOrDefault(p => !Path.GetFileName(p).Contains("Magnum", StringComparison.OrdinalIgnoreCase));
+            if (file == null) { _out.WriteLine("Facit saknas (gitignorerat) — provet hoppas över."); return; }
+
+            var rowRx = new System.Text.RegularExpressions.Regex(@"^\s*\d+\s.*?((?:\d+p \(\d+X\)\s+){6})(\d+)p \((\d+)X\)");
+            var partRx = new System.Text.RegularExpressions.Regex(@"(\d+)p \((\d+)X\)");
+            var groups = new List<(string Heading, List<NationalListRow> Rows)>();
+            foreach (var line in File.ReadLines(file, System.Text.Encoding.Latin1))
+            {
+                if (line.StartsWith("Vapengrupp ")) { groups.Add((line.Trim(), new List<NationalListRow>())); continue; }
+                var m = rowRx.Match(line);
+                if (!m.Success || groups.Count == 0) continue;
+                var series = partRx.Matches(m.Groups[1].Value).Select(x => int.Parse(x.Groups[1].Value)).ToList();
+                var total = int.Parse(m.Groups[2].Value);
+                if (series.Sum() != total) continue;                       // radens egen summa ska stämma, annars är raden felläst
+                groups[^1].Rows.Add(new NationalListRow(groups[^1].Rows.Count + 1, "X", 1, total, int.Parse(m.Groups[3].Value), 0, series, 0));
+            }
+
+            int pairs = 0, ties = 0, countBackDecided = 0, countBackAgrees = 0;
+            foreach (var (heading, rows) in groups)
+                for (var i = 1; i < rows.Count; i++)
+                {
+                    var p = rows[i - 1]; var q = rows[i];
+                    pairs++;
+                    Assert.True(p.Total >= q.Total, $"{heading}: poängen stiger: {p.Total} före {q.Total}");
+                    if (p.Total != q.Total) continue;
+                    ties++;
+                    Assert.True(p.Xs >= q.Xs, $"{heading}: lika poäng {p.Total} men innertior stiger: {p.Xs} före {q.Xs}");
+                    if (p.Xs != q.Xs) continue;
+                    countBackDecided++;
+                    if (NationalListRows.CountBack(p.SeriesScores, q.SeriesScores) >= 0) countBackAgrees++;
+                }
+            // Mätt 2026-12-17: återräkningen från sista serien stämmer med förbundets slutlista i 296 av 354 lika-fall (84 %); varje annan regel
+            // jag prövade (bästa serie, första/sista halvan, första-till-sista, innertior per serie) ligger på 51 % eller lägre. De ~16 % som
+            // avviker kan bero på en regel förbundet tillämpar och vi inte känner, eller på hur listan sammanställts. Poäng och innertior
+            // stämmer alltid (assert ovan). Vår lista är inofficiell.
+            _out.WriteLine($"Facit: {groups.Count} klasser, {pairs} intilliggande par med serier, {ties} med lika poäng, {countBackDecided} med lika poäng och innertior; återräkningen stämmer i {countBackAgrees}.");
+            Assert.True(pairs > 100, $"Bara {pairs} par lästes — filformatet ändrat?");
+            Assert.True(countBackDecided > 100, $"Bara {countBackDecided} lika-fall lästes.");
+            Assert.True(countBackAgrees >= countBackDecided * 0.75, $"Återräkningen stämmer bara i {countBackAgrees} av {countBackDecided} fall mot facit.");
+        }
+
         private static int Host(SiteSqlFixture f, int season, int occasion) => f.Db.ExecuteScalar<int>(
             "INSERT INTO dbo.Competition ([Key], Name, CreateDate, UpdateDate, NationalSeasonId, NationalOccasionNo) VALUES (NEWID(), N'Test', SYSDATETIME(), SYSDATETIME(), @0, @1); SELECT CAST(SCOPE_IDENTITY() AS int);", season, occasion);
 

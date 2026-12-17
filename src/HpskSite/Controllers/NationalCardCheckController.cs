@@ -8,9 +8,6 @@ using Umbraco.Cms.Infrastructure.Scoping;
 
 namespace HpskSite.Controllers
 {
-    /// <summary>Ett godkänt skjutkort för utskrift.</summary>
-    public record NationalPrintCard(string Name, string ClassLabel, List<(int Series, string Shots, int Sum)> Series, int Total, int Xs, string CheckedBy);
-
     /// <summary>
     /// Kontrollantens kö "Skjutkort att kontrollera" (steg 4, skiva 3; wireframens tavla 6). Routad MVC-controller utan Umbraco-nod, som
     /// <c>/marken/verifiera</c>. Två sätt in: länken/QR:en på telefonen (<c>?t=</c>, utan konto) eller inloggad som kontrollant (<c>?c=</c>).
@@ -26,9 +23,11 @@ namespace HpskSite.Controllers
         private readonly NationalCardLinkService _links;
         private readonly AdminAuthorizationService _auth;
 
-        public NationalCardCheckController(IScopeProvider scopes, IMemberManager memberManager, IMemberService members, NationalCardLinkService links, AdminAuthorizationService auth)
+        private readonly ClubService _clubs;
+
+        public NationalCardCheckController(IScopeProvider scopes, IMemberManager memberManager, IMemberService members, NationalCardLinkService links, AdminAuthorizationService auth, ClubService clubs)
         {
-            _scopes = scopes; _memberManager = memberManager; _members = members; _links = links; _auth = auth;
+            _scopes = scopes; _memberManager = memberManager; _members = members; _links = links; _auth = auth; _clubs = clubs;
         }
 
         private async Task<int> CurrentMemberIdAsync()
@@ -139,14 +138,42 @@ namespace HpskSite.Controllers
         {
             if (competitionId <= 0 || !await _auth.HasCompetitionStaffAccessAsync(competitionId, AdminAuthorizationService.CompetitionRead.Saved))
                 return StatusCode(403, "Åtkomst nekad.");
+            var cards = ApprovedPrintCards(competitionId);
+            if (cards == null) return NotFound();
+            return View("~/Views/NationalCardPrint.cshtml", cards);
+        }
+
+        /// <summary>
+        /// Klubbens underlag (steg 6): de godkända korten som en CSV-fil (öppnas i Excel) att skriva av till förbundets skjutkort. Samma rätt och samma
+        /// urval som utskriftsvyn: bara godkända, oförändrade kort, och bara tävlingens personal.
+        /// </summary>
+        [HttpGet("underlag.csv")]
+        [HpskSite.Services.Security.InCodeAuth("HasCompetitionStaffAccessAsync (Saved): tävlingens personal")]
+        public async Task<IActionResult> Csv(int competitionId)
+        {
+            if (competitionId <= 0 || !await _auth.HasCompetitionStaffAccessAsync(competitionId, AdminAuthorizationService.CompetitionRead.Saved))
+                return StatusCode(403, "Åtkomst nekad.");
+            var cards = ApprovedPrintCards(competitionId);
+            if (cards == null) return NotFound();
+            return File(NationalCardExport.Bytes(NationalCardExport.Csv(cards)), "text/csv; charset=utf-8", $"skjutkort-{competitionId}.csv");
+        }
+
+        private sealed class EntryClubRow { public int MemberId { get; set; } public int RepresentedClubId { get; set; } }
+
+        /// <summary>De godkända kort som får skrivas ut eller exporteras, sorterade på klass och namn. Null = inte en rikstävlingsvärd.</summary>
+        private List<NationalPrintCard>? ApprovedPrintCards(int competitionId)
+        {
             using var scope = _scopes.CreateScope(autoComplete: true);
-            if (!NationalCardCheckerRows.IsNationalHost(scope.Database, competitionId)) return NotFound();
-            var cards = NationalCardRows.Cards(scope.Database, competitionId).Where(c => c.State == NationalCardState.Approved)
+            if (!NationalCardCheckerRows.IsNationalHost(scope.Database, competitionId)) return null;
+            var clubOf = scope.Database.Fetch<EntryClubRow>(
+                "SELECT MemberId, RepresentedClubId FROM dbo.NationalEntry WHERE NationalId = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", competitionId)
+                .GroupBy(x => x.MemberId).ToDictionary(g => g.Key, g => g.First().RepresentedClubId);
+            return NationalCardRows.Cards(scope.Database, competitionId).Where(c => c.State == NationalCardState.Approved)
                 .Select(c => new NationalPrintCard(NameOf(c.MemberId), HpskSite.Models.NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
                     c.Series.Select(s => (s.Series, NationalCardRows.Text(s.Shots), NationalCardRows.SumOf(s.Shots))).ToList(),
-                    c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)), c.Series.Sum(s => NationalCardRows.XOf(s.Shots)), c.DecidedByName))
+                    c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)), c.Series.Sum(s => NationalCardRows.XOf(s.Shots)), c.DecidedByName,
+                    clubOf.TryGetValue(c.MemberId, out var club) && club > 0 ? _clubs.GetClubNameById(club) ?? "" : ""))
                 .OrderBy(c => c.ClassLabel, StringComparer.Ordinal).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            return View("~/Views/NationalCardPrint.cshtml", cards);
         }
 
         private object Row(NationalCardRows.Card c) => new
