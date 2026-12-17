@@ -1261,6 +1261,9 @@ function populateWizardClubs(clubs) {
         document.getElementById('wizard_organizerHelpText').classList.remove('d-none');
         document.getElementById('wizard_isClubOnly').checked = true;
         onWizardIsClubOnlyChange();
+
+        // På klubbens egen sida är klubben redan vald: förifyll Swish-numret ur klubbens inställningar.
+        if (window.hpskClubPays) hpskClubPays.prefillSwish('wizard_', select.value);
     }
 }
 
@@ -1353,6 +1356,9 @@ function onWizardClubChange() {
     syncWizardClubOnlyAvailability();
     updateWizardMismatchWarning();
     updateWizardDestinationSummary();
+
+    // Klubbens Swish-nummer förifyller tävlingens (aldrig över något arrangören skrivit själv).
+    if (window.hpskClubPays) hpskClubPays.prefillSwish('wizard_', clubSelect.value);
 
     // Refresh the range picker's "Klubbens banor" quick-pick for the chosen club.
     if (typeof compRangeLoadClubRanges === 'function') compRangeLoadClubRanges('wizard_', clubSelect.value);

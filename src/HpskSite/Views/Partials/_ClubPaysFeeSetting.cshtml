@@ -207,7 +207,46 @@ if (!window.hpskClubPays) {
             }
         }
 
-        return { reset, load, sync, save };
+        // Förifyller tävlingens Swish-nummer med klubbens eget (2026-12-17). Tävlingens nummer är fortfarande tävlingens — fältet kan
+        // ändras fritt. Skriver ALDRIG över något arrangören själv fyllt i: bara ett tomt fält, eller ett som vi själva fyllde i
+        // (data-auto-filled) och som arrangören inte rört, byts när klubben byts.
+        async function prefillSwish(p, clubId) {
+            const input = document.getElementById(p + 'swishNumber');
+            const cid = parseInt(clubId, 10) || 0;
+            if (!input) return;
+            const noteId = p + 'swishFromClub';
+            const showNote = (text) => {
+                let n = document.getElementById(noteId);
+                if (!n && text) {
+                    n = document.createElement('small');
+                    n.id = noteId;
+                    n.className = 'form-text text-success d-block';
+                    const status = document.getElementById(p + 'swishStatus');
+                    (status || input.parentElement).insertAdjacentElement('afterend', n);
+                }
+                if (n) { n.textContent = text || ''; n.classList.toggle('d-none', !text); }
+            };
+            const mine = () => input.dataset.autoFilled && input.value.trim() === input.dataset.autoFilled;
+            if (cid <= 0) { if (mine()) { input.value = ''; delete input.dataset.autoFilled; showNote(''); } return; }
+            let d;
+            try {
+                const r = await fetch('/umbraco/surface/CompetitionFee/ClubPaymentDefaults?clubId=' + cid, { credentials: 'same-origin' });
+                d = await r.json();
+            } catch (e) { return; }
+            // Läs fältet EFTER svaret — arrangören kan ha hunnit skriva något.
+            if (input.value.trim() && !mine()) { showNote(''); return; }
+            if (!d || !d.success || !d.swishNumber) {
+                if (mine()) { input.value = ''; delete input.dataset.autoFilled; }
+                showNote('');
+                return;
+            }
+            input.value = d.swishNumber;
+            input.dataset.autoFilled = d.swishNumber;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            showNote('Ifyllt med ' + (d.clubName || 'klubbens') + ' Swish-nummer. Ändra om tävlingen ska betalas till ett annat nummer.');
+        }
+
+        return { reset, load, sync, save, prefillSwish };
     })();
 }
 </script>

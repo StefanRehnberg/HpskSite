@@ -169,6 +169,20 @@ namespace HpskSite.Services
             return new Payee { Key = "", Name = "Okänd mottagare", SwishNumber = swish };
         }
 
+        /// <summary>
+        /// Klubbens egna betaluppgifter (förening, inte tävling) — används för att FÖRIFYLLA tävlingens Swish-nummer i guiden och i
+        /// Redigera tävling (2026-12-17). Själva leveransvägen är oförändrad: Swish är fortfarande en egenskap på TÄVLINGEN
+        /// (<see cref="ResolvePayee"/>), så en klubb kan fortsatt samla in till olika nummer.
+        /// </summary>
+        public (string Name, string Swish, string Bg) ClubPaymentDefaults(int clubId)
+        {
+            if (clubId <= 0) return ("", "", "");
+            var node = _contentService.GetById(clubId);
+            if (node == null) return ("", "", "");
+            var swish = node.HasProperty("swishNumber") ? (node.GetValue<string>("swishNumber") ?? "").Trim() : "";
+            return (_clubService.GetClubNameById(clubId) ?? "", swish, ReadBgNumber(node));
+        }
+
         /// <summary>The organisation's bankgiro, "" when unset or the property is absent on this install.</summary>
         private static string ReadBgNumber(IContent? organisationNode)
         {

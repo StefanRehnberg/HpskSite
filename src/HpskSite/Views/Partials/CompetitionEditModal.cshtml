@@ -1213,7 +1213,12 @@ window.populateEditModal = function(competition) {
     }
 
     // "Får klubben betala…" — egen SQL-inställning, läses separat (_ClubPaysFeeSetting).
-    if (window.hpskClubPays) hpskClubPays.load('edit_', parseInt(competition.id, 10) || 0);
+    if (window.hpskClubPays) {
+        hpskClubPays.load('edit_', parseInt(competition.id, 10) || 0);
+        // Tomt Swish-nummer på en klubbtävling: förifyll med klubbens (visas för arrangören, sparas först med Spara). Läser fältet
+        // efter svaret och skriver aldrig över något ifyllt.
+        setTimeout(() => hpskClubPays.prefillSwish('edit_', competition.clubId), 300);
+    }
 
     // Fältskytte section
     const isFaltskytte = (competition.competitionType === 'Faltskytte' || competition.competitionType === 'MagnumFalt');

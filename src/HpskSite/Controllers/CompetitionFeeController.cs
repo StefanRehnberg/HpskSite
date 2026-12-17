@@ -571,6 +571,30 @@ namespace HpskSite.Controllers
                    "eller ett bankgiro under föreningens inställningar, så kan skytten betala och intyga det.";
         }
 
+        /// <summary>
+        /// GET ClubPaymentDefaults — klubbens Swish-nummer och bankgiro, för att förifylla tävlingens Swish-nummer i guiden och i
+        /// Redigera tävling. Bara den som får skapa tävlingar för klubben (klubbadmin inkl. kretsens, skjutledare, sajtadmin) —
+        /// numret visas annars först för den som betalar.
+        /// </summary>
+        [HttpGet]
+        [HpskSite.Services.Security.InCodeAuth("klubbadmin/skjutledare för klubben eller sajtadmin")]
+        public async Task<IActionResult> ClubPaymentDefaults(int clubId)
+        {
+            if (clubId <= 0 || await MeAsync() <= 0) return Json(new { success = false });
+            var allowed = await _auth.IsCurrentUserAdminAsync() || await _auth.IsClubAdminForClub(clubId) || await _auth.IsSkjutledareForClub(clubId);
+            if (!allowed) return Json(new { success = false, message = Denied });
+            var d = _payees.ClubPaymentDefaults(clubId);
+            // Klubbens fält tillåter mellanslag och bindestreck ("123 456 78 90"); tävlingens fält kräver 10 siffror.
+            var swishDigits = new string((d.Swish ?? "").Where(char.IsDigit).ToArray());
+            return Json(new
+            {
+                success = true,
+                clubName = d.Name,
+                swishNumber = SwishQrCodeGenerator.IsValidSwishNumber(swishDigits) ? swishDigits : "",
+                hasBankgiro = !string.IsNullOrWhiteSpace(d.Bg)
+            });
+        }
+
         /// <summary>POST SaveSettings — vilka anmälningstyper klubben får betala för.</summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
