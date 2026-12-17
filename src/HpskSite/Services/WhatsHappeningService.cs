@@ -159,6 +159,39 @@ namespace HpskSite.Services
                     });
                 }
 
+                // Rikstävlingen (hemortens banor): EN rad för hela tävlingen, aldrig en per klubbs värdtävling (de ligger utanför List()).
+                // Pågår perioden visas raden från i dag; den hör till hela landet (ingen krets, ingen klubb).
+                try
+                {
+                    var nationalSource = storeScope.ServiceProvider.GetRequiredService<HpskSite.Services.Competitions.NationalCalendarSource>();
+                    foreach (var n in nationalSource.Range(today, horizon))
+                    {
+                        var start = n.National.PeriodStart!.Value.Date > today ? n.National.PeriodStart.Value.Date : today;
+                        data.Items.Add(new FeedItem
+                        {
+                            Source = FeedSource.Competition,
+                            Start = start,
+                            Window = WindowFor(start, today),
+                            ShowTime = false,
+                            RegionCode = "",
+                            RegionName = "",
+                            Masked = false,
+                            ClubId = 0,
+                            SourceLabel = "Rikstävling",
+                            TypeLabel = n.National.Discipline,
+                            MaskedTypeLabel = n.National.Discipline,
+                            Title = n.National.Name,
+                            ClubName = "",
+                            Venue = "På klubbarnas egna banor",
+                            Url = n.Url
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Det här händer: rikstävlingen kunde inte läsas.");
+                }
+
                 // club events (always masked for anonymous)
                 // Genom händelselagringen (sajtstrukturen fas 2a). Tjänsten är singleton och lagringen
                 // scoped, så den löses i ett eget scope — inne i Umbraco-kontexten ovan.
