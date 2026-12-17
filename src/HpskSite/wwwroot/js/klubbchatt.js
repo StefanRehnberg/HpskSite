@@ -244,7 +244,8 @@
                     h('span', { class: 'kc-conv-name' + (o.unread ? ' kc-unread' : ''), text: o.label }),
                     o.sub ? h('span', { class: 'kc-conv-sub', text: o.sub }) : null),
                 o.badge ? h('span', { class: 'kc-badge' + (o.warn ? ' warn' : ''), text: o.badge }) : null,
-                o.note ? h('span', { class: 'kc-conv-note', text: o.note }) : null);
+                o.note ? h('span', { class: 'kc-conv-note', text: o.note }) : null,
+                h('i', { class: 'bi bi-chevron-right kc-chev', 'aria-hidden': 'true' }));   // pilen säger "tryck här": raden är en länk, inte en rubrik
         }
 
         // Listhuvudet: Ny kanal (när någon klubb tillåter det) och Notiser. Allt annat är en konversation i listan.
@@ -254,6 +255,7 @@
         // Kugghjulet öppnar dina egna inställningar för chatten (notiser och tystade kanaler). Ingen annan ser dem.
         head.appendChild(h('a', { class: 'btn btn-sm btn-outline-secondary ms-auto', id: 'kcSettingsBtn', href: '#vy=notiser', title: 'Mina inställningar', 'aria-label': 'Mina inställningar' }, h('i', { class: 'bi bi-gear' })));
         rail.appendChild(head);
+        rail.appendChild(h('div', { class: 'kc-listhelp', text: 'Här är dina kanaler. Tryck på en kanal för att läsa och skriva i den.' }));
 
         // Att svara på: inbjudningar, överlämningar och rapporter, överst och aldrig inblandade i sorteringen.
         var todo = [];
@@ -287,7 +289,7 @@
             any = true;
             if (showClubHead) rail.appendChild(h('div', { class: 'kc-h kc-club', 'data-club': g.s.clubId, title: g.s.clubName, text: g.s.clubShortName || g.s.clubName }));   // kortnamnet (Pistolklubb → PK), hela namnet som tooltip
             g.chans.forEach(function (c) {
-                rail.appendChild(row({ label: c.name, logo: c.kind === 'Club' ? g.s.logoUrl : null, sub: isCustom(c) ? plural(c.memberCount, 'medlem', 'medlemmar') : '', name: 'kanal', id: c.id, href: '#vy=kanal&id=' + c.id,
+                rail.appendChild(row({ label: c.name, logo: c.kind === 'Club' ? g.s.logoUrl : null, sub: isCustom(c) ? plural(c.memberCount, 'medlem', 'medlemmar') : c.kind === 'Club' ? 'Alla i klubben' : c.kind === 'Board' ? 'Bara styrelsen' : '', name: 'kanal', id: c.id, href: '#vy=kanal&id=' + c.id,
                     badge: c.unreadLabel ? (c.mentioned && !c.muted ? '@ ' : '') + c.unreadLabel : null, unread: c.unread > 0 }));
             });
             g.pending.forEach(function (o) { rail.appendChild(row({ label: o.label, logo: o.logo, sub: o.sub, note: o.note, dim: true, name: 'start', club: g.s.clubId, href: '#vy=start&club=' + g.s.clubId })); });
@@ -368,7 +370,7 @@
     function viewListHint() {
         $('kcTitle').textContent = 'Klubbchatt'; $('kcSub').textContent = '';
         var body = $('kcBody'); clear(body);
-        body.appendChild(card('Välj en konversation', 'Dina kanaler finns i listan.'));
+        body.appendChild(card('Välj en kanal', 'Tryck på en kanal i listan för att öppna den.'));
     }
 
     // ── Chatten är inte startad: nästa steg för just dig ────────────────────────────────────
