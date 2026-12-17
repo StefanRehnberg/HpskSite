@@ -302,6 +302,40 @@ namespace HpskSite.Tests
                 "Annars markera raden med draft-list-ok: <skäl>:\n" + string.Join("\n", unreviewed));
         }
 
+        /// <summary>
+        /// Filer som får be om rikstävlingens värdtävlingar (<c>includeNational: true</c>). Värdraderna är en teknisk bärare för anmälan och
+        /// ska inte synas i kalendrar, listor eller statistik: bara underhåll och uppslag av känt id får ta med dem.
+        /// </summary>
+        private static readonly HashSet<string> IncludeNationalCallers = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Routing/CompetitionUrlContentFinder.cs", "Services/Addresses/CompetitionAddressService.cs",
+            "Services/CompetitionHostBackfillService.cs", "Services/Competitions/CompetitionPostCache.cs",
+            "Services/Competitions/CompetitionStoreSwitch.cs", "Services/Competitions/ICompetitionStore.cs",
+            "Services/Competitions/NodeCompetitionStore.cs", "Services/Competitions/SqlCompetitionStore.cs",
+        };
+
+        [Fact]
+        public void Bara_underhall_ber_om_rikstavlingens_vardtavlingar()
+        {
+            var root = SiteRoot();
+            var offenders = new List<string>();
+            foreach (var file in SourceFiles(root))
+            {
+                var rel = Path.GetRelativePath(root, file).Replace('\\', '/');
+                if (IncludeNationalCallers.Contains(rel)) continue;
+                var lines = File.ReadAllLines(file);
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    var t = lines[i].TrimStart();
+                    if (t.StartsWith("//") || t.StartsWith("*") || lines[i].Contains("national-list-ok:")) continue;
+                    if (lines[i].Contains("includeNational: true") || lines[i].Contains("includeNational:true")) offenders.Add($"{rel}:{i + 1}: {t}");
+                }
+            }
+            Assert.True(offenders.Count == 0,
+                "includeNational: true släpper in rikstävlingens värdtävlingar. Lägg filen i IncludeNationalCallers om det är underhåll eller " +
+                "uppslag av känt id, annars markera raden med national-list-ok: <skäl>:\n" + string.Join("\n", offenders));
+        }
+
         [Fact]
         public void Listmonstret_fangar_det_det_ska()
         {
