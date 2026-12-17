@@ -1,0 +1,135 @@
+using HpskSite.Services;
+using HpskSite.Services.Competitions;
+using HpskSite.Services.Hosting;
+using Microsoft.AspNetCore.Mvc;
+using Umbraco.Cms.Core.Security;
+using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Infrastructure.Scoping;
+
+namespace HpskSite.Controllers
+{
+    /// <summary>
+    /// Kontrollantens kö "Skjutkort att kontrollera" (steg 4, skiva 3; wireframens tavla 6). Routad MVC-controller utan Umbraco-nod, som
+    /// <c>/marken/verifiera</c>. Två sätt in: länken/QR:en på telefonen (<c>?t=</c>, utan konto) eller inloggad som kontrollant (<c>?c=</c>).
+    /// <b>Bara värdtävlingens valda kontrollant får något här</b> (<see cref="NationalCardLinkService.Authorize"/>), och Godkänn/Avvisa går genom
+    /// <see cref="NationalCardRows.Decide"/> med kontrollantens id — så en skytt kan aldrig kontrollera sitt eget kort. Alla ändpunkter prövar på servern.
+    /// </summary>
+    [Route("hemortens/kontroll")]
+    public class NationalCardCheckController : Controller
+    {
+        private readonly IScopeProvider _scopes;
+        private readonly IMemberManager _memberManager;
+        private readonly IMemberService _members;
+        private readonly NationalCardLinkService _links;
+        private readonly AdminAuthorizationService _auth;
+
+        public NationalCardCheckController(IScopeProvider scopes, IMemberManager memberManager, IMemberService members, NationalCardLinkService links, AdminAuthorizationService auth)
+        {
+            _scopes = scopes; _memberManager = memberManager; _members = members; _links = links; _auth = auth;
+        }
+
+        private async Task<int> CurrentMemberIdAsync()
+        {
+            var m = await _memberManager.GetCurrentMemberAsync();
+            return m != null && int.TryParse(m.Id, out var id) ? id : 0;
+        }
+
+        /// <summary>Vem arbetar, och för vilken värdtävling? Länken bär båda; annars den inloggade mot <paramref name="c"/>. Null = får inte.</summary>
+        private async Task<(int Host, int Member)?> ResolveAsync(string? t, int c)
+        {
+            int host, member;
+            if (!string.IsNullOrWhiteSpace(t))
+            {
+                var parsed = _links.Parse(t);
+                if (parsed == null) return null;
+                (host, member) = parsed.Value;
+            }
+            else
+            {
+                host = c; member = await CurrentMemberIdAsync();
+                if (host <= 0 || member <= 0) return null;
+            }
+            using var scope = _scopes.CreateScope(autoComplete: true);
+            return NationalCardLinkService.Authorize(NationalCardCheckerRows.Get(scope.Database, host), member) ? (host, member) : null;
+        }
+
+        private string NameOf(int memberId) => _members.GetById(memberId)?.Name ?? $"Medlem #{memberId}";
+
+        [HttpGet("")]
+        public IActionResult Index(string? t, int c = 0) => View("~/Views/NationalCardCheck.cshtml", (t ?? "", c));
+
+        /// <summary>Kön: ett kort per skytt och klass, med total, X och läge.</summary>
+        [HttpGet("lista")]
+        public async Task<IActionResult> List(string? t, int c = 0)
+        {
+            var who = await ResolveAsync(t, c);
+            if (who == null) return StatusCode(403, new { success = false, message = "Länken gäller inte längre, eller så är du inte kontrollant för den här tävlingen." });
+            using var scope = _scopes.CreateScope(autoComplete: true);
+            var cards = NationalCardRows.Cards(scope.Database, who.Value.Host).Select(Row).ToList();
+            return Json(new { success = true, cards });
+        }
+
+        /// <summary>Ett kort med serierna, för kontrollen.</summary>
+        [HttpGet("kort")]
+        public async Task<IActionResult> Card(string? t, int c, int memberId, string cardClass)
+        {
+            var who = await ResolveAsync(t, c);
+            if (who == null) return StatusCode(403, new { success = false, message = "Länken gäller inte längre, eller så är du inte kontrollant för den här tävlingen." });
+            using var scope = _scopes.CreateScope(autoComplete: true);
+            var card = NationalCardRows.Cards(scope.Database, who.Value.Host)
+                .FirstOrDefault(x => x.MemberId == memberId && NationalCardRows.Norm(x.CardClass) == NationalCardRows.Norm(cardClass ?? ""));
+            if (card == null) return NotFound(new { success = false, message = "Skjutkortet finns inte." });
+            return Json(new
+            {
+                success = true,
+                card = Row(card),
+                series = card.Series.Select(s => new { number = s.Series, shots = s.Shots, sum = NationalCardRows.SumOf(s.Shots) })
+            });
+        }
+
+        /// <summary>Godkänn eller avvisa (avvisa kräver orsak). Beslutet gäller kortets resultat just nu.</summary>
+        [HttpPost("beslut")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Decide(string? t, int c, int memberId, string cardClass, bool approve, string? reason)
+        {
+            var who = await ResolveAsync(t, c);
+            if (who == null) return StatusCode(403, new { success = false, message = "Länken gäller inte längre, eller så är du inte kontrollant för den här tävlingen." });
+            using var scope = _scopes.CreateScope();
+            var r = NationalCardRows.Decide(scope.Database, who.Value.Host, memberId, cardClass ?? "", approve, who.Value.Member, NameOf(who.Value.Member), reason);
+            if (r.Ok) scope.Complete();
+            return Json(new { success = r.Ok, message = r.Error });
+        }
+
+        /// <summary>Länken och QR:en till kontrollantens kö, för den som får redigera tävlingen (skjutledaren lämnar den vidare). Svarar ingen kontrollant vald → fel.</summary>
+        [HttpGet("lank")]
+        public async Task<IActionResult> Link(int competitionId)
+        {
+            if (competitionId <= 0 || !await _auth.CanEditCompetitionAsync(competitionId, AdminAuthorizationService.CompetitionRead.Saved))
+                return StatusCode(403, new { success = false, message = "Åtkomst nekad." });
+            int checker;
+            using (var scope = _scopes.CreateScope(autoComplete: true))
+            {
+                if (!NationalCardCheckerRows.IsNationalHost(scope.Database, competitionId)) return Json(new { success = false, message = "Kontrollant finns bara på rikstävlingens värdtävling." });
+                checker = NationalCardCheckerRows.Get(scope.Database, competitionId);
+            }
+            if (checker <= 0) return Json(new { success = false, message = "Välj en kontrollant först." });
+            var url = _links.Url(competitionId, checker, Request.PublicBase());
+            var gen = new QRCoder.QRCodeGenerator();
+            using var data = gen.CreateQrCode(url, QRCoder.QRCodeGenerator.ECCLevel.M);
+            var png = new QRCoder.PngByteQRCode(data).GetGraphic(8);
+            return Json(new { success = true, url, qr = "data:image/png;base64," + Convert.ToBase64String(png), name = NameOf(checker), days = (int)NationalCardLinkService.Lifetime.TotalDays });
+        }
+
+        private object Row(NationalCardRows.Card c) => new
+        {
+            memberId = c.MemberId,
+            name = NameOf(c.MemberId),
+            cardClass = c.CardClass,
+            classLabel = HpskSite.Models.NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
+            total = c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)),
+            xs = c.Series.Sum(s => NationalCardRows.XOf(s.Shots)),
+            state = c.State.ToString(),
+            reason = c.Reason
+        };
+    }
+}

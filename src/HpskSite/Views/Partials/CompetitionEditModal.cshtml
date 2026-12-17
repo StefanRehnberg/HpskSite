@@ -773,6 +773,12 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                             Valet sparas direkt.
                         </div>
                         <div id="edit_nationalCheckerName" class="mt-2"></div>
+                        <div class="mt-2 d-none" id="edit_nationalCheckerLinkRow">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="hpskEditShowNationalCheckerLink()">
+                                <i class="bi bi-qr-code"></i> Länk och QR till kontrollen
+                            </button>
+                            <div id="edit_nationalCheckerLink" class="mt-2"></div>
+                        </div>
                         <div id="edit_nationalCheckerMsg" class="small text-danger mt-1" role="alert"></div>
                     </div>
 
@@ -1407,6 +1413,22 @@ function hpskEditShowNationalChecker(name) {
     var btn = document.getElementById('edit_nationalCheckerBtn');
     if (box) box.innerHTML = name ? '<span class="badge bg-info">' + escapeHtml(name) + '</span>' : '<small class="text-muted">Ingen kontrollant vald</small>';
     if (btn) btn.innerHTML = '<i class="bi bi-person-check"></i> ' + (name ? 'Byt kontrollant' : 'Välj kontrollant');
+    var linkRow = document.getElementById('edit_nationalCheckerLinkRow');
+    if (linkRow) linkRow.classList.toggle('d-none', !name);
+    var linkBox = document.getElementById('edit_nationalCheckerLink'); if (linkBox) linkBox.innerHTML = '';   // en ny kontrollant = en ny länk
+}
+async function hpskEditShowNationalCheckerLink() {
+    var box = document.getElementById('edit_nationalCheckerLink');
+    var msg = document.getElementById('edit_nationalCheckerMsg');
+    if (msg) msg.textContent = '';
+    try {
+        var r = await fetch('/hemortens/kontroll/lank?competitionId=' + _hpskNationalChecker.competitionId, { credentials: 'same-origin' });
+        var d = await r.json();
+        if (!d.success) { if (msg) msg.textContent = d.message || 'Länken kunde inte hämtas.'; return; }
+        box.innerHTML = '<img src="' + d.qr + '" alt="QR till kontrollen" style="width:140px;height:140px">'
+            + '<div class="small mt-1"><input type="text" class="form-control form-control-sm" readonly value="' + escapeHtml(d.url) + '" onclick="this.select()"></div>'
+            + '<div class="form-text">Ge länken eller QR:en till ' + escapeHtml(d.name) + '. Den gäller i ' + d.days + ' dagar och bara för den som är kontrollant just nu.</div>';
+    } catch (e) { if (msg) msg.textContent = 'Länken kunde inte hämtas.'; }
 }
 async function hpskEditLoadNationalChecker(competitionId) {
     var row = document.getElementById('edit_nationalCheckerRow');

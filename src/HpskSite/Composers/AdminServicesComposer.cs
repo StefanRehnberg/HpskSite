@@ -292,6 +292,7 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.Competitions.NationalHostService>();
             builder.Services.AddScoped<HpskSite.Services.Competitions.NationalCalendarSource>();
             builder.Services.AddScoped<HpskSite.Services.Competitions.NationalEntryService>();
+            builder.Services.AddSingleton<HpskSite.Services.Competitions.NationalCardLinkService>();
             builder.Services.AddScoped<HpskSite.Services.Competitions.NodeCompetitionSeriesStore>();
             builder.Services.AddScoped<HpskSite.Services.Competitions.SqlCompetitionSeriesStore>();
             builder.Services.AddScoped<HpskSite.Services.Competitions.VirtualCompetitionNodes>();

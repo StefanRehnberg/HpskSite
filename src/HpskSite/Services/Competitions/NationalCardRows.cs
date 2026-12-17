@@ -51,6 +51,15 @@ namespace HpskSite.Services.Competitions
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
         }
 
+        /// <summary>Poängen i en serie ("X 10 9 9 8" = 46; X räknas som 10). Ett skott som inte går att läsa räknas som 0 — kontrollanten ser skotten själv.</summary>
+        public static int SumOf(string? shots) => Shots(shots).Sum(s => s == "X" ? 10 : int.TryParse(s, out var v) && v is >= 0 and <= 10 ? v : 0);
+
+        /// <summary>Antal X i en serie.</summary>
+        public static int XOf(string? shots) => Shots(shots).Count(s => s == "X");
+
+        private static IEnumerable<string> Shots(string? shots) =>
+            (shots ?? "").Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim().ToUpperInvariant());
+
         /// <summary>Kortets läge ur den lagrade kontrollen och den aktuella kontrollsumman. Rena regler.</summary>
         public static NationalCardState StateOf(string? storedStatus, string? storedHash, string currentHash)
         {
