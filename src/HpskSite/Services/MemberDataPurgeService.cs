@@ -168,6 +168,10 @@ namespace HpskSite.Services
             ("StaffHelpSignup",              "MemberId"),
             // Omgång 3 steg 9: vilka tävlingar funktionären tänker tävla i (funktionärens egna uppgifter).
             ("PlanningShootIntent",          "MemberId"),
+            // Rikstävlingen på hemortens banor (2026-12-17, Expertgruppen K15): skyttens anmälan och starter. Surrogat-Id, ingen FK mellan dem
+            // (rensning och sammanslagning går tabell för tabell; en unik krock vid sammanslagning rapporteras, den rättas inte tyst).
+            ("NationalEntry",                "MemberId"),
+            ("NationalStart",                "MemberId"),
             // Planera dagen: personens eget läge (skjuter först, reserv …) är en uppgift om personen.
             ("PlanningShooterMode",          "MemberId"),
             // Utanför mästerskapet: beslutsloggen (vem som fick sin flagga satt/borttagen) hör till skytten och rensas bara med en

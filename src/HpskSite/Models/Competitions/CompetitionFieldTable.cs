@@ -150,6 +150,9 @@ namespace HpskSite.Models.Competitions
 
             F("isDraft", S, CompetitionFieldShape.Bool, c => c.IsDraft, (c, v) => c.IsDraft = (bool)v!),   // dold tävling (F1); ALDRIG isActive/IsVisible
 
+            F("nationalSeasonId", S, CompetitionFieldShape.Int, c => c.NationalSeasonId, (c, v) => c.NationalSeasonId = Math.Max(0, (int)v!)),   // rikstävlingen: 0 = vanlig tävling; ALDRIG ur ett formulär
+            F("nationalOccasionNo", S, CompetitionFieldShape.Int, c => c.NationalOccasionNo, (c, v) => c.NationalOccasionNo = Math.Max(0, (int)v!)),
+
             F("faltskyttePatrolsPublished", S, CompetitionFieldShape.Bool, c => c.FaltskyttePatrolsPublished, (c, v) => c.FaltskyttePatrolsPublished = (bool)v!),
             F("faltskyttePublishedGroups", S, CompetitionFieldShape.Text, c => c.FaltskyttePublishedGroups, (c, v) => c.FaltskyttePublishedGroups = (string?)v),
             F("faltskytteResultsOfficial", S, CompetitionFieldShape.Bool, c => c.FaltskytteResultsOfficial, (c, v) => c.FaltskytteResultsOfficial = (bool)v!),
