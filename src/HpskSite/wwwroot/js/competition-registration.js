@@ -2302,6 +2302,18 @@ function lockModalUntilPaymentClaimed(result, competitionId, targetMemberId, mod
         }
     };
 
+    // Dialogen är modal-lg (800 px). Med bara EN betalmetod (en QR) blir den för bred och ser tom ut — smalna då av till standardbredden
+    // och sätt tillbaka när dialogen stängts.
+    const dialogEl = modalEl ? modalEl.querySelector('.modal-dialog') : null;
+    const narrowWhenOneMethod = (d) => {
+        const p = d && d.payee;
+        if (!dialogEl || !p) return;
+        if (!(p.swishNumber && p.bgNumber)) {
+            dialogEl.classList.remove('modal-lg');
+            modalEl.addEventListener('hidden.bs.modal', () => dialogEl.classList.add('modal-lg'), { once: true });
+        }
+    };
+
     HpskFees.renderPayStep(document.getElementById('regFeePayStep'), {
         competitionId,
         memberId: targetMemberId || undefined,
@@ -2311,7 +2323,7 @@ function lockModalUntilPaymentClaimed(result, competitionId, targetMemberId, mod
             const stillToClaim = reg && (reg.toPay || []).some(p => !p.claimed);
             if (!stillToClaim) finish();
         }
-    });
+    }).then(narrowWhenOneMethod);
 
     if (modalFooter) {
         modalFooter.innerHTML = '<button type="button" class="btn btn-outline-danger" id="regClaimCancelBtn"><i class="bi bi-x-circle"></i> Avbryt anmälan</button>';

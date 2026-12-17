@@ -106,18 +106,27 @@ window.HpskFees = (function () {
         if (claimed) {
             html += '<div class="alert alert-info mt-3 mb-0 py-2 small">Du har anmält att du betalat. Kvittot kommer när arrangören tagit emot betalningen.</div>';
         } else {
-            html += '<div class="row g-3 mt-1">';
+            // Varje betalmetod är ett eget, tydligt märkt kort. Finns bara EN metod tar den hela bredden i en smal kolumn (annars
+            // blir halva raden tom och det ser ut som att en QR-kod saknas); finns båda läggs de bredvid varandra när det finns plats.
+            const both = !!(d.swishNumber && d.bgNumber);
+            const colClass = both ? 'col-md-6' : 'col-12';
+            html += '<div class="row g-3 mt-1 justify-content-center">';
             if (d.swishNumber) {
-                html += '<div class="col-sm-6 text-center"><div class="small fw-semibold mb-1">Swish ' + esc(d.swishNumber) + '</div>'
+                html += '<div class="' + colClass + '"><div class="border rounded p-3 h-100 text-center hf-method" data-method="swish">'
+                    + '<div class="mb-1"><span class="badge text-bg-success">Betala med Swish</span></div>'
+                    + '<div class="fw-semibold mb-2">Swish-nummer ' + esc(d.swishNumber) + '</div>'
                     + '<img src="' + esc(d.qrUrl) + '" alt="QR-kod för Swish" width="180" height="180" class="img-fluid" />'
+                    + '<div class="small text-body-secondary mt-1">Skanna med Swish-appen</div>'
                     + (isMobile && d.swishAppUrl ? '<div class="mt-2"><a class="btn btn-success btn-sm" href="' + esc(d.swishAppUrl) + '">Öppna Swish</a></div>' : '')
-                    + '</div>';
+                    + '</div></div>';
             }
             if (d.bgNumber) {
-                html += '<div class="col-sm-6"><div class="small fw-semibold mb-1">Bankgiro ' + esc(d.bgNumber) + '</div>'
-                    + '<div class="small">Mottagare: ' + esc(d.payeeName) + '<br>Referens: <span class="font-monospace">' + esc(d.bgReference) + '</span></div>'
-                    + (d.bgQrCodeBase64 ? '<img src="data:image/png;base64,' + d.bgQrCodeBase64 + '" alt="QR-kod för bankappen" width="140" height="140" class="mt-2" />' : '')
-                    + '</div>';
+                html += '<div class="' + colClass + '"><div class="border rounded p-3 h-100 text-center hf-method" data-method="bankgiro">'
+                    + '<div class="mb-1"><span class="badge text-bg-primary">Betala med bankgiro</span></div>'
+                    + '<div class="fw-semibold">Bankgiro ' + esc(d.bgNumber) + '</div>'
+                    + '<div class="small mb-2">Mottagare: ' + esc(d.payeeName) + '<br>Referens: <span class="font-monospace">' + esc(d.bgReference) + '</span></div>'
+                    + (d.bgQrCodeBase64 ? '<img src="data:image/png;base64,' + d.bgQrCodeBase64 + '" alt="QR-kod för bankappen" width="160" height="160" class="img-fluid" /><div class="small text-body-secondary mt-1">Skanna med din bankapp</div>' : '')
+                    + '</div></div>';
             }
             if (!d.swishNumber && !d.bgNumber) {
                 html += '<div class="col-12"><div class="alert alert-warning small mb-0">Arrangören har varken Swish eller bankgiro angivet. Kontakta arrangören för att betala.</div></div>';
