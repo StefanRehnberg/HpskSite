@@ -1831,6 +1831,23 @@ namespace HpskSite.Controllers
         /// ett okontrollerat resultat visas inte alls); på varje annan tävling = <see cref="GetCompetitionResultsInternal"/>. Personalens egna
         /// vyer (inmatning, livetabellen, rättning) använder fortfarande <see cref="GetCompetitionResultsInternal"/> och ser allt.
         /// </summary>
+        /// <summary>
+        /// Texten när en resultatlista blir tom. På en rikstävlingsvärd där kort är inmatade men inte godkända förklarar den varför
+        /// (annars tror skjutledaren att inget är inmatat); i alla andra fall <paramref name="fallback"/>.
+        /// </summary>
+        private string EmptyListMessage(int competitionId, string fallback)
+        {
+            try
+            {
+                using var db = _umbracoDatabaseFactory.CreateDatabase();
+                if (HpskSite.Services.Competitions.NationalCardCheckerRows.IsNationalHost(db, competitionId)
+                    && db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.PrecisionResultEntry WHERE CompetitionId = @0", competitionId) > 0)
+                    return "Resultatlistan är tom eftersom inga skjutkort är godkända än. Korten visas när kontrollanten har godkänt dem (se Skjutkort under Nästa steg).";
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "EmptyListMessage failed for competition {CompetitionId}", competitionId); }
+            return fallback;
+        }
+
         private async Task<List<PrecisionResultEntry>> GetResultListRowsInternal(int competitionId)
         {
             var rows = await GetCompetitionResultsInternal(competitionId);
@@ -2648,12 +2665,12 @@ namespace HpskSite.Controllers
                     }
                     else
                     {
-                        return Json(new { Success = false, Message = "Inga resultat hittades för denna tävling." });
+                        return Json(new { Success = false, Message = EmptyListMessage(request.CompetitionId, "Inga resultat hittades för denna tävling.") });
                     }
                 }
                 else
                 {
-                    return Json(new { Success = false, Message = "Inga resultat hittades för denna tävling." });
+                    return Json(new { Success = false, Message = EmptyListMessage(request.CompetitionId, "Inga resultat hittades för denna tävling.") });
                 }
 
                 // Huvudlistans publiceringsläge behålls (deltävlingen har sitt eget)
@@ -2807,7 +2824,7 @@ namespace HpskSite.Controllers
 
                         if (!dbResults.Any())
                         {
-                            return Json(new { Success = false, Message = "Inga resultat finns i databasen ännu.", Exists = false });
+                            return Json(new { Success = false, Message = EmptyListMessage(competitionId, "Inga resultat finns i databasen ännu."), Exists = false });
                         }
 
                         // Read stored merge config from the slot that matches the current mode
@@ -2841,7 +2858,7 @@ namespace HpskSite.Controllers
 
                     if (!dbResults.Any())
                     {
-                        return Json(new { Success = false, Message = "Inga resultat finns i databasen ännu.", Exists = false });
+                        return Json(new { Success = false, Message = EmptyListMessage(competitionId, "Inga resultat finns i databasen ännu."), Exists = false });
                     }
 
                     resultData = await CalculateFinalResults(dbResults, competitionId);
