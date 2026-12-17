@@ -49,6 +49,21 @@
         }
     </div>
     <div class="form-text" id="@(cpPrefix)clubPaysNote"></div>
+
+    @* Betalningsintyg vid anmälan (Stefan 2026-12-17). Egen inställning i samma ruta: samma villkor (ny avgiftsmodell + en avgift),
+       samma sparanrop. Utan name-attribut av samma skäl som kryssrutorna ovan. *@
+    <div class="mt-3 pt-3 border-top">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="@(cpPrefix)requireClaim" autocomplete="off">
+            <label class="form-check-label" for="@(cpPrefix)requireClaim">Skytten måste intyga betalning för att anmälan ska gälla</label>
+        </div>
+        <div class="form-text">
+            Vid anmälan visas hur skytten betalar (Swish eller bankgiro) och en knapp "Jag har betalat". Intygas inget inom
+            30 minuter tas anmälan bort. Du kontrollerar fortfarande själv att pengarna kommit. Kräver Swish-nummer på
+            tävlingen eller bankgiro hos föreningen.
+        </div>
+        <div class="form-text text-warning-emphasis d-none" id="@(cpPrefix)requireClaimWarn"></div>
+    </div>
 </div>
 
 <script>
@@ -107,6 +122,14 @@ if (!window.hpskClubPays) {
 
         function note(p, text) { const n = document.getElementById(p + 'clubPaysNote'); if (n) n.textContent = text || ''; }
 
+        // Betalningsintyget: kryssrutan + en varning när den som tar emot betalningen saknar Swish/bankgiro.
+        function setClaim(p, on, missingText) {
+            const cb = document.getElementById(p + 'requireClaim');
+            if (cb) cb.checked = !!on;
+            const w = document.getElementById(p + 'requireClaimWarn');
+            if (w) { w.textContent = missingText || ''; w.classList.toggle('d-none', !missingText); }
+        }
+
         // Ny tävling: inget att läsa, den nya modellen gäller. Sparas efter CreateCompetition.
         function reset(p) {
             const b = block(p);
@@ -114,7 +137,9 @@ if (!window.hpskClubPays) {
             b.dataset.model = 'ledger';
             b.dataset.loaded = '1';
             b.dataset.hadTypes = '0';
+            b.dataset.hadClaim = '0';
             setChecks(p, []);
+            setClaim(p, false, '');
             note(p, '');
             sync(p);
         }
@@ -127,9 +152,11 @@ if (!window.hpskClubPays) {
             // snabb Spara aldrig skriver tomt över ett befintligt val.
             b.dataset.loaded = '0';
             b.dataset.hadTypes = '0';
+            b.dataset.hadClaim = '0';
             b.dataset.model = 'unknown';
             b.dataset.competitionId = String(competitionId);
             setChecks(p, []);
+            setClaim(p, false, '');
             note(p, '');
             sync(p);
             try {
@@ -140,7 +167,9 @@ if (!window.hpskClubPays) {
                 b.dataset.model = d.model || 'ledger';
                 b.dataset.loaded = '1';
                 b.dataset.hadTypes = (d.clubPayableTypes || []).length ? '1' : '0';
+                b.dataset.hadClaim = d.requirePaymentClaim ? '1' : '0';
                 setChecks(p, d.clubPayableTypes);
+                setClaim(p, d.requirePaymentClaim, d.paymentMethodMissing);
             } catch (e) {
                 b.dataset.model = 'unavailable';
             }
@@ -158,14 +187,17 @@ if (!window.hpskClubPays) {
             // Inget valt och inget sparat sedan tidigare = inget att skriva. Det håller också en
             // Skjutledare (som får skapa tävlingar men saknar finansrätt) fri från en varning om
             // något hen aldrig rört.
-            if (types.length === 0 && b.dataset.hadTypes !== '1') return { skipped: true, success: true };
+            // Betalningsintyget skickas bara när det är ikryssat, eller när det var på och nu slås av — annars null = rör inte.
+            const claimOn = checked(p, 'requireClaim');
+            const claim = (claimOn || b.dataset.hadClaim === '1') ? claimOn : null;
+            if (types.length === 0 && b.dataset.hadTypes !== '1' && claim === null) return { skipped: true, success: true };
             try {
                 const tok = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
                 const r = await fetch('/umbraco/surface/CompetitionFee/SaveSettings', {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': tok },
-                    body: JSON.stringify({ competitionId: competitionId, types: types })
+                    body: JSON.stringify({ competitionId: competitionId, types: types, requirePaymentClaim: claim })
                 });
                 if (!r.ok) return { success: false, message: 'Valet om klubben får betala kunde inte sparas (' + r.status + ').' };
                 const d = await r.json();

@@ -209,6 +209,48 @@ namespace HpskSite.Services.Registrations
         private static bool IsSpringskytte(CompetitionInfo c) =>
             string.Equals(c.CompetitionType, "Springskytte", StringComparison.OrdinalIgnoreCase);
 
+        // ── Anmälan som aldrig fick sitt betalningsintyg (Stefan 2026-12-17) ─────────────────
+
+        /// <summary>
+        /// Tar bort en NY anmälan som väntar på skyttens intyg "Jag har betalat" — antingen för att skytten ångrar sig i
+        /// dialogen (<paramref name="onlyMemberId"/> = skytten) eller för att tiden gått ut (svepet, <c>null</c>).
+        /// <para>⚠️ Prövar om vid själva borttagningen: bara en anmälan med spärr, med något kvar att betala och <b>utan</b>
+        /// intygad eller mottagen betalning tas bort. En betalning får aldrig försvinna med en anmälan som städas — då
+        /// släpps bara spärren. Ingen avanmälningsrad och inget mejl: det fanns inga pengar att få tillbaka.</para>
+        /// </summary>
+        public async Task<bool> RemoveUnclaimedAsync(int competitionId, int registrationId, int? onlyMemberId)
+        {
+            if (!_fees.HasPaymentHold(competitionId, registrationId)) return false;
+
+            var reg = _registrations.Get(competitionId, registrationId);
+            if (reg == null) { _fees.ClearPaymentHold(competitionId, registrationId); return false; }
+            if (onlyMemberId.HasValue && reg.MemberId != onlyMemberId.Value) return false;
+
+            var rows = _fees.LoadFeeRows(competitionId)
+                .Where(r => r.SourceType == HpskSite.Models.Ledger.LedgerSourceType.CompetitionRegistration
+                            && r.SourceItemId == registrationId && r.VoidedUtc == null)
+                .ToList();
+            var anyClaimedOrPaid = rows.Any(r => r.ClaimedUtc != null || r.ConfirmedUtc != null);
+            var anyLeftToPay = rows.Any(r => r.ConfirmedUtc == null && r.ClaimedUtc == null
+                                             && r.FeePart != HpskSite.Models.CompetitionFees.CompetitionFeePart.Club);
+            if (anyClaimedOrPaid || !anyLeftToPay)
+            {
+                _fees.ClearPaymentHold(competitionId, registrationId);
+                return false;
+            }
+
+            var competition = _competitions.GetSaved(competitionId);
+            var outcome = await DeleteRegistrationAsync(competition, reg, onlyMemberId, null);
+            if (!outcome.Deleted)
+            {
+                _logger.LogWarning("Anmälan {RegistrationId} i tävling {CompetitionId} väntade på betalningsintyg men gick inte att ta bort: {Error}", registrationId, competitionId, outcome.Error);
+                return false;
+            }
+            _fees.ClearPaymentHold(competitionId, registrationId);
+            _logger.LogInformation("Anmälan {RegistrationId} (medlem {MemberId}) i tävling {CompetitionId} borttagen: inget betalningsintyg.", registrationId, reg.MemberId, competitionId);
+            return true;
+        }
+
         // ── Den delade borttagningen ─────────────────────────────────────────────────────────
 
         public sealed class DeleteOutcome

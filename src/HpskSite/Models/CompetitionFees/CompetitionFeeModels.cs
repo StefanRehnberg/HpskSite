@@ -65,8 +65,36 @@ namespace HpskSite.Models.CompetitionFees
         public DateTime UpdatedUtc { get; set; }
         public int UpdatedByMemberId { get; set; }
 
+        /// <summary>
+        /// Anmälan gäller först när skytten intygat betalning (Stefan 2026-12-17). Av som förval — ingen
+        /// pågående tävling ändras. Läses via <see cref="CompetitionFeeService.RequiresPaymentClaim"/>, som
+        /// även kräver att tävlingen har den nya modellen.
+        /// </summary>
+        public bool RequirePaymentClaim { get; set; }
+
         [Ignore]
         public IReadOnlySet<string> ClubPayable => CompetitionFeeTypes.Parse(ClubPayableTypes);
+    }
+
+    /// <summary>
+    /// En ny anmälan som väntar på skyttens intyg "Jag har betalat". Tas bort när intyget kommit, när
+    /// arrangören tagit emot betalningen eller när anmälan försvinner; annars tar städningen bort anmälan
+    /// efter <see cref="CompetitionPaymentHold.MinutesToClaim"/> minuter.
+    /// </summary>
+    [TableName("CompetitionRegistrationPaymentHold")]
+    [PrimaryKey("CompetitionId,RegistrationId", AutoIncrement = false)]
+    public class CompetitionRegistrationPaymentHold
+    {
+        public int CompetitionId { get; set; }
+        public int RegistrationId { get; set; }
+        public int MemberId { get; set; }
+        public DateTime CreatedAt { get; set; }
+    }
+
+    public static class CompetitionPaymentHold
+    {
+        /// <summary>Hur länge skytten har på sig att betala och intyga innan anmälan tas bort.</summary>
+        public const int MinutesToClaim = 30;
     }
 
     /// <summary>

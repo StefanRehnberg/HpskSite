@@ -2254,6 +2254,98 @@ async function processRegistrationsWithConfirmation(selectedClasses, submitBtn) 
 }
 */
 
+// Betalningsintyg vid anmälan: dialogen är låst tills skytten tryckt "Jag har betalat" (eller avbryter anmälan).
+function lockModalUntilPaymentClaimed(result, competitionId, targetMemberId, modalBody, modalFooter, modalTitle) {
+    const modalEl = document.getElementById('registrationModal');
+    const minutes = result.minutesToClaim || 30;
+    let pending = true;
+
+    // Anmälningsdialogen har ingen .modal-footer (knapparna ligger i brödtexten) — skapa en för Avbryt/Stäng.
+    if (!modalFooter && modalEl) {
+        const content = modalEl.querySelector('.modal-content');
+        if (content) {
+            modalFooter = document.createElement('div');
+            modalFooter.className = 'modal-footer justify-content-center';
+            content.appendChild(modalFooter);
+        }
+    }
+
+    if (modalTitle) modalTitle.innerHTML = '<i class="bi bi-wallet2"></i> Betala för att slutföra anmälan';
+    const closeX = modalEl ? modalEl.querySelector('.modal-header .btn-close') : null;
+    if (closeX) closeX.style.display = 'none';
+
+    // Stäng-försök (Esc, klick utanför) stoppas så länge intyget saknas.
+    const guard = (e) => { if (pending) e.preventDefault(); };
+    if (modalEl) modalEl.addEventListener('hide.bs.modal', guard);
+
+    modalBody.innerHTML = `
+        <div class="py-2">
+            <div class="alert alert-warning" id="regClaimNotice">
+                <strong>Din anmälan gäller först när du har betalat.</strong><br>
+                Betala avgiften nedan och tryck sedan på <em>Jag har betalat</em>. Gör du inte det inom ${minutes} minuter tas
+                anmälan bort automatiskt.
+            </div>
+            <div id="regFeePayStep"></div>
+            <div id="regClaimMsg" class="mt-2"></div>
+        </div>`;
+
+    const finish = () => {
+        pending = false;
+        if (closeX) closeX.style.display = '';
+        const notice = document.getElementById('regClaimNotice');
+        if (notice) {
+            notice.className = 'alert alert-success';
+            notice.innerHTML = '<strong>Tack! Din anmälan gäller.</strong><br>Arrangören kontrollerar att betalningen kommit och skickar kvitto.';
+        }
+        if (modalFooter) {
+            modalFooter.innerHTML = '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="bi bi-x-circle"></i> Stäng</button>';
+        }
+    };
+
+    HpskFees.renderPayStep(document.getElementById('regFeePayStep'), {
+        competitionId,
+        memberId: targetMemberId || undefined,
+        onChange: (d) => {
+            const reg = d && (d.registrations || []).find(r => r.registrationId === result.registrationId);
+            // Klart när inget återstår att betala själv som inte redan är intygat (eller anmälan inte längre väntar).
+            const stillToClaim = reg && (reg.toPay || []).some(p => !p.claimed);
+            if (!stillToClaim) finish();
+        }
+    });
+
+    if (modalFooter) {
+        modalFooter.innerHTML = '<button type="button" class="btn btn-outline-danger" id="regClaimCancelBtn"><i class="bi bi-x-circle"></i> Avbryt anmälan</button>';
+        document.getElementById('regClaimCancelBtn').addEventListener('click', async (ev) => {
+            const btn = ev.currentTarget;
+            btn.disabled = true;
+            const msgEl = document.getElementById('regClaimMsg');
+            try {
+                let tok = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+                if (!tok) {
+                    // Sidan kan sakna en Umbraco-form — samma reservväg som competition-fees.js.
+                    try { tok = (await (await fetch('/umbraco/surface/Club/GetFormToken', { credentials: 'same-origin' })).json()).token || ''; } catch (e) { /* faller på 400 nedan */ }
+                }
+                const r = await fetch('/umbraco/surface/Competition/CancelUnpaidRegistration', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': tok },
+                    body: JSON.stringify({ competitionId })
+                });
+                const d = await r.json();
+                if (d.success) {
+                    pending = false;
+                    window.location.reload();
+                    return;
+                }
+                if (msgEl) msgEl.innerHTML = '<div class="alert alert-info mb-0">' + (d.message || 'Anmälan kunde inte avbrytas.') + '</div>';
+            } catch (e) {
+                if (msgEl) msgEl.innerHTML = '<div class="alert alert-danger mb-0">Anmälan kunde inte avbrytas. Försök igen.</div>';
+            }
+            btn.disabled = false;
+        });
+    }
+}
+
 // Transform registration modal to success state with payment option
 function transformModalToSuccessState(result, competitionId, isAdminRegistration) {
     const modalBody = document.querySelector('#registrationModal .modal-body');
@@ -2288,6 +2380,12 @@ function transformModalToSuccessState(result, competitionId, isAdminRegistration
                        : '<div class="alert alert-success">Ingenting att betala.</div>'}
                 ${!isAdminRegistration ? '<div id="regNotisPrompt" style="display:none"></div>' : ''}
             </div>`;
+        // ⚠️ BETALNINGSINTYG (Stefan 2026-12-17): arrangören kräver att skytten intygar betalning. Anmälan gäller först då och
+        // tas annars bort av servern efter N minuter. Dialogen kan därför inte stängas förrän intyget är lämnat — bara avbrytas.
+        if (owes && result.requiresPaymentClaim) {
+            lockModalUntilPaymentClaimed(result, competitionId, targetMemberId, modalBody, modalFooter, modalTitle);
+            return;
+        }
         if (owes) HpskFees.renderPayStep(document.getElementById('regFeePayStep'), { competitionId, memberId: targetMemberId || undefined });
         if (!isAdminRegistration && window.HpskWebPush) {
             window.HpskWebPush.mountRegPrompt(document.getElementById('regNotisPrompt'), true);

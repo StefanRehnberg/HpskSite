@@ -550,8 +550,25 @@ namespace HpskSite.Controllers
                 success = true,
                 model = _models.Get(competitionId),
                 clubPayableTypes = settings.ClubPayable,
+                requirePaymentClaim = settings.RequirePaymentClaim,
+                paymentMethodMissing = PaymentMethodMissingMessage(competitionId),
                 allTypes = CompetitionFeeTypes.All.Select(t => new { key = t, label = CompetitionFeeTypes.Label(t) })
             });
+        }
+
+        /// <summary>
+        /// Null när den som tar emot betalningen har Swish eller bankgiro; annars en text som säger vad som saknas och var det läggs in.
+        /// Swish ligger på TÄVLINGEN, bankgiro på föreningen (<c>ConsolidatedInvoiceService.ResolvePayee</c>).
+        /// </summary>
+        private string? PaymentMethodMissingMessage(int competitionId)
+        {
+            var payee = _payees.ResolvePayee(competitionId);
+            var hasSwish = SwishQrCodeGenerator.IsValidSwishNumber(payee.SwishNumber);
+            var hasBg = !string.IsNullOrWhiteSpace(payee.BgNumber);
+            if (hasSwish || hasBg) return null;
+            var who = string.IsNullOrWhiteSpace(payee.Name) ? "Arrangören" : payee.Name;
+            return $"{who} har inte angett hur avgiften ska betalas. Lägg in ett Swish-nummer på tävlingen (Redigera tävling → Avgift) " +
+                   "eller ett bankgiro under föreningens inställningar, så kan skytten betala och intyga det.";
         }
 
         /// <summary>POST SaveSettings — vilka anmälningstyper klubben får betala för.</summary>
@@ -561,15 +578,33 @@ namespace HpskSite.Controllers
         {
             var competitionId = request?.CompetitionId ?? 0;
             if (!await IsOrganiserAsync(competitionId)) return Json(new { success = false, message = Denied });
-            var saved = _fees.SaveSettings(competitionId, request!.Types, await MeAsync());
+
+            // Betalningsintyg vid anmälan (2026-12-17): ett krav utan betalsätt vore en fälla för skytten — vägra INNAN något sparas.
+            // Att slå av kravet kräver ingenting. Bara den nya modellen har något att intyga.
+            if (request!.RequirePaymentClaim == true)
+            {
+                if (_models.Get(competitionId) != CompetitionPaymentModels.Ledger)
+                    return Json(new { success = false, message = "Kravet på betalningsintyg gäller bara tävlingar i den nya avgiftsmodellen." });
+                var missing = PaymentMethodMissingMessage(competitionId);
+                if (missing != null)
+                    return Json(new { success = false, message = "Kravet på betalningsintyg sparades inte. " + missing });
+            }
+
+            var me = await MeAsync();
+            var saved = _fees.SaveSettings(competitionId, request.Types, me);
+            if (request.RequirePaymentClaim.HasValue)
+                _fees.SetRequirePaymentClaim(competitionId, request.RequirePaymentClaim.Value, me);
+            var claimOn = request.RequirePaymentClaim ?? saved.RequirePaymentClaim;
             return Json(new
             {
                 success = true,
                 clubPayableTypes = saved.ClubPayable,
-                message = saved.ClubPayable.Count == 0
+                requirePaymentClaim = claimOn,
+                message = (saved.ClubPayable.Count == 0
                     ? "Sparat. Alla betalar direkt vid anmälan."
                     : "Sparat. Klubben får betala för: "
-                      + string.Join(", ", saved.ClubPayable.Select(CompetitionFeeTypes.Label)) + "."
+                      + string.Join(", ", saved.ClubPayable.Select(CompetitionFeeTypes.Label)) + ".")
+                  + (claimOn ? " Skytten måste intyga betalning för att anmälan ska gälla." : "")
             });
         }
 
@@ -1009,6 +1044,8 @@ namespace HpskSite.Controllers
             public int ItemId { get; set; }
             public bool ClubPays { get; set; }
             public List<string>? Types { get; set; }
+            /// <summary>Kräv betalningsintyg vid anmälan (null = rör inte inställningen).</summary>
+            public bool? RequirePaymentClaim { get; set; }
             public List<int>? PaymentIds { get; set; }
             public List<int>? LineIds { get; set; }
             public string? PaymentDate { get; set; }

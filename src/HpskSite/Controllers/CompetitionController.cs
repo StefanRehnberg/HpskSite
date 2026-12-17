@@ -558,6 +558,35 @@ namespace HpskSite.Controllers
                 // Calculate new fee (per-class base/junior + optional deltävling surcharge)
                 newFee = RegistrationFeeCalculator.Calculate(competition, selectedClassesList, isSubCompetition);
 
+                // ⚠️ BETALNINGSINTYG (Stefan 2026-12-17): när arrangören slagit på kravet gäller en NY anmälan först när skytten
+                // intygat betalning ("Jag har betalat") — annars tas den bort efter 30 minuter (CompetitionFeeService.AddPaymentHold +
+                // UnclaimedRegistrationSweeper). Gäller bara skytten som anmäler SIG SJÄLV: en funktionär som anmäler någon annan
+                // betalar inte åt hen. En ändring av en befintlig anmälan rörs inte (v1).
+                bool paymentClaimRequired = false;
+                if (existingRegistration == null && newFee > 0 && clubPays != true
+                    && targetMember.Id == currentMemberData.Id)
+                {
+                    var claimFees = HttpContext?.RequestServices?.GetService(typeof(HpskSite.Services.CompetitionFees.CompetitionFeeService))
+                        as HpskSite.Services.CompetitionFees.CompetitionFeeService;
+                    if (claimFees != null && claimFees.RequiresPaymentClaim(competitionId))
+                    {
+                        var payeeSvc = HttpContext?.RequestServices?.GetService(typeof(ConsolidatedInvoiceService)) as ConsolidatedInvoiceService;
+                        var payee = payeeSvc?.ResolvePayee(competitionId);
+                        var hasSwish = payee != null && SwishQrCodeGenerator.IsValidSwishNumber(payee.SwishNumber);
+                        var hasBg = payee != null && !string.IsNullOrWhiteSpace(payee.BgNumber);
+                        if (!hasSwish && !hasBg)
+                        {
+                            _logger.LogWarning("Anmälan stoppad: tävling {CompetitionId} kräver betalningsintyg men {Payee} har varken Swish eller bankgiro.", competitionId, payee?.Name);
+                            var errorMsg = $"Det går inte att anmäla sig just nu: {(string.IsNullOrWhiteSpace(payee?.Name) ? "arrangören" : payee!.Name)} har inte angett hur avgiften ska betalas (Swish eller bankgiro). " +
+                                           "Kontakta arrangören så lägger de in det, och försök sedan igen.";
+                            if (IsAjaxRequest()) return Json(new { success = false, message = errorMsg });
+                            TempData["Error"] = errorMsg;
+                            return RedirectToCurrentUmbracoPage();
+                        }
+                        paymentClaimRequired = true;
+                    }
+                }
+
                 if (existingRegistration != null)
                 {
                     _logger.LogInformation("Found existing registration (ID: {RegId}) for member {MemberId}. Updating with classes: {Classes}",
@@ -814,6 +843,7 @@ namespace HpskSite.Controllers
                     // Synken är idempotent; bakgrundsjobbet ovan kör den en gång till utan skada.
                     string paymentModel = "legacy";
                     object? ledgerFees = null;
+                    bool claimHeld = false;
                     try
                     {
                         var models = HttpContext?.RequestServices?.GetService(typeof(HpskSite.Services.CompetitionFees.CompetitionPaymentModelService))
@@ -841,6 +871,12 @@ namespace HpskSite.Controllers
                                 .ToList();
                             var toPay = open.Where(r => r.FeePart != HpskSite.Models.CompetitionFees.CompetitionFeePart.Club && r.ClaimedUtc == null).ToList();
                             amountDue = toPay.Sum(r => r.Amount);
+                            // Betalningsintyget: finns något att betala själv väntar anmälan på intyget. Klubbetald (inget att betala) = ingen spärr.
+                            if (paymentClaimRequired && toPay.Count > 0)
+                            {
+                                fees.AddPaymentHold(competitionId, registrationId, currentMemberData.Id);
+                                claimHeld = true;
+                            }
                             ledgerFees = new
                             {
                                 toPay = toPay.Select(r => new { id = r.Id, amount = r.Amount, reference = HpskSite.Services.CompetitionFees.CompetitionFeeService.ReferenceFor(r) }),
@@ -875,7 +911,10 @@ namespace HpskSite.Controllers
                             amountDue = amountDue,
                             teamAssignments = dpConfig != null ? teamAssignments : null,
                             paymentModel,
-                            ledgerFees
+                            ledgerFees,
+                            // Dialogen kan inte stängas förrän skytten intygat (competition-registration.js); annars tas anmälan bort.
+                            requiresPaymentClaim = claimHeld,
+                            minutesToClaim = HpskSite.Models.CompetitionFees.CompetitionPaymentHold.MinutesToClaim
                         });
                     }
                     TempData["Success"] = successMessage;
@@ -2557,6 +2596,48 @@ namespace HpskSite.Controllers
         public sealed class WithdrawFromCompetitionRequest
         {
             public int CompetitionId { get; set; }
+        }
+
+        /// <summary>
+        /// Skytten ångrar en anmälan i betaldialogen innan hen intygat betalning (Stefan 2026-12-17). Tar bara bort skyttens EGEN
+        /// anmälan som fortfarande väntar på intyg — aldrig en som har en intygad eller mottagen betalning (de avanmäls med
+        /// <see cref="WithdrawFromCompetition"/>, som ger arrangören besked om återbetalning).
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("inloggad medlem: bara skyttens egen anmälan som väntar på betalningsintyg")]
+        public async Task<IActionResult> CancelUnpaidRegistration([FromBody] WithdrawFromCompetitionRequest request)
+        {
+            try
+            {
+                var currentMember = await _memberManager.GetCurrentMemberAsync();
+                var me = currentMember == null ? null : _memberService.GetById(currentMember.Key);
+                if (me == null)
+                    return Json(new { success = false, message = "Du måste vara inloggad." });
+                if (request == null || request.CompetitionId <= 0)
+                    return Json(new { success = false, message = "Ogiltig begäran." });
+
+                var regs = HttpContext.RequestServices.GetRequiredService<HpskSite.Services.Registrations.ICompetitionRegistrationStore>()
+                    .ListForMemberInCompetition(request.CompetitionId, me.Id);
+                var svc = HttpContext.RequestServices.GetRequiredService<HpskSite.Services.Registrations.RegistrationWithdrawalService>();
+                var removed = 0;
+                foreach (var reg in regs)
+                    if (await svc.RemoveUnclaimedAsync(request.CompetitionId, reg.Id, me.Id)) removed++;
+
+                AppCaches.RuntimeCache.Clear($"member_competitions_{me.Id}");
+                return Json(new
+                {
+                    success = removed > 0,
+                    message = removed > 0
+                        ? "Din anmälan är avbruten."
+                        : "Anmälan väntar inte längre på betalning — den gäller. Vill du avanmäla dig gör du det under Mina tävlingar."
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error cancelling unpaid registration in competition {CompetitionId}", request?.CompetitionId);
+                return Json(new { success = false, message = "Kunde inte avbryta anmälan. Försök igen, eller kontakta arrangören." });
+            }
         }
 
         #endregion

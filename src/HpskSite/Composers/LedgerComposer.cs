@@ -66,6 +66,8 @@ namespace HpskSite.Composers
             builder.Services.AddScoped<HpskSite.Services.CompetitionFees.LedgerChargeService>();
             builder.Services.AddScoped<HpskSite.Services.CompetitionFees.LedgerLegacyInvoiceBridge>();
             builder.Services.AddHostedService<LedgerSchemaGuardHostedService>();
+            // Betalningsintyg vid anmälan (2026-12-17): tar bort nya anmälningar som inte fått sitt intyg inom 30 minuter.
+            builder.Services.AddHostedService<HpskSite.Services.CompetitionFees.UnclaimedRegistrationSweeper>();
         }
     }
 }

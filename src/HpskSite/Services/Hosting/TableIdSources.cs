@@ -25,6 +25,8 @@ namespace HpskSite.Services.Hosting
             new("dbo.CompetitionRegistrationClassDecision", "SELECT MAX(RegistrationId) FROM dbo.CompetitionRegistrationClassDecision"),
             // Avanmälan: raden bär den BORTTAGNA anmälans id och överlever den — ett återanvänt id hade fått en gammal avanmälan att se ut som den nya anmälans.
             new("dbo.CompetitionWithdrawal", "SELECT MAX(RegistrationId) FROM dbo.CompetitionWithdrawal"),
+            // Betalningsintyget (2026-12-17): spärraden har ingen främmande nyckel och städas av svepet — ett återanvänt id får aldrig ärva en gammal spärr.
+            new("dbo.CompetitionRegistrationPaymentHold", "SELECT MAX(RegistrationId) FROM dbo.CompetitionRegistrationPaymentHold"),
             IdentityFloor.NodesOfType("competitionRegistration"),
             IdentityFloor.NodesOfType("competitionTeamRegistration"),
             new("dbo.umbracoPropertyData", @"SELECT MAX(COALESCE(pd.intValue, TRY_CONVERT(int, LEFT(pd.varcharValue, 20))))

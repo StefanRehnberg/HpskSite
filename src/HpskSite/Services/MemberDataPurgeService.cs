@@ -175,6 +175,8 @@ namespace HpskSite.Services
             ("ChampionshipDecisionLog",      "MemberId"),
             // Avanmälan (2026-11-16): raden bär skyttens namn, klubb och klasser — en uppgift om skytten. WithdrawnByMemberId/RefundedByMemberId är aktörer och räknas inte.
             ("CompetitionWithdrawal",        "MemberId"),
+            // Betalningsintyget (2026-12-17): en anmälan som väntar på skyttens intyg bär skyttens id; raden är kortlivad men räknas som personuppgift.
+            ("CompetitionRegistrationPaymentHold", "MemberId"),
 
             // ── Kursen (fas D): anteckningar och registrerade serier om deltagaren ──
             // AuthorMemberId/RecordedByMemberId är aktörer och räknas inte.

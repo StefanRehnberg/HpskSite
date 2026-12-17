@@ -97,6 +97,91 @@ namespace HpskSite.Services.CompetitionFees
             return GetSettings(competitionId);
         }
 
+        // ── Betalningsintyg vid anmälan (Stefan 2026-12-17) ──────────────────────────────────
+
+        /// <summary>
+        /// Kräver tävlingen att skytten intygar betalning direkt vid anmälan? Bara i den nya modellen — i den gamla
+        /// fakturamodellen finns ingen betalning att intyga. Ett fel (saknad kolumn före migreringen) ger <c>false</c>:
+        /// då beter sig anmälan som förut i stället för att fällas.
+        /// </summary>
+        public bool RequiresPaymentClaim(int competitionId)
+        {
+            try
+            {
+                return _models.IsLedger(competitionId) && GetSettings(competitionId).RequirePaymentClaim;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Kunde inte läsa kravet på betalningsintyg för tävling {CompetitionId} — finns kolumnen CompetitionFeeSettings.RequirePaymentClaim? Kör Migrations/add-payment-claim-requirement.sql.", competitionId);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Slår kravet på eller av. <b>Rör inte</b> klubbens val av typer (egen sats, så att en tävling utan kolumnen
+        /// fortfarande kan spara typerna). Bara ändringar som gäller NYA anmälningar — en befintlig anmälan har ingen spärr.
+        /// </summary>
+        public void SetRequirePaymentClaim(int competitionId, bool on, int byMemberId)
+        {
+            using var db = _databaseFactory.CreateDatabase();
+            db.Execute(
+                @"MERGE dbo.CompetitionFeeSettings AS t
+                  USING (SELECT @0 AS CompetitionId) AS s ON t.CompetitionId = s.CompetitionId
+                  WHEN MATCHED THEN UPDATE SET RequirePaymentClaim = @1, UpdatedUtc = GETUTCDATE(), UpdatedByMemberId = @2
+                  WHEN NOT MATCHED THEN INSERT (CompetitionId, ClubPayableTypes, UpdatedUtc, UpdatedByMemberId, RequirePaymentClaim)
+                       VALUES (@0, '', GETUTCDATE(), @2, @1);",
+                competitionId, on, byMemberId);
+        }
+
+        /// <summary>En ny anmälan väntar på intyg. Idempotent; ett fel loggas men fäller aldrig anmälan.</summary>
+        public void AddPaymentHold(int competitionId, int registrationId, int memberId)
+        {
+            try
+            {
+                using var db = _databaseFactory.CreateDatabase();
+                db.Execute(
+                    @"IF NOT EXISTS (SELECT 1 FROM dbo.CompetitionRegistrationPaymentHold WHERE CompetitionId = @0 AND RegistrationId = @1)
+                        INSERT INTO dbo.CompetitionRegistrationPaymentHold (CompetitionId, RegistrationId, MemberId, CreatedAt) VALUES (@0, @1, @2, SYSDATETIME());",
+                    competitionId, registrationId, memberId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Betalningsspärren kunde inte skrivas för anmälan {RegistrationId} i tävling {CompetitionId} — anmälan blir stående utan tidsgräns. Finns dbo.CompetitionRegistrationPaymentHold?", registrationId, competitionId);
+            }
+        }
+
+        /// <summary>Intyget har kommit (eller betalningen är mottagen eller anmälan borta): anmälan gäller.</summary>
+        public void ClearPaymentHold(int competitionId, int registrationId)
+        {
+            try
+            {
+                using var db = _databaseFactory.CreateDatabase();
+                db.Execute("DELETE FROM dbo.CompetitionRegistrationPaymentHold WHERE CompetitionId = @0 AND RegistrationId = @1", competitionId, registrationId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Betalningsspärren kunde inte tas bort för anmälan {RegistrationId} i tävling {CompetitionId}.", registrationId, competitionId);
+            }
+        }
+
+        public bool HasPaymentHold(int competitionId, int registrationId)
+        {
+            try
+            {
+                using var db = _databaseFactory.CreateDatabase();
+                return db.ExecuteScalar<int>("SELECT COUNT(1) FROM dbo.CompetitionRegistrationPaymentHold WHERE CompetitionId = @0 AND RegistrationId = @1", competitionId, registrationId) > 0;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Spärrar som stått längre än <paramref name="minutes"/> minuter — kandidater för städningen.</summary>
+        public List<CompetitionRegistrationPaymentHold> StalePaymentHolds(int minutes)
+        {
+            using var db = _databaseFactory.CreateDatabase();
+            return db.Fetch<CompetitionRegistrationPaymentHold>(
+                "SELECT * FROM dbo.CompetitionRegistrationPaymentHold WHERE CreatedAt < DATEADD(MINUTE, -@0, SYSDATETIME())", minutes);
+        }
+
         public bool GetClubPaysChoice(int competitionId, int registrationId)
         {
             using var db = _databaseFactory.CreateDatabase();
