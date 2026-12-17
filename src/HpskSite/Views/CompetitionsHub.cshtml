@@ -10,6 +10,7 @@
 @inject HpskSite.Services.Competitions.ICompetitionStore Competitions
 @inject HpskSite.Services.Competitions.VirtualCompetitionNodes PageNodes
 @inject HpskSite.Services.Competitions.ICompetitionSeriesStore SeriesStore
+@inject Umbraco.Cms.Infrastructure.Scoping.IScopeProvider NationalScopes
 @inject IMemberManager _memberManager
 @inject IMemberService _memberService
 @inject HpskSite.Services.MemberClubService _memberClubService
@@ -118,6 +119,17 @@
         .Select(p => p.CompetitionDate?.Year).Where(y => y.HasValue).Select(y => y!.Value)
         .Distinct().OrderByDescending(y => y).ToList();
     var allCompetitions = nodesOf(shownPosts);
+    // Rikstävlingen på hemortens banor som EN rad (inte utkast/arkiverad, inte slutad för mer än tre månader sedan). Bara på "nuvarande" vyn, inte när ett äldre år valts.
+    var nationalRows = new List<HpskSite.Services.Competitions.NationalCompetitionInfo>();
+    if (!selectedYear.HasValue)
+    {
+        try
+        {
+            using var natScope = NationalScopes.CreateScope(autoComplete: true);
+            nationalRows = HpskSite.Services.Competitions.NationalHostRows.Listed(natScope.Database, DateTime.Today.AddMonths(-3)).ToList();
+        }
+        catch { /* raden är ett tillägg: ett fel får aldrig fälla tävlingssidan */ }
+    }
 
     // Grannkretsarna, ur det handskrivna gränsschemat i Models/RegionAdjacency.cs. Egna kretsar
     // filtreras bort där, så en granne som samtidigt är min egen krets aldrig kan hamna i två
@@ -518,6 +530,20 @@
         </div>
         <div class="list-group list-group-flush" id="hubAllYearsList"></div>
     </div>
+
+    @* Rikstävlingen på hemortens banor: EN rad som leder till tävlingens egen sida (Stefans beslut 2026-12-17). Finns bara medan en är synlig. *@
+    @foreach (var nat in nationalRows)
+    {
+        var (natUrl, natMeta) = HpskSite.Services.Competitions.NationalHostRows.ListingLine(nat, DateTime.Today);
+        <a class="list-group-item list-group-item-action border rounded mt-3 d-flex align-items-center gap-3" href="@natUrl">
+            <i class="bi bi-bullseye fs-3 text-primary"></i>
+            <span class="flex-grow-1">
+                <span class="fw-semibold d-block">@nat.Name</span>
+                @if (!string.IsNullOrEmpty(natMeta)) { <span class="small text-body-secondary">@natMeta</span> }
+            </span>
+            <i class="bi bi-chevron-right text-body-secondary"></i>
+        </a>
+    }
 
     @* Visas när sökningen inte hittar något bland de VISADE tävlingarna. *@
     <div class="alert alert-warning mt-3 d-none" id="hubNoLocalHits">
@@ -1954,7 +1980,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 ? `Ingen tävling i något år matchar ”${q}”`
                 : `${d.total} ${d.total === 1 ? 'tävling' : 'tävlingar'} i alla år matchar ”${q}”` + (d.truncated ? ` — visar de ${d.results.length} senaste` : '');
             allYearsList.innerHTML = d.results.map(x => {
-                const meta = [fmtDate(x.date) + (x.endDate ? ' – ' + fmtDate(x.endDate) : ''), x.host, x.venue, x.type, x.series ? 'Del av ' + x.series : '']
+                const meta = [fmtDate(x.date) + (x.endDate ? ' – ' + fmtDate(x.endDate) : ''), x.host, x.venue, x.type, x.series ? 'Del av ' + x.series : '', x.note]
                     .filter(Boolean).map(compEsc).join(' · ');
                 const badge = x.inWindow ? '' : '<span class="badge text-bg-secondary ms-2">äldre</span>';
                 return `<a class="list-group-item list-group-item-action" href="${compEsc(x.url)}">`

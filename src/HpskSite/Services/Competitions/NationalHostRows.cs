@@ -43,6 +43,26 @@ WHERE Status <> 'Draft' AND IsArchived = 0 AND PeriodStart IS NOT NULL AND Perio
   AND PeriodStart < @1 AND PeriodEnd >= @0
 ORDER BY PeriodStart, Id", from, to.AddDays(1));
 
+        /// <summary>
+        /// Rikstävlingar besökaren får se (inte utkast, inte arkiverade) vars period inte slutade före <paramref name="endedAfter"/>. Tävlingshubben
+        /// och sökningen i alla år visar dem som EN rad som leder till <c>/hemortens/{år}/</c> (Stefans beslut 2026-12-17). Perioden får saknas.
+        /// </summary>
+        public static IReadOnlyList<NationalCompetitionInfo> Listed(IDatabase db, DateTime endedAfter) => db.Fetch<NationalCompetitionInfo>(@"
+SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
+FROM dbo.NationalCompetition
+WHERE Status <> 'Draft' AND IsArchived = 0 AND (PeriodEnd IS NULL OR PeriodEnd >= @0)
+ORDER BY PeriodStart DESC, Id DESC", endedAfter);
+
+        /// <summary>Raden i hubben och sökningen: sidans adress, perioden i klartext och vad skytten kan göra nu. Rena regler.</summary>
+        public static (string Url, string Meta) ListingLine(NationalCompetitionInfo n, DateTime today)
+        {
+            string D(DateTime d) => d.ToString("d MMM", new System.Globalization.CultureInfo("sv-SE")).Replace(".", "");
+            var period = n.PeriodStart is DateTime s && n.PeriodEnd is DateTime e ? $"{D(s)} – {D(e)} {e.Year}" : "";
+            var now = n.Status == "Open" && (n.RegistrationClosesAt == null || today <= n.RegistrationClosesAt) ? "Anmälan är öppen"
+                : n.Status == "Published" ? "Slutresultatet är publicerat" : n.Status == "Open" || n.Status == "Closed" ? "Anmälan är stängd" : "";
+            return ($"/hemortens/{n.SeasonYear}/", string.Join(" · ", new[] { period, now }.Where(x => x != "")));
+        }
+
         /// <summary>Klubbar vars värdtävling är skapad: (klubb, tävling), i klubb-id-ordning.</summary>
         public static IReadOnlyList<(int ClubId, int CompetitionId)> CreatedHosts(IDatabase db, int nationalId) =>
             db.Fetch<HostRow>("SELECT ClubId, DefaultCompetitionId AS CompetitionId FROM dbo.NationalClubHost WHERE NationalId = @0 AND DefaultCompetitionId > 0 ORDER BY ClubId", nationalId)
