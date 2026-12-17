@@ -36,6 +36,8 @@ namespace HpskSite.Tests
             f.Db.Execute(Ins("Published", 0, "2000-01-01", 2094));   // slutade för länge sedan
             var names = NationalHostRows.Listed(f.Db, new DateTime(2026, 1, 1)).Where(n => n.Discipline == "ZZListing").Select(n => n.SeasonYear).ToList();
             Assert.Equal(new[] { 2093 }, names);
+            // DateTime.MinValue får inte ge SqlDateTime-fel (sökningen gav 500 i webbläsarprovet).
+            Assert.Contains(2094, NationalHostRows.Listed(f.Db, DateTime.MinValue).Where(n => n.Discipline == "ZZListing").Select(n => n.SeasonYear));
         }
     }
 }

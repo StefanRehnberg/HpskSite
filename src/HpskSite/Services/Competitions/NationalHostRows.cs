@@ -51,7 +51,9 @@ ORDER BY PeriodStart, Id", from, to.AddDays(1));
 SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
 FROM dbo.NationalCompetition
 WHERE Status <> 'Draft' AND IsArchived = 0 AND (PeriodEnd IS NULL OR PeriodEnd >= @0)
-ORDER BY PeriodStart DESC, Id DESC", endedAfter);
+ORDER BY PeriodStart DESC, Id DESC", endedAfter < SqlMin ? SqlMin : endedAfter);
+
+        private static readonly DateTime SqlMin = new(1753, 1, 1);   // datetime-parametern klarar inget tidigare (DateTime.MinValue gav 500)
 
         /// <summary>Raden i hubben och sökningen: sidans adress, perioden i klartext och vad skytten kan göra nu. Rena regler.</summary>
         public static (string Url, string Meta) ListingLine(NationalCompetitionInfo n, DateTime today)

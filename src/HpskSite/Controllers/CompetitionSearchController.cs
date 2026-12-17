@@ -90,7 +90,7 @@ namespace HpskSite.Controllers
             // "rikstävling", "hemortens banor" och året. Alltid först: det är den skytten letar efter.
             var nationalHits = new List<object>();
             using (var scope = _scopes.CreateScope(autoComplete: true))
-                foreach (var n in NationalHostRows.Listed(scope.Database, DateTime.MinValue))
+                foreach (var n in NationalHostRows.Listed(scope.Database, new DateTime(2000, 1, 1)))
                 {
                     var (url, meta) = NationalHostRows.ListingLine(n, today);
                     if (!CompetitionHubWindow.Matches(string.Join(" ", n.Name, "rikstävling hemortens banor", n.SeasonYear.ToString()), q)) continue;
