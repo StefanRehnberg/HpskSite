@@ -126,7 +126,7 @@ namespace HpskSite.Controllers
                     group = s.WeaponGroup,
                     label = HpskSite.Models.NationalClasses.GetById(s.ClassKey)?.Label ?? s.ClassKey,
                     hostClubId = s.HostClubId,
-                    locked = NationalEntryRows.SeriesEntered(scope.Database, s.HostCompetitionId, memberId)
+                    locked = NationalEntryRows.SeriesEntered(scope.Database, s.HostCompetitionId, memberId, s.ClassKey)
                 }).ToList();
             scope.Complete();
             return Json(new { clubs, starts });

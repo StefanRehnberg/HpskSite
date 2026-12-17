@@ -78,7 +78,7 @@ namespace HpskSite.Services.Competitions
             if (newHostId == oldHostId) return new NationalEntryResult(true, null, newHostId, 0, 0);
 
             using var tx = _scopes.CreateScope();
-            if (NationalEntryRows.SeriesEntered(tx.Database, oldHostId, memberId))
+            if (NationalEntryRows.SeriesEntered(tx.Database, oldHostId, memberId, classKey))
                 return NationalEntryResult.Fail("Låst: serien är inmatad. Kontakta arrangören om starten måste flyttas.");
 
             var old = _registrations.FindForMember(oldHostId, memberId)?.Clone();

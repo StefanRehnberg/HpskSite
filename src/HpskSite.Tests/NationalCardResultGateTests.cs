@@ -25,6 +25,26 @@ namespace HpskSite.Tests
             Assert.Equal(new[] { (Anna, "C 1") }, NationalCardResultGate.Filter(rows, approved, r => r.Item1, r => r.Item2));
         }
 
+        [Theory]
+        [InlineData("RT_C_1u", new[] { "RT_C_1u" }, true)]            // just den klassen
+        [InlineData("RT_C_1u", new[] { "RT_B_2" }, false)]            // en annan rikstävlingsklass låser inte
+        [InlineData("RT_C_1u", new string[0], false)]                 // inga rader
+        [InlineData("RT_C_1u", new[] { "C 1" }, true)]                // okänt klassnamn: grovt lås
+        [InlineData("RT_C_1u", new[] { "rt_c_1u" }, true)]            // skiftläge spelar ingen roll
+        [InlineData("RT_C_1u", new[] { "RT_B_2", "" }, true)]         // en tom klass är okänd: grovt lås
+        public void Startens_las_galler_den_egna_klassen_och_okanda_klassnamn_lasar_grovt(string key, string[] entered, bool locked) =>
+            Assert.Equal(locked, NationalEntryRows.LockedFor(key, entered));
+
+        [SqlFact]
+        public void Lasat_per_klass_mot_SQL()
+        {
+            using var f = new SiteSqlFixture();
+            Enter(f, Host, Anna, "RT_C_1u", 1, "10 10 10 9 9");
+            Assert.True(NationalEntryRows.SeriesEntered(f.Db, Host, Anna, "RT_C_1u"));
+            Assert.False(NationalEntryRows.SeriesEntered(f.Db, Host, Anna, "RT_B_2"));
+            Assert.False(NationalEntryRows.SeriesEntered(f.Db, Host, Bo, "RT_C_1u"));
+        }
+
         [SqlFact]
         public void Pa_en_vard_visas_bara_godkanda_kort_en_andring_doljer_dem_igen_och_en_vanlig_tavling_ar_orord()
         {
