@@ -160,8 +160,28 @@
             return `<td>${names}${m.wishes && m.state !== 'closed' ? `<div class="small text-muted">${m.wishes} har önskat</div>` : ''}</td>`;
         };
 
+        // Rikstävlingens värdtävling (tavla 4): perioden visas som "24 apr – 6 jun", och "Lägg till tillfälle" ersätter Kopiera.
+        const natShort = d => new Date(d).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }).replace('.', '');
+        window.hpskAddNationalOccasion = function (competitionId) {
+            const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+            fetch('/umbraco/surface/CompetitionAdmin/AddNationalOccasion', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token },
+                body: JSON.stringify({ competitionId: competitionId })
+            })
+            .then(r => r.json())
+            .then(d => {
+                if (!d.success) { alert(d.message || 'Det gick inte att lägga till tillfället.'); return; }
+                // Sidorna som använder listan laddar om den på olika sätt; den som finns används.
+                const reload = [window.loadClubCompetitions, window.loadRegionCompetitions, window.loadCompetitionsList].find(f => typeof f === 'function');
+                if (reload) reload(); else location.reload();
+            })
+            .catch(() => alert('Nätverksfel. Försök igen.'));
+        };
+
         window.hpskRenderCompetitionRow = function (comp, scope) {
             scope = scope || {};
+            const isNational = comp.nationalSeasonId > 0;
             const name = window.hpskCompEscape(comp.name);
             const typeLabel = window.hpskCompEscape(window.hpskCompetitionTypeLabel(comp.type));
             const call = (fn, args) => `${fn}(${args.join(', ')})`;
@@ -202,8 +222,8 @@
 
             return `<tr data-competition-id="${comp.id}">
                 <td><strong>${name}</strong>${window.hpskCompetitionExternalBadge(comp)}${window.hpskCompetitionScopeBadge(comp, scope)}</td>
-                <td><span class="badge bg-secondary">${typeLabel}</span></td>
-                <td>${window.hpskFormatCompetitionDate(comp.startDate)}</td>
+                <td><span class="badge bg-secondary">${typeLabel}</span>${isNational ? ' <span class="badge bg-dark">Rikstävling</span>' : ''}</td>
+                <td>${isNational && comp.endDate && comp.startDate ? `${natShort(comp.startDate)} – ${natShort(comp.endDate)}` : window.hpskFormatCompetitionDate(comp.startDate)}</td>
                 <td>${window.hpskCompetitionStatusBadge(comp)}${comp.isDraft ? ' <span class="badge bg-warning text-dark hpsk-draft-badge" title="Syns bara för er tills ni publicerar den"><i class="bi bi-eye-slash me-1"></i>Dold – syns bara för er</span>' : ''}${window.hpskCompetitionRegistrationBadge(comp)}</td>
                 ${scope.managers ? managerCell(comp, scope.managers) : ''}
                 <td class="text-center"><span class="badge bg-info">${comp.registrationCount || 0}</span></td>
@@ -220,10 +240,12 @@
                             <li><a class="dropdown-item" href="${window.hpskCompEscape(comp.url || `/competitions/${comp.id}/`)}" target="_blank"><i class="bi bi-eye me-2 text-secondary"></i>Visa tävlingssidan</a></li>
                             <li><hr class="dropdown-divider"></li>
                             <li><button class="dropdown-item" type="button" onclick="${call(editFn, editArgs)}"><i class="bi bi-pencil me-2 text-primary"></i>Redigera tävlingen</button></li>
-                            <li><button class="dropdown-item" type="button" onclick="${call(copyFn, copyArgs)}"><i class="bi bi-files me-2 text-info"></i>Kopiera tävlingen</button></li>
+                            ${isNational
+                                ? `<li><button class="dropdown-item" type="button" onclick="hpskAddNationalOccasion(${comp.id})"><i class="bi bi-plus-circle me-2 text-info"></i>Lägg till tillfälle</button></li>`
+                                : `<li><button class="dropdown-item" type="button" onclick="${call(copyFn, copyArgs)}"><i class="bi bi-files me-2 text-info"></i>Kopiera tävlingen</button></li>`}
                             ${uploads}
-                            <li><hr class="dropdown-divider"></li>
-                            <li><button class="dropdown-item text-danger" type="button" onclick="${call(delFn, [comp.id, `'${attr(comp.name)}'`])}"><i class="bi bi-trash me-2"></i>Ta bort tävlingen</button></li>
+                            ${isNational && !(comp.nationalOccasionNo > 1) ? '' : `<li><hr class="dropdown-divider"></li>
+                            <li><button class="dropdown-item text-danger" type="button" onclick="${call(delFn, [comp.id, `'${attr(comp.name)}'`])}"><i class="bi bi-trash me-2"></i>Ta bort tävlingen</button></li>`}
                         </ul>
                     </div>
                 </td>

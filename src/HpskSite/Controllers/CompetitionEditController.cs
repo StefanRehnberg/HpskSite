@@ -429,6 +429,21 @@ namespace HpskSite.Controllers
                 var confirmDateChange = request.Fields != null && request.Fields.TryGetValue("confirmDateChange", out var confirmRaw)
                     && confirmRaw != null && string.Equals(confirmRaw.ToString(), "true", StringComparison.OrdinalIgnoreCase);
                 request.Fields?.Remove("confirmDateChange");
+                // Rikstävlingens värdtävling: dagarna måste ligga inom den nationella periodens datum (tavla 9). Vägras, rättas inte tyst.
+                if (content.NationalSeasonId > 0 && request.Fields != null)
+                {
+                    var scopes = HttpContext.RequestServices.GetRequiredService<Umbraco.Cms.Infrastructure.Scoping.IScopeProvider>();
+                    HpskSite.Services.Competitions.NationalCompetitionInfo? national;
+                    using (var s = scopes.CreateScope(autoComplete: true))
+                        national = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(s.Database, content.NationalSeasonId);
+                    if (national?.PeriodStart != null && national.PeriodEnd != null)
+                        foreach (var key in new[] { "competitionDate", "competitionEndDate" })
+                            if (request.Fields.TryGetValue(key, out var raw) && raw != null && !string.IsNullOrWhiteSpace(raw.ToString())
+                                && System.DateTime.TryParse(raw.ToString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+                                && d.Year > 1900
+                                && HpskSite.Services.Competitions.NationalCompetitionRules.DateRefusal(d, national.PeriodStart.Value, national.PeriodEnd.Value) is { } refusal)
+                                return Ok(new { success = false, message = refusal });
+                }
                 HpskSite.Models.CompetitionCalls.CompetitionCall? warnedCall = null;
                 System.DateTime? warnedNewDate = null;
                 var warnedRegistrations = 0;

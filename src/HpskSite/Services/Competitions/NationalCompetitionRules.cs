@@ -57,6 +57,16 @@ namespace HpskSite.Services.Competitions
             Normalize(after, periodStart, periodEnd);
         }
 
+        /// <summary>
+        /// Klubben väljer sina dagar fritt men bara inom rikstävlingens period (tavla 9): ett datum utanför VÄGRAS med besked (till skillnad från
+        /// <see cref="Normalize"/>, som lägger tillbaka ett datum i perioden vid en skrivning som aldrig går genom formuläret). Null = godkänt.
+        /// </summary>
+        public static string? DateRefusal(DateTime date, DateTime periodStart, DateTime periodEnd)
+        {
+            if (date.Date >= periodStart.Date && date.Date <= periodEnd.Date) return null;
+            return $"Datumet ligger utanför rikstävlingens period ({periodStart:d MMM} – {periodEnd:d MMM yyyy}). Välj en dag inom perioden.";
+        }
+
         private static DateTime Clamp(DateTime value, DateTime from, DateTime to)
         {
             if (value.Date < from) return from + value.TimeOfDay;

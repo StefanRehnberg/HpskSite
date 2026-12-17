@@ -100,5 +100,62 @@ namespace HpskSite.Services.Competitions
             }
             return competitionId;
         }
+
+        /// <summary>Största antalet tillfällen en klubb kan ha i en rikstävling (skydd mot en skenande knapp).</summary>
+        public const int MaxOccasions = 20;
+
+        /// <summary>
+        /// Klubbens "Lägg till tillfälle" (tavla 4): ytterligare en värdtävling, med nästa tillfälle (2, 3 …) och perioden som datum; klubben ändrar
+        /// dagarna med den vanliga Redigera tävlingen. Namnet bär tillfället: "… – Klubb (2)". Ett tillfälle åt gången per klubb (lås).
+        /// </summary>
+        public async Task<int> AddOccasionAsync(int nationalId, int clubId, string clubName)
+        {
+            await EnsureHostAsync(nationalId, clubId, clubName);   // klubbens första tillfälle finns alltid före det andra
+
+            await using var lease = await _lock.TryAcquireAsync($"national-occasion:{nationalId}:{clubId}", TimeSpan.FromSeconds(10));
+            if (lease == null) throw new InvalidOperationException("Ett tillfälle håller på att läggas till. Försök igen om en stund.");
+
+            NationalCompetitionInfo national;
+            using (var scope = _scopes.CreateScope())
+            {
+                national = NationalHostRows.GetCompetition(scope.Database, nationalId) ?? throw new InvalidOperationException("Rikstävlingen finns inte.");
+                scope.Complete();
+            }
+            if (national.IsArchived) throw new InvalidOperationException("Rikstävlingen är arkiverad.");
+            if (NationalRules.For(national.RulesYear) == null || national.PeriodStart == null || national.PeriodEnd == null)
+                throw new InvalidOperationException("Rikstävlingen saknar regler eller period.");
+
+            var mine = _competitions.List(includeDrafts: true, includeNational: true)
+                .Where(c => c.NationalSeasonId == nationalId && c.ClubId == clubId).ToList();
+            var next = (mine.Count == 0 ? 0 : mine.Max(c => c.NationalOccasionNo)) + 1;
+            if (next > MaxOccasions) throw new InvalidOperationException($"En klubb kan ha högst {MaxOccasions} tillfällen i rikstävlingen.");
+
+            var from = national.PeriodStart.Value.Date;
+            var to = national.PeriodEnd.Value.Date;
+            var name = OccasionName(national.Name, clubName, next);
+            var created = _competitions.Create(null, name, c =>
+            {
+                c.IsVisible = true;
+                c.IsDraft = false;
+                c.ClubId = clubId;
+                c.CompetitionType = national.Discipline;
+                c.CompetitionName = name;
+                c.CompetitionLevel = CompetitionLevel.Forening;
+                c.CompetitionDate = from;
+                c.CompetitionEndDate = to;
+                c.NumberOfSeriesOrStations = NationalRules.For(national.RulesYear)!.Series;
+                c.NationalSeasonId = nationalId;
+                c.NationalOccasionNo = next;
+                NationalCompetitionRules.Normalize(c, from, to);
+            });
+            if (created.PublishProblem != null || created.Record == null)
+                throw new InvalidOperationException(created.PublishProblem ?? "Tillfället skapades inte.");
+            _logger.LogInformation("Rikstävlingen {National}: tillfälle {Occasion} ({Competition}) skapat för klubb {Club}", nationalId, next, created.Record.Id, clubId);
+            return created.Record.Id;
+        }
+
+        /// <summary>Tillfälle 1 heter som värdtävlingen; från 2 bär namnet tillfället.</summary>
+        public static string OccasionName(string nationalName, string clubName, int occasionNo) =>
+            occasionNo <= 1 ? HostName(nationalName, clubName) : $"{HostName(nationalName, clubName)} ({occasionNo})";
     }
 }
