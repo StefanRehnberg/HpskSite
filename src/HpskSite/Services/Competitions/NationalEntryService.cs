@@ -23,8 +23,12 @@ namespace HpskSite.Services.Competitions
         private readonly ICompetitionRegistrationStore _registrations;
         private readonly ClubRosterService _roster;
 
-        public NationalEntryService(IScopeProvider scopes, NationalHostService hosts, ICompetitionRegistrationStore registrations, ClubRosterService roster)
+        private readonly HpskSite.Services.Hosting.DatabaseLock _lock;
+
+        public NationalEntryService(IScopeProvider scopes, NationalHostService hosts, ICompetitionRegistrationStore registrations, ClubRosterService roster,
+            HpskSite.Services.Hosting.DatabaseLock dbLock)
         {
+            _lock = dbLock;
             _scopes = scopes;
             _hosts = hosts;
             _registrations = registrations;
@@ -49,6 +53,9 @@ namespace HpskSite.Services.Competitions
             int toHostClubId, string toHostClubName)
         {
             if (memberId <= 0) return NationalEntryResult.Fail("Du måste vara inloggad.");
+            // En flytt åt gången per skytt (dubbelklick, två flikar): samtidiga flyttar fällde varandra med ett SQL-dödläge (1205) i provet.
+            await using var lease = await _lock.TryAcquireAsync($"national-move:{nationalId}:{memberId}", TimeSpan.FromSeconds(15));
+            if (lease == null) return NationalEntryResult.Fail("En annan flytt pågår redan. Vänta en stund och försök igen.");
             if (!_roster.IsActiveInClub(memberId, toHostClubId))
                 return NationalEntryResult.Fail("Du kan bara skjuta hos en klubb där du är aktiv medlem.");
 
@@ -76,6 +83,8 @@ namespace HpskSite.Services.Competitions
 
             var old = _registrations.FindForMember(oldHostId, memberId)?.Clone();
             if (old == null) return NationalEntryResult.Fail("Anmälan hos den gamla klubben hittades inte.");
+            // En skytt som anmälde sig före NationalEntry skrevs på alla vägar saknar raden: tävlar för = klubben anmälan bär.
+            if (representedClub <= 0) representedClub = old.ClubId;
             old.Classes = old.Classes.Where(c => !string.Equals(c.Class, classKey, StringComparison.OrdinalIgnoreCase)).ToList();
             // Är inga rikstävlingsklasser kvar tas hela anmälan bort (delete städar även NationalStart), annars sparas resten.
             if (old.Classes.Count(c => NationalClasses.GetById(c.Class) != null) == 0) _registrations.Delete(oldHostId, old.Id);

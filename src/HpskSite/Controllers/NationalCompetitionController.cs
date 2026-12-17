@@ -36,11 +36,12 @@ namespace HpskSite.Controllers
         private readonly NationalHostService _hosts;
         private readonly CompetitionLinks _links;
         private readonly NationalEntryService _entries;
+        private readonly Umbraco.Cms.Core.Cache.AppCaches _caches;
 
         public NationalCompetitionController(IUmbracoContextAccessor umbraco, IScopeProvider scopes, IMemberManager members,
-            ClubMembershipService memberships, ClubService clubs, NationalHostService hosts, CompetitionLinks links, NationalEntryService entries)
+            ClubMembershipService memberships, ClubService clubs, NationalHostService hosts, CompetitionLinks links, NationalEntryService entries, Umbraco.Cms.Core.Cache.AppCaches caches)
         {
-            _umbraco = umbraco; _scopes = scopes; _members = members; _memberships = memberships; _clubs = clubs; _hosts = hosts; _links = links; _entries = entries;
+            _umbraco = umbraco; _scopes = scopes; _members = members; _memberships = memberships; _clubs = clubs; _hosts = hosts; _links = links; _entries = entries; _caches = caches;
         }
 
         private NationalCompetitionInfo? Find(int year, out IReadOnlyList<(int ClubId, int CompetitionId)> hosts)
@@ -138,6 +139,7 @@ namespace HpskSite.Controllers
             var current = await _members.GetCurrentMemberAsync();
             if (current == null || !int.TryParse(current.Id, out var memberId)) return Unauthorized();
             var r = await _entries.MoveStartAsync(national.Id, memberId, current.Name ?? "", group ?? "", clubId, _clubs.GetClubNameById(clubId) ?? "");
+            if (r.Ok) _caches.RuntimeCache.Clear($"member_competitions_{memberId}");   // profilens lista är cachad i 30 s
             return Json(new { success = r.Ok, message = r.Ok ? "Starten är flyttad." : r.Error });
         }
 
