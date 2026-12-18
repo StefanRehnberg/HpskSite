@@ -20,6 +20,8 @@
 }
 
 <link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
+@* SM-sidans pillrar får inte brytas; här är texterna längre ("Förbundets sista anmälningsdag …") och skulle ge sidoskrollning på telefon. *@
+<style>.sm-hero-facts span { white-space: normal; }</style>
 
 <div class="container sm-page my-4">
 
@@ -31,7 +33,7 @@
             <span>📋 Inofficiell lista</span>
             @if (n.RegistrationClosesAt != null)
             {
-                <span>📅 Sista anmälningsdag: @n.RegistrationClosesAt.Value.ToString("d MMMM yyyy", sv)</span>
+                <span>📅 Förbundets sista anmälningsdag: @n.RegistrationClosesAt.Value.ToString("d MMMM yyyy", sv)</span>
             }
             @if (feeLine != null)
             {
@@ -75,6 +77,7 @@
         else
         {
             <p>Välj klubben du tävlar för. Du kommer till klubbens tävlingssida, där du väljer klass och anmäler dig.</p>
+            <p class="text-muted small">Din klubb väljer själv sista anmälningsdag, och den kan ligga före förbundets. Efter den dagen kan du inte anmäla dig, ändra klass eller avanmäla dig här, eftersom klubben då skickat anmälan till förbundet.</p>
             <div class="d-flex flex-wrap gap-2">
                 @foreach (var c in m.MyClubs)
                 {

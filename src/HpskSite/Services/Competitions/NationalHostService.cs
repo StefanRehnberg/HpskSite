@@ -85,6 +85,7 @@ namespace HpskSite.Services.Competitions
                     c.NumberOfSeriesOrStations = NationalRules.For(national.RulesYear)!.Series;
                     c.NationalSeasonId = nationalId;
                     c.NationalOccasionNo = 1;
+                    c.RegistrationCloseDate = NationalRegistrationClosing.DefaultClubCloseDate(national.RegistrationClosesAt);   // klubben ändrar själv, aldrig efter förbundets
                     NationalCompetitionRules.Normalize(c, from, to);
                 });
                 if (created.PublishProblem != null || created.Record == null)
@@ -146,6 +147,7 @@ namespace HpskSite.Services.Competitions
                 c.NumberOfSeriesOrStations = NationalRules.For(national.RulesYear)!.Series;
                 c.NationalSeasonId = nationalId;
                 c.NationalOccasionNo = next;
+                c.RegistrationCloseDate = NationalRegistrationClosing.DefaultClubCloseDate(national.RegistrationClosesAt);
                 NationalCompetitionRules.Normalize(c, from, to);
             });
             if (created.PublishProblem != null || created.Record == null)

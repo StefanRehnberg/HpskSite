@@ -448,6 +448,14 @@ namespace HpskSite.Controllers
                     HpskSite.Services.Competitions.NationalCompetitionInfo? national;
                     using (var s = scopes.CreateScope(autoComplete: true))
                         national = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(s.Database, content.NationalSeasonId);
+                    // Klubbens sista anmälningsdag: ska finnas och får inte ligga efter förbundets (klubben behöver dagar på sig att skicka in).
+                    if (request.Fields.TryGetValue("registrationCloseDate", out var closeRaw))
+                    {
+                        System.DateTime? clubClose = closeRaw != null && System.DateTime.TryParse(closeRaw.ToString(), System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.None, out var cd) && cd.Year > 1900 ? cd : null;
+                        if (HpskSite.Services.Competitions.NationalRegistrationClosing.CloseDateRefusal(clubClose, national?.RegistrationClosesAt) is { } closeRefusal)
+                            return Ok(new { success = false, message = closeRefusal });
+                    }
                     if (national?.PeriodStart != null && national.PeriodEnd != null)
                         foreach (var key in new[] { "competitionDate", "competitionEndDate" })
                             if (request.Fields.TryGetValue(key, out var raw) && raw != null && !string.IsNullOrWhiteSpace(raw.ToString())

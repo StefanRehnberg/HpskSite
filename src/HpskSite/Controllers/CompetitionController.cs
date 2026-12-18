@@ -335,6 +335,19 @@ namespace HpskSite.Controllers
                     return RedirectToCurrentUmbracoPage();
                 }
 
+                // VALIDATION: Hemortens: efter klubbens sista anmälningsdag är anmälan skickad till förbundet. Skytten kan då varken anmäla sig
+                // eller ändra klass; klubbens funktionärer är UNDANTAGNA (de hanterar sin tävling som alla andra). Servern avgör, inte knappen.
+                if (HpskSite.Services.Competitions.NationalRegistrationClosing.SelfServiceRefusal(competition, DateTime.Now) is { } nationalClosed
+                    && !await _authorizationService.HasCompetitionStaffAccessAsync(competitionId))
+                {
+                    if (IsAjaxRequest())
+                    {
+                        return Json(new { success = false, message = nationalClosed });
+                    }
+                    TempData["Error"] = nationalClosed;
+                    return RedirectToCurrentUmbracoPage();
+                }
+
                 // Determine target member (who to register)
                 IMember targetMember;
                 var currentMemberData = _memberService.GetById(currentMember.Key);

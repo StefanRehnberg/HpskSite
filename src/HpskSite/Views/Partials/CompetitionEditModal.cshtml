@@ -127,7 +127,6 @@
     #competitionEditModal.hpsk-national .hpsk-nat-hide-item,
     #competitionEditModal.hpsk-national .hpsk-section[data-title="Tävlingsserie"],
     #competitionEditModal.hpsk-national .hpsk-section[data-title="Deltävling"],
-    #competitionEditModal.hpsk-national .hpsk-section[data-title="Anmälansinformation"],
     #competitionEditModal.hpsk-national .hpsk-section[data-title="Konfiguration"],
     #competitionEditModal.hpsk-national .hpsk-section[data-title="Egenbokning"],
     #competitionEditModal.hpsk-national .hpsk-section[data-title="Fältskytte-inställningar"],
@@ -323,7 +322,7 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                     </div>
 
                     <div class="row">
-                        <div class="col-md-6">
+                        <div class="col-md-6 hpsk-nat-hide-item">
                             <div class="mb-3">
                                 <label for="edit_registrationOpenDate" class="form-label">Anmälan öppnar <span class="text-danger">*</span></label>
                                 <input type="text" class="form-control date-input" id="edit_registrationOpenDate" name="registrationOpenDate" value="@regOpenDateStr" required>
@@ -333,10 +332,13 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                             <div class="mb-3">
                                 <label for="edit_registrationCloseDate" class="form-label">Anmälan stänger <span class="text-danger">*</span></label>
                                 <input type="text" class="form-control date-input" id="edit_registrationCloseDate" name="registrationCloseDate" value="@regCloseDateStr" required>
+                                @* Hemortens: klubbens egen sista dag. Visas bara på klubbens Hemortens-tävling (hpskEditApplyNationalMode). *@
+                                <small class="form-text text-muted d-none" id="edit_natCloseHelp">Efter den här dagen kan skytterna inte anmäla sig, ändra klass eller avanmäla sig i sajten. Välj en dag före förbundets sista anmälningsdag, så att du hinner skicka in anmälan till förbundet. Du som är administratör kan alltid lägga till och ändra.</small>
                             </div>
                         </div>
                     </div>
 
+                    <div class="hpsk-nat-hide-item">
                     <div class="row">
                         <div class="col-md-6">
                             <div class="mb-3">
@@ -404,6 +406,7 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                     </div>
 
                     @await Html.PartialAsync("_ClubPaysFeeSetting", "edit_")
+                    </div>
 
                     </section>
                     <section class="hpsk-section" data-title="Konfiguration">
@@ -1438,7 +1441,7 @@ function hpskEditApplyNationalMode(competition) {
     if (modal) modal.classList.toggle('hpsk-national', isNational);
     // Dolda fält får inte stoppa sparningen: webbläsarens validering når även dolda fält (required/min). Återställs för en vanlig tävling.
     if (modal) {
-        var hiddenTitles = ['Tävlingsserie', 'Deltävling', 'Anmälansinformation', 'Konfiguration', 'Egenbokning', 'Fältskytte-inställningar', 'Arrangör / Synlighet', 'Nivå och mästerskap'];
+        var hiddenTitles = ['Tävlingsserie', 'Deltävling', 'Konfiguration', 'Egenbokning', 'Fältskytte-inställningar', 'Arrangör / Synlighet', 'Nivå och mästerskap'];
         var scopes = [].slice.call(modal.querySelectorAll('.hpsk-nat-hide-item'));
         [].slice.call(modal.querySelectorAll('.hpsk-section')).forEach(function (s) { if (hiddenTitles.indexOf(s.getAttribute('data-title')) !== -1) scopes.push(s); });
         scopes.forEach(function (sc) {
@@ -1453,6 +1456,10 @@ function hpskEditApplyNationalMode(competition) {
             });
         });
     }
+    var natCloseHelp = document.getElementById('edit_natCloseHelp');
+    if (natCloseHelp) natCloseHelp.classList.toggle('d-none', !isNational);
+    var closeLbl = document.querySelector('label[for="edit_registrationCloseDate"]');
+    if (closeLbl && closeLbl.firstChild && closeLbl.firstChild.nodeType === 3) closeLbl.firstChild.nodeValue = isNational ? 'Klubbens sista anmälningsdag ' : 'Anmälan stänger ';
     var card = document.getElementById('edit_nationalClassesCard');
     var list = document.getElementById('edit_nationalClassesList');
     var ledning = document.querySelector('#competitionEditModal .hpsk-section[data-title="Tävlingsledning & Betalning"], #competitionEditModal .hpsk-section[data-title="Tävlingsledning"]');
@@ -1846,7 +1853,7 @@ function saveCompetition() {
     }
 
     // Rikstävlingens värdtävling har ingen egen anmälan (rikstävlingens årsinställningar styr den).
-    const requiredDateFields = window._hpskEditIsNational ? ['competitionDate'] : ['competitionDate', 'registrationOpenDate', 'registrationCloseDate'];
+    const requiredDateFields = window._hpskEditIsNational ? ['competitionDate', 'registrationCloseDate'] : ['competitionDate', 'registrationOpenDate', 'registrationCloseDate'];
     for (let field of requiredDateFields) {
         if (!fields[field]) {
             showNotification(`${field} är obligatorisk`, 'error');

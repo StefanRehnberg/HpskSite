@@ -48,7 +48,8 @@ namespace HpskSite.Services.Competitions
         {
             "competitionName", "description", "venue", "competitionDate", "competitionEndDate",
             "competitionDirector", "contactEmail", "contactPhone", "competitionManagers",
-            "confirmDateChange"
+            "confirmDateChange",
+            "registrationCloseDate"   // klubbens egen sista anmälningsdag (aldrig efter förbundets), se NationalRegistrationClosing
         };
 
         /// <summary>Tar bort alla formulärfält som en värdtävling inte får ändra. Returnerar de borttagna nycklarna.</summary>
