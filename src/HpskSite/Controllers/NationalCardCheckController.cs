@@ -69,7 +69,8 @@ namespace HpskSite.Controllers
             var who = await ResolveAsync(t, c);
             if (who == null) return StatusCode(403, new { success = false, message = "Länken gäller inte längre, eller så är du inte kontrollant för den här tävlingen." });
             using var scope = _scopes.CreateScope(autoComplete: true);
-            var cards = NationalCardRows.Cards(scope.Database, who.Value.Host).Select(Row).ToList();
+            var year = RulesYearOf(scope.Database, who.Value.Host);
+            var cards = NationalCardRows.Cards(scope.Database, who.Value.Host).Select(x => Row(x, year)).ToList();
             return Json(new { success = true, cards });
         }
 
@@ -87,7 +88,7 @@ namespace HpskSite.Controllers
             return Json(new
             {
                 success = true,
-                card = Row(card),
+                card = Row(card, RulesYearOf(scope.Database, who.Value.Host)),
                 hash = card.ResultHash,
                 series = card.Series.Select(s => new { number = s.Series, shots = NationalCardRows.Text(s.Shots), sum = NationalCardRows.SumOf(s.Shots) })
             });
@@ -168,16 +169,31 @@ namespace HpskSite.Controllers
             var clubOf = scope.Database.Fetch<EntryClubRow>(
                 "SELECT MemberId, RepresentedClubId FROM dbo.NationalEntry WHERE NationalId = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", competitionId)
                 .GroupBy(x => x.MemberId).ToDictionary(g => g.Key, g => g.First().RepresentedClubId);
+            var rulesYear = RulesYearOf(scope.Database, competitionId);
             return NationalCardRows.Cards(scope.Database, competitionId).Where(c => c.State == NationalCardState.Approved)
                 .Select(c => new NationalPrintCard(NameOf(c.MemberId), HpskSite.Models.NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
                     c.Series.Select(s => (s.Series, NationalCardRows.Text(s.Shots), NationalCardRows.SumOf(s.Shots))).ToList(),
                     c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)), c.Series.Sum(s => NationalCardRows.XOf(s.Shots)), c.DecidedByName,
-                    clubOf.TryGetValue(c.MemberId, out var club) && club > 0 ? _clubs.GetClubNameById(club) ?? "" : ""))
+                    clubOf.TryGetValue(c.MemberId, out var club) && club > 0 ? _clubs.GetClubNameById(club) ?? "" : "",
+                    HpskSite.Models.NationalClasses.GetById(c.CardClass) is { } cls ? HpskSite.Models.NationalMirrorLimits.For(rulesYear, cls) : null))
                 .OrderBy(c => c.ClassLabel, StringComparer.Ordinal).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
-        private object Row(NationalCardRows.Card c) => new
+        /// <summary>Årets regelår för värdtävlingens rikstävling (0 = okänt: då finns inga spegelgränser).</summary>
+        private static int RulesYearOf(NPoco.IDatabase db, int hostCompetitionId) => db.ExecuteScalar<int?>(
+            "SELECT n.RulesYear FROM dbo.NationalCompetition n WHERE n.Id = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", hostCompetitionId) ?? 0;
+
+        private object Row(NationalCardRows.Card c, int rulesYear)
         {
+            var total = c.Series.Sum(s => NationalCardRows.SumOf(s.Shots));
+            var cls = HpskSite.Models.NationalClasses.GetById(c.CardClass);
+            var limit = cls == null ? null : HpskSite.Models.NationalMirrorLimits.For(rulesYear, cls);
+            return RowWith(c, limit is int l && total >= l);
+        }
+
+        private object RowWith(NationalCardRows.Card c, bool sendMirror) => new
+        {
+            sendMirror,
             memberId = c.MemberId,
             name = NameOf(c.MemberId),
             cardClass = c.CardClass,

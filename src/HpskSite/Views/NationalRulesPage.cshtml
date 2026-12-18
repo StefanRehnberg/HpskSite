@@ -66,6 +66,33 @@
         </ul>
     </section>
 
+    @if (NationalMirrorLimits.Table(n.RulesYear).Count > 0)
+    {
+        <section class="sm-section" id="speglar">
+            <h2>Spegel att skicka in</h2>
+            <p>Har du minst så många poäng som tabellen visar ska klubben skicka in din spegel till förbundet senast @NationalMirrorLimits.Deadline(n.SeasonYear).ToString("d MMMM", sv), utan att förbundet ber om den. Spegeln märks med förening, skytt, klass, vapengrupp, poäng per serie och summa. Vik eller rulla den inte, och skicka den inte i samma försändelse som skjutkorten. Tabellen är en sammanfattning av förbundets inbjudan.</p>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle text-nowrap" id="natMirrorTable">
+                    <thead>
+                        <tr>
+                            <th scope="col">Grupp</th>
+                            @foreach (var k in NationalMirrorLimits.Columns) { <th scope="col" class="text-end">@NationalMirrorLimits.ColumnName(k)</th> }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var (label, limits) in NationalMirrorLimits.Table(n.RulesYear))
+                        {
+                            <tr>
+                                <th scope="row">@label</th>
+                                @foreach (var l in limits) { <td class="text-end">@(l?.ToString() ?? "–")</td> }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+
     <section class="sm-section" id="vapengrupper">
         <h2>Vapengrupper</h2>
         <div class="table-responsive">

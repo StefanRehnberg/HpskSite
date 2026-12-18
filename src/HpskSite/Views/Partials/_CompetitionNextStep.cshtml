@@ -141,6 +141,7 @@
         } else if (c.total > 0) {
             h += '<div class="ns-note"><i class="bi bi-clipboard-check me-1"></i>Skjutkort: <b>' + c.approved + ' av ' + c.total + '</b> kontrollerade'
                 + (c.pending ? ', ' + c.pending + ' väntar på kontroll' : '') + '. Bara kontrollerade resultat visas i resultatlistan.'
+                + (c.mirrors > 0 ? ' <b>' + c.mirrors + (c.mirrors === 1 ? ' spegel ska' : ' speglar ska') + ' skickas in till förbundet.</b>' : '')
                 + (c.approved > 0 ? ' <a href="/hemortens/kontroll/skriv-ut?competitionId=' + compId + '" target="_blank" rel="noopener">Skriv ut de godkända korten</a> · <a href="/hemortens/kontroll/underlag.csv?competitionId=' + compId + '">Hämta som CSV</a>' : '') + '</div>';
         }
         return h;

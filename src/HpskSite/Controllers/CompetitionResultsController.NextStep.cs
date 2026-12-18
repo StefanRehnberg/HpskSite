@@ -259,8 +259,14 @@ namespace HpskSite.Controllers
                     var cards = HpskSite.Services.Competitions.NationalCardRows.Cards(cardDb, competitionId);
                     var names = BuildEntererNameMap(cards.Select(c => c.MemberId));
                     string NameOf(int id) => names.TryGetValue(id, out var n) ? n : "Skytt #" + id;
+                    var rulesYear = cardDb.ExecuteScalar<int?>(
+                        "SELECT n.RulesYear FROM dbo.NationalCompetition n WHERE n.Id = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", competitionId) ?? 0;
                     cardCheck = new
                     {
+                        // Speglar att skicka in: godkända kort vars poäng når klassens gräns (NationalMirrorLimits).
+                        mirrors = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved
+                            && HpskSite.Models.NationalClasses.GetById(c.CardClass) is { } mc
+                            && HpskSite.Models.NationalMirrorLimits.MustSend(rulesYear, mc, c.Series.Sum(s => HpskSite.Services.Competitions.NationalCardRows.SumOf(s.Shots)))),
                         checkerChosen = HpskSite.Services.Competitions.NationalCardCheckerRows.Get(cardDb, competitionId) > 0,
                         total = cards.Count,
                         approved = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved),

@@ -23,7 +23,7 @@
     <div class="no-print d-flex justify-content-between align-items-center mb-3">
         <div>
             <h4 class="mb-0">Skjutkort för utskrift</h4>
-            <div class="text-muted small">Bara godkända skjutkort. @Model.Count st.</div>
+            <div class="text-muted small">Bara godkända skjutkort. @Model.Count st.@if (Model.Any(x => x.SendMirror)) { <text> @Model.Count(x => x.SendMirror) speglar ska skickas in.</text> }</div>
         </div>
         <div class="d-flex gap-2">
             <a class="btn btn-outline-secondary" href="/hemortens/kontroll/underlag.csv?competitionId=@Context.Request.Query["competitionId"]">Hämta som CSV (Excel)</a>
@@ -52,7 +52,7 @@
                     <tr class="table-light"><td colspan="2" class="text-end small">Spegel 2 (serie 4–6)</td><td class="text-end small">@c.Mirror2</td></tr>
                 </tbody>
             </table>
-            <div><b>Total @c.Total · @c.Xs X</b></div>
+            <div><b>Total @c.Total · @c.Xs X</b>@if (c.SendMirror) { <span class="ms-3 badge bg-dark">Skicka in spegel</span> }</div>
             <div class="sign-row">
                 <div>Skjutledare</div>
                 <div>Kontrollant@(string.IsNullOrWhiteSpace(c.CheckedBy) ? "" : $" ({c.CheckedBy})")</div>

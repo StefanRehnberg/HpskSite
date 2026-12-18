@@ -26,11 +26,22 @@ namespace HpskSite.Tests
             Assert.Equal(2, lines.Length);
             var head = lines[0].Split(';'); var row = lines[1].Split(';');
             Assert.Equal(head.Length, row.Length);
-            Assert.Equal("Klass", head[0]); Assert.Equal("Totalt", head[^3]); Assert.Equal("Innertior", head[^2]);
+            Assert.Equal("Klass", head[0]); Assert.Equal("Totalt", head[^4]); Assert.Equal("Innertior", head[^3]); Assert.Equal("Skicka in spegel", head[^2]);
             Assert.Equal("Anna Å. Svensson", row[1]); Assert.Equal("Haaplinge GoAss", row[2]);
             Assert.Equal("10 9 9 X 8", row[3]); Assert.Equal("46", row[4]);                 // serie 1
             Assert.Equal("8 8 8 8 8", row[13]); Assert.Equal("40", row[14]);                // serie 6
-            Assert.Equal(new[] { "141", "135", "276", "3", "Olle Kontrollant" }, row[^5..]);
+            Assert.Equal(new[] { "141", "135", "276", "3", "", "Olle Kontrollant" }, row[^6..]);
+        }
+
+        [Fact]
+        public void Speglar_markeras_Ja_i_csv_bara_nar_poangen_nar_klassens_grans()
+        {
+            var series = new List<(int, string, int)> { (1, "X", 50) };
+            var at = new NationalPrintCard("A", "K", series, 274, 0, "", "", 274);
+            var below = new NationalPrintCard("B", "K", series, 273, 0, "", "", 274);
+            var none = new NationalPrintCard("C", "K", series, 300, 0, "", "", null);
+            var rows = NationalCardExport.Csv(new[] { at, below, none }).TrimEnd().Split("\r\n").Skip(1).Select(l => l.Split(';')[^2]).ToArray();
+            Assert.Equal(new[] { "Ja", "", "" }, rows);
         }
 
         [Theory]

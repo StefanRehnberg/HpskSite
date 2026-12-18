@@ -5,8 +5,11 @@ namespace HpskSite.Services.Competitions
 {
     /// <summary>Ett godkänt skjutkort för utskrift och export. Speglarna är serie 1–3 och 4–6 (inbjudan 2026: "två speglar, 3+3 serier").</summary>
     public record NationalPrintCard(string Name, string ClassLabel, List<(int Series, string Shots, int Sum)> Series, int Total, int Xs, string CheckedBy,
-        string Club = "")
+        string Club = "", int? MirrorLimit = null)
     {
+        /// <summary>Ska spegeln skickas in till förbundet? Poängen är minst klassens gräns (<see cref="HpskSite.Models.NationalMirrorLimits"/>).</summary>
+        public bool SendMirror => MirrorLimit is int limit && Total >= limit;
+
         /// <summary>Summan av serierna 1–3.</summary>
         public int Mirror1 => Series.Where(s => s.Series <= 3).Sum(s => s.Sum);
         /// <summary>Summan av serierna 4–6.</summary>
@@ -34,7 +37,7 @@ namespace HpskSite.Services.Competitions
             var sb = new StringBuilder();
             var header = new List<string> { "Klass", "Namn", "Förening" };
             for (var i = 1; i <= SeriesColumns; i++) { header.Add($"Serie {i} skott"); header.Add($"Serie {i} poäng"); }
-            header.AddRange(new[] { "Spegel 1 (serie 1–3)", "Spegel 2 (serie 4–6)", "Totalt", "Innertior", "Kontrollant" });
+            header.AddRange(new[] { "Spegel 1 (serie 1–3)", "Spegel 2 (serie 4–6)", "Totalt", "Innertior", "Skicka in spegel", "Kontrollant" });
             sb.Append(string.Join(';', header)).Append("\r\n");
             foreach (var c in cards)
             {
@@ -49,6 +52,7 @@ namespace HpskSite.Services.Competitions
                 row.Add(c.Mirror2.ToString(CultureInfo.InvariantCulture));
                 row.Add(c.Total.ToString(CultureInfo.InvariantCulture));
                 row.Add(c.Xs.ToString(CultureInfo.InvariantCulture));
+                row.Add(c.SendMirror ? "Ja" : "");
                 row.Add(Field(c.CheckedBy));
                 sb.Append(string.Join(';', row)).Append("\r\n");
             }
