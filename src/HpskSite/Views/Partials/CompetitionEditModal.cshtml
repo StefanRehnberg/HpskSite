@@ -800,7 +800,7 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                             <div id="edit_nationalCheckerList" class="mt-2 d-flex flex-wrap gap-2"></div>
                             <div class="mt-2">
                                 <button type="button" class="btn btn-outline-primary btn-sm" id="edit_nationalCheckerBtn" onclick="hpskEditPickNationalChecker()">
-                                    <i class="bi bi-person-plus"></i> Lägg till kontrollant
+                                    <i class="bi bi-people"></i> Välj kontrollanter
                                 </button>
                             </div>
                             <div id="edit_nationalCheckerMsg" class="small text-danger mt-1" role="alert"></div>
@@ -1594,17 +1594,30 @@ async function hpskEditLoadNationalChecker(competitionId) {
 }
 function hpskEditPickNationalChecker() {
     openManagerSelectionModal(null, null, {
-        single: true, title: 'Lägg till kontrollant', current: 0,
+        single: true, multi: true, title: 'Välj kontrollanter',
+        currentIds: _hpskNationalChecker.checkers.map(function (c) { return c.memberId; }),
         onSave: async function (picked) {
+            // Flerval som för tävlingsledare: de valda ersätter listan. Nya läggs till och bortvalda tas bort, ett anrop var.
             var msg = document.getElementById('edit_nationalCheckerMsg'); if (msg) msg.textContent = '';
-            if (!picked) return;
-            if (_hpskNationalChecker.checkers.some(function (c) { return c.memberId === picked; })) { if (msg) msg.textContent = 'Medlemmen är redan kontrollant.'; return; }
+            var want = picked || [];
+            var have = _hpskNationalChecker.checkers.map(function (c) { return c.memberId; });
+            var errors = [];
             try {
-                var d = await hpskEditPostChecker('Add', picked);
-                if (!d.success) { if (msg) msg.textContent = d.message || 'Kontrollanten kunde inte sparas.'; return; }
-                _hpskNationalChecker.checkers.push({ memberId: d.memberId, name: d.name });
-                hpskEditShowNationalCheckers();
-            } catch (e) { if (msg) msg.textContent = 'Kontrollanten kunde inte sparas.'; }
+                for (var i = 0; i < want.length; i++) {
+                    if (have.indexOf(want[i]) !== -1) continue;
+                    var d = await hpskEditPostChecker('Add', want[i]);
+                    if (d.success) _hpskNationalChecker.checkers.push({ memberId: d.memberId, name: d.name });
+                    else errors.push(d.message || 'En kontrollant kunde inte sparas.');
+                }
+                for (var j = 0; j < have.length; j++) {
+                    if (want.indexOf(have[j]) !== -1) continue;
+                    var r = await hpskEditPostChecker('Remove', have[j]);
+                    if (r.success) _hpskNationalChecker.checkers = _hpskNationalChecker.checkers.filter(function (c) { return c.memberId !== have[j]; });
+                    else errors.push(r.message || 'En kontrollant kunde inte tas bort.');
+                }
+            } catch (e) { errors.push('Kontrollanterna kunde inte sparas.'); }
+            hpskEditShowNationalCheckers();
+            if (msg) msg.textContent = errors.join(' ');
         }
     });
 }

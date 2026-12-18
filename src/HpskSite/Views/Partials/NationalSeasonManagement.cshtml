@@ -61,10 +61,10 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
             </div>
             <div class="modal-body">
-                <div class="mb-2"><label class="form-label" for="nsFeeAmount">Belopp per start (kr)</label><input type="text" inputmode="numeric" class="form-control" id="nsFeeAmount" maxlength="5" autocomplete="off" placeholder="t.ex. 100">
-                    <div class="form-text">Skriv 0 om det inte kostar något. Lämna tomt för att inte visa någon avgift.</div></div>
-                <div class="mb-2"><label class="form-label" for="nsFeeText">Avgifter, en rad per avgift</label><textarea class="form-control" id="nsFeeText" rows="5" maxlength="1000" placeholder="t.ex. Per start: 100 kr&#10;Per föranmält lag: 70 kr"></textarea>
-                    <div class="form-text">Skytten betalar sin klubb. Klubben betalar förbundet. Texten visas på sidan. Beloppet per start läggs på klubbarnas tävlingar, och varje klubb kan lägga på ett eget belopp. Avgiften betalas inte via pistol.nu till förbundet.</div></div>
+                <div class="mb-2"><label class="form-label" for="nsFeeAmount">Förbundets avgift per start (kr)</label><input type="text" inputmode="numeric" class="form-control" id="nsFeeAmount" maxlength="5" autocomplete="off" placeholder="t.ex. 100">
+                    <div class="form-text">En start är en klass. Beloppet läggs automatiskt på alla klubbars Hemortens-tävlingar och visas på sidan som "Avgift 100 kr per start", så du behöver inte skriva det igen nedan. Klubben kan lägga på ett eget belopp ovanpå. Skriv 0 om det inte kostar något. Tomt = ingen avgift angiven.</div></div>
+                <div class="mb-2"><label class="form-label" for="nsFeeText">Övrig avgiftsinformation, en rad per avgift (valfritt)</label><textarea class="form-control" id="nsFeeText" rows="5" maxlength="1000" placeholder="t.ex. Per föranmält lag: 70 kr&#10;Lägre klasser-laget: gratis"></textarea>
+                    <div class="form-text">Det här är för sådant som inte är avgiften per start, till exempel lagavgiften. Raderna visas som en lista under Avgifter på Hemortens-sidan, under beloppet per start. Skytten betalar sin klubb och klubben betalar förbundet; ingen betalning till förbundet sker via pistol.nu.</div></div>
                 <div id="nsFeeResult" class="mt-2" role="status"></div>
             </div>
             <div class="modal-footer">

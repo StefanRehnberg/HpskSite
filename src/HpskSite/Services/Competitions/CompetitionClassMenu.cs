@@ -25,18 +25,18 @@ namespace HpskSite.Services.Competitions
         /// </summary>
         private static string Describe(NationalClass c)
         {
+            // Bara det namnet inte redan säger: "Klass 1 Bronsmärke" behöver ingen förklaring, "Klass 2" är guldmärkesskytt, osv.
             var kind = c.Kind switch
             {
-                NationalClassKind.Class1NoBadge => "klass 1, utan märke",
-                NationalClassKind.Class1Bronze => "klass 1, bronsmärke",
-                NationalClassKind.Class1Silver => "klass 1, silvermärke",
-                NationalClassKind.Class2 => "klass 2, guldmärkesskytt",
-                NationalClassKind.Class3 => "klass 3, riksmästarklassen",
-                NationalClassKind.VeteranYounger => "veteran yngre, fyller 60 år eller mer under året",
-                _ => "veteran äldre, fyller 70 år eller mer under året"
+                NationalClassKind.Class2 => "guldmärkesskytt",
+                NationalClassKind.Class3 => "riksmästarklassen",
+                NationalClassKind.VeteranYounger => "fyller 60 år eller mer under året",
+                NationalClassKind.VeteranOlder => "fyller 70 år eller mer under året",
+                _ => ""
             };
-            var who = c.Category switch { NationalCategory.Dam => "Dam: ", NationalCategory.Junior => "Junior (fyller högst 20 år under året): ", _ => "" };
-            return who + kind;
+            var who = c.Category switch { NationalCategory.Dam => "damer", NationalCategory.Junior => "fyller högst 20 år under året", _ => "" };
+            var text = string.Join(", ", new[] { who, kind }.Where(x => x.Length > 0));
+            return text.Length == 0 ? "" : char.ToUpper(text[0]) + text[1..];
         }
 
         /// <summary>

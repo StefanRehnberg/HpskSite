@@ -200,7 +200,7 @@ function openManagerSelectionModal(fieldId, badgesId, opts) {
     const titleEl = document.getElementById('managerSelectionModalLabel');
     if (titleEl) titleEl.innerHTML = '<i class="bi bi-people"></i> ' + (managerPickerOpts && managerPickerOpts.title ? escapeHtml(managerPickerOpts.title) : 'Välj tävlingsledare');
     const selLabel = document.querySelector('#selectedManagersSection label');
-    if (selLabel) selLabel.firstChild.textContent = managerPickerOpts ? 'Vald (' : 'Valda tävlingsledare (';
+    if (selLabel) selLabel.firstChild.textContent = managerPickerOpts ? (managerPickerOpts.multi ? 'Valda (' : 'Vald (') : 'Valda tävlingsledare (';
     if (!managerPickerOpts) {
         if (fieldId) managerTarget.fieldId = fieldId;
         if (badgesId) managerTarget.badgesId = badgesId;
@@ -210,7 +210,7 @@ function openManagerSelectionModal(fieldId, badgesId, opts) {
     const fieldEl = managerPickerOpts ? null : document.getElementById(managerTarget.fieldId);
     const currentIds = fieldEl ? fieldEl.value : '';
     managerSelectionState.selectedManagerIds = managerPickerOpts
-        ? (managerPickerOpts.current > 0 ? [managerPickerOpts.current] : [])
+        ? (managerPickerOpts.multi ? (managerPickerOpts.currentIds || []).slice() : (managerPickerOpts.current > 0 ? [managerPickerOpts.current] : []))
         : currentIds
             ? currentIds.split(',').map(id => parseInt(id)).filter(id => !isNaN(id))
             : [];
@@ -456,7 +456,7 @@ function renderManagerMembersList() {
 
 // Add manager to selection
 function addManagerToSelection(memberId) {
-    if (managerPickerOpts) managerSelectionState.selectedManagerIds = [];   // enval: den nya ersätter den gamla
+    if (managerPickerOpts && !managerPickerOpts.multi) managerSelectionState.selectedManagerIds = [];   // enval: den nya ersätter den gamla
     if (!managerSelectionState.selectedManagerIds.includes(memberId)) {
         managerSelectionState.selectedManagerIds.push(memberId);
         updateSelectedManagersDisplay();
@@ -506,7 +506,7 @@ function updateSelectedManagersDisplay() {
 function saveManagerSelection() {
     if (managerPickerOpts) {
         const cb = managerPickerOpts.onSave;
-        const picked = managerSelectionState.selectedManagerIds[0] || 0;
+        const picked = managerPickerOpts.multi ? managerSelectionState.selectedManagerIds.slice() : (managerSelectionState.selectedManagerIds[0] || 0);
         bootstrap.Modal.getInstance(document.getElementById('managerSelectionModal')).hide();
         if (typeof cb === 'function') cb(picked);
         return;
