@@ -1,7 +1,7 @@
-@* Hemortens Banor: årsinställningar — fliken Hemortens på /admin-page (sajtadmin). Wireframens tavla 10.
-   Förebild: Stomprogram-fliken (år-väljare, blå Åtgärder, tabell med grå Åtgärder per rad, modal med Avbryt/Spara) och
-   Avgiftsreglerna ("Kopiera från förra året…", brickan "Gäller bara året du valt").
-   Alla datum är inställningar per år; ingen SQL behövs. Läget (Utkast · Öppen · Stängd · Publicerad) byts här, med skäl när det inte går.
+@* Hemortens Banor: årsinställningar — fliken Hemortens på /admin-page (sajtadmin). Wireframens tavla 10 (omritad 2026-12-18).
+   Samma form som Redigera tävlingen och klubbens ytor: en yta som VISAR egenskaperna, blå Åtgärder överst och modaler (Avbryt/Spara) som ändrar dem.
+   Ingen tabell med Ändra per rad. Grenflikar (Precision, Magnumprecision, Militär snabbmatch): bara en byggd gren kan ställas in.
+   Alla datum är inställningar per gren och år; ingen SQL behövs. Läget (Utkast · Öppen · Stängd · Publicerad) byts i Åtgärder, med skäl när det inte går.
    Id-prefix ns*. Knappar bär nyckel eller läge, aldrig text, i sina attribut. *@
 @await Html.PartialAsync("_HtmlEscape")
 
@@ -10,38 +10,38 @@
         <h5 class="mb-0 me-auto"><i class="bi bi-geo-alt me-2"></i>Hemortens Banor</h5>
         <label class="form-label mb-0" for="nsYear">År</label>
         <select class="form-select w-auto" id="nsYear"></select>
-        <span class="badge bg-warning-subtle text-warning-emphasis border" id="nsYearBadge">Gäller bara året du valt</span>
-        <div class="dropdown">
+        <div class="dropdown" id="nsActionsWrap">
             <button class="btn btn-primary shadow dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" id="nsActions">
                 <i class="bi bi-sliders me-1"></i>Åtgärder
             </button>
             <ul class="dropdown-menu dropdown-menu-end" style="min-width:300px" id="nsActionsMenu"></ul>
         </div>
     </div>
-    <p class="text-muted small">Alla datum är inställningar per år. Klasserna är registret, inte inställningar. Skyttarna ser sidan först när året är öppnat.</p>
+    <ul class="nav nav-tabs mb-2" id="nsDisc" role="tablist"></ul>
+    <p class="text-muted small">Datum, avgifter och läge är inställningar per gren och år. Klasserna är registret, inte inställningar. Skyttarna ser sidan först när året är öppnat.</p>
     <div id="nsBody"><div class="text-muted">Öppna fliken för att hämta året.</div></div>
 </div>
 
-@* ── Ändra en inställning ── *@
+@* ── Ändra uppgifterna (EN modal för alla fält) ── *@
 <div class="modal fade" id="nsEditModal" tabindex="-1" aria-labelledby="nsEditTitle" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="nsEditTitle">Inställning</h5>
+                <h5 class="modal-title" id="nsEditTitle">Ändra uppgifterna</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
             </div>
             <div class="modal-body">
-                <input type="hidden" id="nsEditKey" value="">
-                <div id="nsEditName" class="mb-2 d-none"><label class="form-label" for="nsName">Tävlingens namn</label><input type="text" class="form-control" id="nsName" maxlength="200" autocomplete="off"></div>
-                <div id="nsEditPeriod" class="row g-2 mb-2 d-none">
+                <div class="mb-2"><label class="form-label" for="nsName">Namn</label><input type="text" class="form-control" id="nsName" maxlength="200" autocomplete="off"></div>
+                <div class="row g-2 mb-2">
                     <div class="col-6"><label class="form-label" for="nsPeriodStart">Första dag</label><input type="text" class="form-control" id="nsPeriodStart" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD"></div>
                     <div class="col-6"><label class="form-label" for="nsPeriodEnd">Sista dag</label><input type="text" class="form-control" id="nsPeriodEnd" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD"></div>
                 </div>
-                <div id="nsEditDay" class="mb-2 d-none"><label class="form-label" for="nsDay" id="nsDayLabel">Dag</label><input type="text" class="form-control" id="nsDay" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD"><div class="form-text" id="nsDayHelp"></div></div>
-                <div id="nsEditFee" class="d-none">
-                    <div class="mb-2"><label class="form-label" for="nsFeeAmount">Avgift per start (kr)</label><input type="text" inputmode="numeric" class="form-control" id="nsFeeAmount" maxlength="5" autocomplete="off" placeholder="t.ex. 100"><div class="form-text">Skriv 0 om det inte kostar något. Lämna tomt för att inte visa någon avgift.</div></div>
-                    <div class="mb-2"><label class="form-label" for="nsFeeText">Hur avgiften betalas</label><input type="text" class="form-control" id="nsFeeText" maxlength="300" autocomplete="off" placeholder="t.ex. Betalas till klubben enligt anvisning"><div class="form-text">Visas på sidan bredvid avgiften. Avgiften betalas inte via pistol.nu.</div></div>
-                </div>
+                <div class="mb-2"><label class="form-label" for="nsRegCloses">Förbundets sista anmälningsdag</label><input type="text" class="form-control" id="nsRegCloses" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD">
+                    <div class="form-text">Sista dag då klubbarna ska ha anmält sina skyttar, klasser och lag till förbundet. Varje klubb väljer själv en tidigare sista dag på sin tävling, så att den hinner skicka in.</div></div>
+                <div class="mb-2"><label class="form-label" for="nsLastEntry">Sista inmatning</label><input type="text" class="form-control" id="nsLastEntry" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD">
+                    <div class="form-text">Sista dag då resultat kan matas in. Gäller hela dagen.</div></div>
+                <div class="mb-2"><label class="form-label" for="nsPublishOn">Resultaten publiceras</label><input type="text" class="form-control" id="nsPublishOn" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD">
+                    <div class="form-text">Listan visas för alla från och med den här dagen.</div></div>
                 <div id="nsEditResult" class="mt-2" role="status"></div>
             </div>
             <div class="modal-footer">
@@ -52,21 +52,45 @@
     </div>
 </div>
 
-@* ── Skapa året ── *@
+@* ── Ändra avgifterna ── *@
+<div class="modal fade" id="nsFeeModal" tabindex="-1" aria-labelledby="nsFeeTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="nsFeeTitle">Ändra avgifterna</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2"><label class="form-label" for="nsFeeAmount">Belopp per start (kr)</label><input type="text" inputmode="numeric" class="form-control" id="nsFeeAmount" maxlength="5" autocomplete="off" placeholder="t.ex. 100">
+                    <div class="form-text">Skriv 0 om det inte kostar något. Lämna tomt för att inte visa någon avgift.</div></div>
+                <div class="mb-2"><label class="form-label" for="nsFeeText">Avgifter, en rad per avgift</label><textarea class="form-control" id="nsFeeText" rows="4" maxlength="300" placeholder="t.ex. Per start: 100 kr"></textarea>
+                    <div class="form-text">Skytten betalar sin klubb. Klubben betalar förbundet. Texten visas på sidan. Avgiften betalas inte via pistol.nu.</div></div>
+                <div id="nsFeeResult" class="mt-2" role="status"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button>
+                <button type="button" class="btn btn-primary" id="nsFeeSave">Spara</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ── Skapa nytt år ── *@
 <div class="modal fade" id="nsCreateModal" tabindex="-1" aria-labelledby="nsCreateTitle" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="nsCreateTitle">Skapa året</h5>
+                <h5 class="modal-title" id="nsCreateTitle">Skapa nytt år</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
             </div>
             <div class="modal-body">
-                <p class="mb-2" id="nsCreateText"></p>
+                <div class="mb-2"><label class="form-label" for="nsCreateDisc">Gren</label><select class="form-select" id="nsCreateDisc"></select></div>
+                <div class="mb-2"><label class="form-label" for="nsCreateYear">År</label><select class="form-select" id="nsCreateYear"></select></div>
                 <div class="form-check d-none" id="nsCreateCopyRow">
                     <input class="form-check-input" type="checkbox" id="nsCreateCopy" checked>
-                    <label class="form-check-label" for="nsCreateCopy" id="nsCreateCopyLabel">Kopiera datumen från förra året</label>
+                    <label class="form-check-label" for="nsCreateCopy" id="nsCreateCopyLabel">Kopiera datum och avgifter från förra året</label>
                 </div>
-                <div class="form-text">Året skapas som utkast. Skyttarna ser det inte förrän du öppnar anmälan.</div>
+                <div class="form-text">Året skapas som utkast. Anmälan kan öppnas först när alla datum är satta och årets regler finns i sajten. Skyttarna ser inget förrän du öppnar anmälan.</div>
                 <div id="nsCreateResult" class="mt-2" role="status"></div>
             </div>
             <div class="modal-footer">
@@ -85,7 +109,8 @@
     const esc = s => window.hpskEsc(s == null ? '' : String(s));
     const token = () => (document.querySelector('input[name="__RequestVerificationToken"]') || {}).value || '';
     const base = '/umbraco/surface/NationalSeasonAdmin/';
-    let year = 0, data = null, loaded = false;
+    let year = 0, discipline = 'Precision', data = null, loaded = false;
+    const thisYear = new Date().getFullYear();
 
     function post(action, body) {
         return fetch(base + action, {
@@ -114,136 +139,177 @@
     function setDate(el, v) { el._typed = ''; if (el._flatpickr) { if (v) el._flatpickr.setDate(v, false); else el._flatpickr.clear(); } else el.value = v || ''; }
     const lostText = el => !!(el._typed && !el.value);
     const UNREADABLE = 'Datumet går inte att läsa. Skriv det som ÅÅÅÅ-MM-DD eller välj i kalendern.';
+    const DATE_FIELDS = ['nsPeriodStart', 'nsPeriodEnd', 'nsRegCloses', 'nsLastEntry', 'nsPublishOn'];
 
-    // Inställningarna, i wireframens ordning. key = vad modalen visar; day = vilket fält den enda dagen är.
-    const ROWS = [
-        { key: 'name', label: 'Namn' },
-        { key: 'period', label: 'Period' },
-        { key: 'registrationClosesOn', label: 'Förbundets sista anmälningsdag', day: true, help: 'Sista dag då klubbarna ska ha anmält sina skyttar, klasser och lag till förbundet. Varje klubb väljer själv en tidigare sista dag på sin tävling, så att den hinner skicka in.' },
-        { key: 'lastEntryOn', label: 'Sista inmatning', day: true, help: 'Sista dag då resultat kan matas in. Gäller hela dagen.' },
-        { key: 'publishOn', label: 'Resultaten publiceras', day: true, help: 'Listan visas för alla från och med den här dagen.' },
-        { key: 'fee', label: 'Avgift per start · text' }
-    ];
-    const TEXT_OF = { period: 'periodText', registrationClosesOn: 'registrationClosesText', lastEntryOn: 'lastEntryText', publishOn: 'publishText', fee: 'feeLineText' };
-    const valueOf = (s, r) => r.key === 'name' ? esc(s.name)
-        : (s[TEXT_OF[r.key]] ? esc(s[TEXT_OF[r.key]]) : '<span class="text-muted">' + (r.key === 'fee' ? 'Ej angiven' : 'Ej satt') + '</span>');
-
-    const rowMenu = items => '<div class="dropdown"><button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config=\'{"strategy":"fixed"}\'><i class="bi bi-sliders"></i> Åtgärder</button>'
-        + '<ul class="dropdown-menu dropdown-menu-end">' + items + '</ul></div>';
+    const alertIn = (el, msg) => { el.className = 'mt-2 alert alert-warning py-2'; el.textContent = msg; };
+    const nl2br = s => esc(s).replace(/\r?\n/g, '<br>');
 
     function load() {
         loaded = true;
         $('nsBody').innerHTML = '<div class="text-muted">Hämtar…</div>';
-        return fetch(base + 'GetNationalSeason?year=' + year, { credentials: 'same-origin' }).then(r => r.json()).then(d => {
+        return fetch(base + 'GetNationalSeason?year=' + year + '&discipline=' + encodeURIComponent(discipline), { credentials: 'same-origin' }).then(r => r.json()).then(d => {
             if (!d.success) { $('nsBody').innerHTML = '<div class="alert alert-warning">' + esc(d.message) + '</div>'; return; }
-            data = d; year = d.year;
-            const sel = $('nsYear');
-            sel.innerHTML = d.years.map(y => '<option value="' + y + '"' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('');
+            data = d; year = d.year; discipline = d.discipline;
+            $('nsYear').innerHTML = d.years.map(y => '<option value="' + y + '"' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('');
             render();
         }).catch(() => { $('nsBody').innerHTML = '<div class="alert alert-warning">Året kunde inte hämtas.</div>'; });
     }
 
+    function renderTabs() {
+        $('nsDisc').innerHTML = data.disciplines.map(d => '<li class="nav-item"><button type="button" class="nav-link' + (d.key === discipline ? ' active' : '') + '" data-ns-disc="' + esc(d.key) + '"'
+            + (d.key === discipline ? ' aria-current="page"' : '') + '>' + esc(d.name) + (d.supported ? '' : ' <span class="badge text-bg-light border ms-1">Kommer</span>') + '</button></li>').join('');
+    }
+
+    const row = (key, label, value) => '<div class="row py-2 border-bottom" data-ns-row="' + key + '"><div class="col-sm-4 col-lg-3 fw-semibold text-body-secondary">' + esc(label)
+        + '</div><div class="col-sm-8 col-lg-9">' + value + '</div></div>';
+    const unset = t => '<span class="text-muted">' + t + '</span>';
+    const gren = () => (data.disciplines.find(d => d.key === discipline) || {}).name || discipline;
+
     function render() {
+        renderTabs();
         const menu = $('nsActionsMenu');
+        $('nsActionsWrap').classList.toggle('d-none', !data.supported);
+        if (!data.supported) {
+            $('nsBody').innerHTML = '<div class="alert alert-light border" id="nsNotBuilt"><strong>' + esc(gren()) + '</strong> är inte byggd än. Inbjudan, klasser och regler saknas, så det går inte att skapa ett år. '
+                + 'Grenen läggs till när förbundets inbjudan finns. Datum och avgifter ställs in per gren och år, så den får egna datum.</div>';
+            return;
+        }
+        const createItem = '<li><button type="button" class="dropdown-item fw-semibold" data-ns="create"><i class="bi bi-plus-lg me-2"></i>Skapa nytt år…</button></li>';
         if (!data.exists) {
-            menu.innerHTML = '<li><button type="button" class="dropdown-item" data-ns="create"><i class="bi bi-plus-lg me-2"></i>Skapa ' + year + '…</button></li>';
-            $('nsBody').innerHTML = '<div class="alert alert-light border" id="nsEmpty">Hemortens Banor ' + year + ' är inte skapat. Välj <strong>Åtgärder → Skapa ' + year + '</strong>'
-                + (data.previousYear ? ' — datumen kan kopieras från ' + data.previousYear + '.' : '.') + '</div>';
+            menu.innerHTML = createItem;
+            $('nsBody').innerHTML = '<div class="alert alert-light border" id="nsEmpty">' + esc(gren()) + ' ' + year + ' är inte skapat. Välj <strong>Åtgärder → Skapa nytt år</strong>'
+                + (data.previousYear ? ' — datum och avgifter kan kopieras från ' + data.previousYear + '.' : '.') + '</div>';
             return;
         }
         const s = data.season;
-        const open = s.transitions.find(t => t.to === 'Open');
-        menu.innerHTML = '<li><h6 class="dropdown-header">' + year + '</h6></li>'
-            + (open ? '<li><button type="button" class="dropdown-item' + (open.blocked ? ' disabled' : '') + '" data-ns-status="Open"' + (open.blocked ? ' aria-disabled="true"' : '') + '><i class="bi bi-unlock me-2"></i>' + esc(open.label) + '</button>'
-                + (open.blocked ? '<div class="px-3 pb-1 small text-muted">' + esc(open.blocked) + '</div>' : '') + '</li>' : '')
+        const statusItems = s.transitions.map(t => '<li><button type="button" class="dropdown-item' + (t.blocked ? ' disabled' : '') + '" data-ns-status="' + esc(t.to) + '"' + (t.blocked ? ' aria-disabled="true"' : '') + '>' + esc(t.label) + '</button>'
+            + (t.blocked ? '<div class="px-3 pb-1 small text-muted" style="max-width:280px;white-space:normal">' + esc(t.blocked) + '</div>' : '') + '</li>').join('');
+        menu.innerHTML = '<li><h6 class="dropdown-header">' + esc(gren()) + ' ' + year + '</h6></li>'
+            + '<li><button type="button" class="dropdown-item" data-ns="edit">Ändra uppgifterna…</button></li>'
+            + '<li><button type="button" class="dropdown-item" data-ns="fee">Ändra avgifterna…</button></li>'
+            + statusItems
+            + '<li><hr class="dropdown-divider"></li>' + createItem
             + '<li><a class="dropdown-item" href="' + esc(s.address) + '" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-2"></i>Öppna sidan</a></li>';
 
-        const statusItems = s.transitions.map(t => '<li><button type="button" class="dropdown-item' + (t.blocked ? ' disabled' : '') + '" data-ns-status="' + esc(t.to) + '"' + (t.blocked ? ' aria-disabled="true"' : '') + '>' + esc(t.label) + '</button>'
-            + (t.blocked ? '<div class="px-3 pb-1 small text-muted" style="max-width:260px;white-space:normal">' + esc(t.blocked) + '</div>' : '') + '</li>').join('');
-
-        let html = '<div class="table-responsive"><table class="table align-middle" id="nsTable"><thead><tr><th>Inställning</th><th>Värde</th><th class="text-end"><span class="d-none d-md-inline">Åtgärder</span><span class="visually-hidden d-md-none">Åtgärder</span></th></tr></thead><tbody>'
-            + '<tr><td>Adress</td><td><code class="text-break">' + esc(s.address) + '</code></td><td></td></tr>'
-            + '<tr data-ns-row="status"><td>Läge</td><td><span class="badge text-bg-' + (s.status === 'Open' ? 'success' : s.status === 'Draft' ? 'secondary' : 'info') + '" id="nsStatus">' + esc(s.statusLabel) + '</span> <span class="text-muted small d-none d-md-inline">(Utkast · Öppen · Stängd · Publicerad)</span></td>'
-            + '<td class="text-end">' + rowMenu(statusItems) + '</td></tr>'
-            + ROWS.map(r => '<tr data-ns-row="' + r.key + '"><td>' + esc(r.label) + '</td><td>' + valueOf(s, r) + '</td><td class="text-end">'
-                + rowMenu('<li><button type="button" class="dropdown-item" data-ns-edit="' + r.key + '">Ändra…</button></li>') + '</td></tr>').join('')
-            + '</tbody></table></div>';
-        html += '<p class="small text-muted mb-1" id="nsCounts">' + s.entries + ' anmälda skyttar · ' + s.hostsClaimed + ' klubbar har valts som värd · ' + s.hostsWithCompetition + ' har skapat sin tävling.</p>';
+        const badgeCls = s.status === 'Open' ? 'success' : s.status === 'Draft' ? 'secondary' : 'info';
+        const fees = (s.feeText || '').trim();
+        const amount = s.feePerStart == null ? unset('Ej angiven') : (s.feePerStart === 0 ? 'Ingen avgift' : esc(s.feePerStart) + ' kr');
+        let html = '<div id="nsProps">'
+            + row('name', 'Namn', esc(s.name))
+            + row('address', 'Adress', '<code class="text-break">' + esc(s.address) + '</code>')
+            + row('status', 'Läge', '<span class="badge text-bg-' + badgeCls + '" id="nsStatus">' + esc(s.statusLabel) + '</span> <span class="text-muted small d-none d-md-inline">(Utkast · Öppen · Stängd · Publicerad)</span>')
+            + row('period', 'Period', s.periodText ? esc(s.periodText) : unset('Ej satt'))
+            + row('registrationClosesOn', 'Förbundets sista anmälningsdag', s.registrationClosesText ? esc(s.registrationClosesText) : unset('Ej satt'))
+            + row('lastEntryOn', 'Sista inmatning', s.lastEntryText ? esc(s.lastEntryText) : unset('Ej satt'))
+            + row('publishOn', 'Resultaten publiceras', s.publishText ? esc(s.publishText) : unset('Ej satt'))
+            + row('fee', 'Avgifter', fees ? nl2br(fees) : unset('Ej angivna'))
+            + row('feeAmount', 'Belopp per start', amount)
+            + row('mirrors', 'Speglar som ska skickas in', s.rulesReady
+                ? 'Enligt ' + esc(s.rulesYear) + ' års regler <span class="text-muted small">(poänggränser per klass, se <a href="' + esc(s.address) + 'regler/#speglar" target="_blank" rel="noopener">Regler &amp; klasser</a>)</span>'
+                : unset('Reglerna för ' + esc(s.rulesYear) + ' är inte inlagda i sajten än'))
+            + row('counts', 'Anmälda', '<span id="nsCounts">' + s.entries + ' skyttar · ' + s.hostsClaimed + ' klubbar · ' + s.hostsWithCompetition + ' har skapat sin tävling</span>')
+            + '</div>';
         const w = data.hostsWithoutCompetition || [];
-        if (w.length) html += '<div class="alert alert-warning py-2 mt-2 mb-0" id="nsNeedsAction"><strong>Behöver åtgärd:</strong> ' + w.length + (w.length === 1 ? ' klubb har' : ' klubbar har') + ' skyttar som tävlar för sig men ännu ingen tävling: '
+        if (w.length) html += '<div class="alert alert-warning py-2 mt-3 mb-0" id="nsNeedsAction"><strong>Behöver åtgärd:</strong> ' + w.length + (w.length === 1 ? ' klubb har' : ' klubbar har') + ' skyttar men ännu ingen tävling: '
             + w.map(c => esc(c.name)).join(', ') + '. Be klubbens administratör att öppna sidan; klubbar utan administratör kan använda <em>Be om adminrättigheter</em>.</div>';
         $('nsBody').innerHTML = html;
     }
 
-    // ── Skapa året ──
-    function openCreate() {
-        $('nsCreateTitle').textContent = 'Skapa ' + year;
-        $('nsCreateText').textContent = 'Skapa Hemortens Banor ' + year + '.';
-        $('nsCreateResult').innerHTML = '';
-        const row = $('nsCreateCopyRow');
-        row.classList.toggle('d-none', !data.previousYear);
-        $('nsCreateCopyLabel').textContent = 'Kopiera datumen från ' + data.previousYear + ' (flyttas ett år fram)';
+    // ── Skapa nytt år ──
+    let createExisting = [];
+    function fillCreateYears(preferred) {
+        const free = [thisYear, thisYear + 1, thisYear + 2, thisYear + 3].filter(y => !createExisting.includes(y));
+        $('nsCreateYear').innerHTML = free.map(y => '<option value="' + y + '"' + (y === preferred ? ' selected' : '') + '>' + y + '</option>').join('');
+        if (!free.includes(preferred) && free.length) $('nsCreateYear').value = String(free[0]);
+        updateCopy();
+    }
+    // Förvalet: året efter det senaste som finns (där förra årets datum kan kopieras), annars det första lediga.
+    const nextYearAfter = existing => { const latest = Math.max(0, ...existing); return latest ? latest + 1 : thisYear; };
+    function updateCopy() {
+        const y = +$('nsCreateYear').value, prev = Math.max(0, ...createExisting.filter(e => e < y));
+        $('nsCreateCopyRow').classList.toggle('d-none', !prev);
+        if (prev) $('nsCreateCopyLabel').textContent = 'Kopiera datum och avgifter från ' + prev + ' (datumen flyttas ett år fram)';
         $('nsCreateCopy').checked = true;
+    }
+    function openCreate() {
+        $('nsCreateResult').innerHTML = '';
+        $('nsCreateDisc').innerHTML = data.disciplines.map(d => '<option value="' + esc(d.key) + '"' + (d.key === discipline ? ' selected' : '') + (d.supported ? '' : ' disabled') + '>' + esc(d.name) + (d.supported ? '' : ' (kommer)') + '</option>').join('');
+        createExisting = data.existingYears || [];
+        fillCreateYears(nextYearAfter(createExisting));
         bootstrap.Modal.getOrCreateInstance($('nsCreateModal')).show();
     }
+    $('nsCreateDisc').addEventListener('change', () => {
+        fetch(base + 'GetNationalSeason?year=' + $('nsCreateYear').value + '&discipline=' + encodeURIComponent($('nsCreateDisc').value), { credentials: 'same-origin' }).then(r => r.json())
+            .then(d => { createExisting = d.existingYears || []; fillCreateYears(+$('nsCreateYear').value); });
+    });
+    $('nsCreateYear').addEventListener('change', updateCopy);
     $('nsCreateSave').addEventListener('click', () => {
-        const res = $('nsCreateResult');
-        post('CreateNationalSeason', { year: year, copyPrevious: $('nsCreateCopy').checked && !!data.previousYear ? 'true' : 'false' }).then(r => {
-            if (!r.success) { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = r.message || 'Kunde inte skapas.'; return; }
+        const res = $('nsCreateResult'), y = +$('nsCreateYear').value, d = $('nsCreateDisc').value;
+        if (!y) { alertIn(res, 'Det finns inget år att skapa för den grenen.'); return; }
+        const copy = !$('nsCreateCopyRow').classList.contains('d-none') && $('nsCreateCopy').checked;
+        post('CreateNationalSeason', { year: y, discipline: d, copyPrevious: copy ? 'true' : 'false' }).then(r => {
+            if (!r.success) { alertIn(res, r.message || 'Kunde inte skapas.'); return; }
             bootstrap.Modal.getOrCreateInstance($('nsCreateModal')).hide();
-            load();
-        }).catch(() => { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = 'Kunde inte skapas — försök igen.'; });
+            year = y; discipline = d; load();
+        }).catch(() => alertIn(res, 'Kunde inte skapas — försök igen.'));
     });
 
-    // ── Ändra en inställning ──
-    function openEdit(key) {
-        const s = data.season, row = ROWS.find(r => r.key === key);
+    // ── Ändra uppgifterna / avgifterna: alla sparas vid varje ändring, det modalen inte visar skickas med som det är ──
+    function bodyWith(over) {
+        const s = data.season;
+        return Object.assign({ year: year, discipline: discipline, name: s.name, periodStart: s.periodStart || '', periodEnd: s.periodEnd || '',
+            registrationClosesOn: s.registrationClosesOn || '', lastEntryOn: s.lastEntryOn || '', publishOn: s.publishOn || '',
+            feePerStart: s.feePerStart == null ? '' : String(s.feePerStart), feeText: s.feeText || '' }, over);
+    }
+    function openEdit() {
+        const s = data.season;
         ensureFlatpickr().then(() => {
-            ['nsPeriodStart', 'nsPeriodEnd', 'nsDay'].forEach(id => datePicker($(id)));
-            $('nsEditKey').value = key;
-            $('nsEditTitle').textContent = row.label;
-            $('nsEditName').classList.toggle('d-none', key !== 'name');
-            $('nsEditPeriod').classList.toggle('d-none', key !== 'period');
-            $('nsEditDay').classList.toggle('d-none', !row.day);
-            $('nsEditFee').classList.toggle('d-none', key !== 'fee');
-            $('nsFeeAmount').value = s.feePerStart == null ? '' : s.feePerStart; $('nsFeeText').value = s.feeText || '';
+            DATE_FIELDS.forEach(id => datePicker($(id)));
+            $('nsEditTitle').textContent = 'Ändra uppgifterna · ' + gren() + ' ' + year;
             $('nsName').value = s.name || '';
             setDate($('nsPeriodStart'), s.periodStart); setDate($('nsPeriodEnd'), s.periodEnd);
-            if (row.day) { $('nsDayLabel').textContent = row.label; $('nsDayHelp').textContent = row.help; setDate($('nsDay'), s[key]); }
+            setDate($('nsRegCloses'), s.registrationClosesOn); setDate($('nsLastEntry'), s.lastEntryOn); setDate($('nsPublishOn'), s.publishOn);
             $('nsEditResult').innerHTML = '';
             bootstrap.Modal.getOrCreateInstance($('nsEditModal')).show();
         });
     }
     $('nsEditSave').addEventListener('click', () => {
-        const s = data.season, key = $('nsEditKey').value, res = $('nsEditResult');
-        const fields = key === 'period' ? ['nsPeriodStart', 'nsPeriodEnd'] : ROWS.find(r => r.key === key).day ? ['nsDay'] : [];
-        if (fields.some(id => lostText($(id)))) { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = UNREADABLE; return; }
-        // Alla fem sparas vid varje ändring — det modalen inte visar skickas med som det är.
-        const body = { year: year, name: s.name, periodStart: s.periodStart || '', periodEnd: s.periodEnd || '',
-            registrationClosesOn: s.registrationClosesOn || '', lastEntryOn: s.lastEntryOn || '', publishOn: s.publishOn || '',
-            feePerStart: s.feePerStart == null ? '' : String(s.feePerStart), feeText: s.feeText || '' };
-        if (key === 'name') body.name = $('nsName').value;
-        else if (key === 'fee') { body.feePerStart = $('nsFeeAmount').value; body.feeText = $('nsFeeText').value; }
-        else if (key === 'period') { body.periodStart = $('nsPeriodStart').value; body.periodEnd = $('nsPeriodEnd').value; }
-        else body[key] = $('nsDay').value;
-        post('SaveNationalSeason', body).then(r => {
-            if (!r.success) { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = r.message || 'Kunde inte sparas.'; return; }
+        const res = $('nsEditResult');
+        if (DATE_FIELDS.some(id => lostText($(id)))) { alertIn(res, UNREADABLE); return; }
+        post('SaveNationalSeason', bodyWith({ name: $('nsName').value, periodStart: $('nsPeriodStart').value, periodEnd: $('nsPeriodEnd').value,
+            registrationClosesOn: $('nsRegCloses').value, lastEntryOn: $('nsLastEntry').value, publishOn: $('nsPublishOn').value })).then(r => {
+            if (!r.success) { alertIn(res, r.message || 'Kunde inte sparas.'); return; }
             bootstrap.Modal.getOrCreateInstance($('nsEditModal')).hide();
             load();
-        }).catch(() => { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = 'Kunde inte sparas — försök igen.'; });
+        }).catch(() => alertIn(res, 'Kunde inte sparas — försök igen.'));
+    });
+    function openFee() {
+        const s = data.season;
+        $('nsFeeTitle').textContent = 'Ändra avgifterna · ' + gren() + ' ' + year;
+        $('nsFeeAmount').value = s.feePerStart == null ? '' : s.feePerStart; $('nsFeeText').value = s.feeText || '';
+        $('nsFeeResult').innerHTML = '';
+        bootstrap.Modal.getOrCreateInstance($('nsFeeModal')).show();
+    }
+    $('nsFeeSave').addEventListener('click', () => {
+        const res = $('nsFeeResult');
+        post('SaveNationalSeason', bodyWith({ feePerStart: $('nsFeeAmount').value, feeText: $('nsFeeText').value })).then(r => {
+            if (!r.success) { alertIn(res, r.message || 'Kunde inte sparas.'); return; }
+            bootstrap.Modal.getOrCreateInstance($('nsFeeModal')).hide();
+            load();
+        }).catch(() => alertIn(res, 'Kunde inte sparas — försök igen.'));
     });
 
     // ── Klick ──
     $('nsYear').addEventListener('change', () => { year = +$('nsYear').value; load(); });
     $('nsPanel').addEventListener('click', e => {
+        const tab = e.target.closest('[data-ns-disc]');
+        if (tab) { if (tab.dataset.nsDisc !== discipline) { discipline = tab.dataset.nsDisc; load(); } return; }
         const a = e.target.closest('[data-ns]');
-        if (a) { if (a.dataset.ns === 'create') openCreate(); return; }
-        const ed = e.target.closest('[data-ns-edit]');
-        if (ed) { openEdit(ed.dataset.nsEdit); return; }
+        if (a) { ({ create: openCreate, edit: openEdit, fee: openFee })[a.dataset.ns](); return; }
         const st = e.target.closest('[data-ns-status]');
         if (st) {
             if (st.classList.contains('disabled')) { e.preventDefault(); return; }
-            post('SetNationalSeasonStatus', { year: year, to: st.dataset.nsStatus }).then(r => {
+            post('SetNationalSeasonStatus', { year: year, discipline: discipline, to: st.dataset.nsStatus }).then(r => {
                 if (!r.success) { showError(r.message); return; }
                 load();
             });

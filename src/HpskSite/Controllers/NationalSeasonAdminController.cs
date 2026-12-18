@@ -21,7 +21,6 @@ namespace HpskSite.Controllers
     /// </summary>
     public class NationalSeasonAdminController : SurfaceController
     {
-        private const string Discipline = "Precision";
         private readonly IScopeProvider _scopes;
         private readonly AdminAuthorizationService _auth;
         private readonly ClubService _clubs;
@@ -43,6 +42,18 @@ namespace HpskSite.Controllers
 
         private static string? Iso(DateTime? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+        /// <summary>
+        /// Grenens nyckel ur anropet (utelämnad = Precision, som förut). Bara en BYGGD gren går att skapa och ändra: Magnumprecision och Militär snabbmatch
+        /// visas som flikar men har ingen anmälan, inga klasser och inga regler än (en rad för dem hade gett en tom gren på landningssidan).
+        /// </summary>
+        private static string? BuiltDiscipline(string? key)
+        {
+            var d = string.IsNullOrWhiteSpace(key) ? NationalDisciplines.Precision : NationalDisciplines.ByKey(key);
+            return d is { Supported: true } ? d.Key : null;
+        }
+
+        private const string NotBuilt = "Den grenen är inte byggd än: inbjudan, klasser och regler saknas.";
+
         /// <summary>Ett års inställningar som klienten ritar dem. Datum som ISO-dagar och som läsbar text.</summary>
         private object Dto(NationalSeasonSummary s, int? previousYear)
         {
@@ -59,6 +70,7 @@ namespace HpskSite.Controllers
                 registrationClosesOn = Iso(n.RegistrationClosesAt), lastEntryOn = Iso(n.LastEntryAt), publishOn = Iso(n.PublishAt),
                 periodText = n.PeriodStart is DateTime a && n.PeriodEnd is DateTime b ? $"{a.ToString("d MMM", Sv).Replace(".", "")} – {Long(b)}" : null,
                 registrationClosesText = Long(n.RegistrationClosesAt), lastEntryText = Long(n.LastEntryAt), publishText = Long(n.PublishAt),
+                discipline = n.Discipline, rulesYear = n.RulesYear, rulesReady = HpskSite.Models.NationalRules.For(n.RulesYear) != null,
                 feePerStart = n.FeePerStart, feeText = n.FeeText,
                 feeLineText = n.FeePerStart == null ? null : NationalSeasonRules.FeeLine(n.FeePerStart) + (string.IsNullOrWhiteSpace(n.FeeText) ? "" : " · " + n.FeeText),
                 entries = s.Entries, hostsClaimed = s.HostsClaimed, hostsWithCompetition = s.HostsWithCompetition,
@@ -81,9 +93,18 @@ namespace HpskSite.Controllers
 
         [HttpGet]
         [InCodeAuth("sajtadmin: IsCurrentUserAdminAsync")]
-        public async Task<IActionResult> GetNationalSeason(int year)
+        public async Task<IActionResult> GetNationalSeason(int year, string? discipline = null)
         {
             if (!await _auth.IsCurrentUserAdminAsync()) return Fail("Bara sajtadministratören ställer in Hemortens.");
+            // Grenflikarna: alla tre grenar, men bara de byggda går att ställa in.
+            var tabs = NationalDisciplines.All.Select(d => new { key = d.Key, name = d.Name, supported = d.Supported }).ToList();
+            var shown = string.IsNullOrWhiteSpace(discipline) ? NationalDisciplines.Precision : NationalDisciplines.ByKey(discipline);
+            if (shown == null) return Fail("Okänd gren.");
+            var thisYear0 = DateTime.Today.Year;
+            if (!shown.Supported)
+                return Json(new { success = true, discipline = shown.Key, disciplines = tabs, supported = false, year = NationalSeasonRules.YearInRange(year) ? year : thisYear0 + 1,
+                    years = new[] { thisYear0 + 1, thisYear0 }, exists = false, season = (object?)null, previousYear = (int?)null, hostsWithoutCompetition = (object?)null });
+            var Discipline = shown.Key;
             using var scope = _scopes.CreateScope();
             var years = NationalSeasonRows.Years(scope.Database, Discipline).ToList();
             var thisYear = DateTime.Today.Year;
@@ -104,16 +125,17 @@ namespace HpskSite.Controllers
             scope.Complete();
             // Valbara år: de som finns + innevarande och nästa (så att nästa år går att skapa).
             var choices = years.Concat(new[] { thisYear, thisYear + 1 }).Distinct().OrderByDescending(y => y).ToList();
-            return Json(new { success = true, year, years = choices, exists = s != null, season = s == null ? null : Dto(s, prev > 0 ? prev : null), previousYear = prev > 0 ? prev : (int?)null, hostsWithoutCompetition = hostsOpen });
+            return Json(new { success = true, discipline = Discipline, disciplines = tabs, supported = true, year, years = choices, existingYears = years, exists = s != null, season = s == null ? null : Dto(s, prev > 0 ? prev : null), previousYear = prev > 0 ? prev : (int?)null, hostsWithoutCompetition = hostsOpen });
         }
 
         /// <summary>Skapar året som utkast, med förra årets datum flyttade ett år fram när <paramref name="copyPrevious"/> är satt.</summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
         [InCodeAuth("sajtadmin: IsCurrentUserAdminAsync")]
-        public async Task<IActionResult> CreateNationalSeason(int year, bool copyPrevious)
+        public async Task<IActionResult> CreateNationalSeason(int year, bool copyPrevious, string? discipline = null)
         {
             if (!await _auth.IsCurrentUserAdminAsync()) return Fail("Bara sajtadministratören ställer in Hemortens.");
+            if (BuiltDiscipline(discipline) is not { } Discipline) return Fail(NotBuilt);
             if (!NationalSeasonRules.YearInRange(year)) return Fail("Året är inte giltigt.");
             using var scope = _scopes.CreateScope();
             NationalCompetitionInfo? from = null;
@@ -134,9 +156,10 @@ namespace HpskSite.Controllers
         [ValidateAntiForgeryToken]
         [InCodeAuth("sajtadmin: IsCurrentUserAdminAsync")]
         public async Task<IActionResult> SaveNationalSeason(int year, string? name, string? periodStart, string? periodEnd,
-            string? registrationClosesOn, string? lastEntryOn, string? publishOn, string? feePerStart = null, string? feeText = null)
+            string? registrationClosesOn, string? lastEntryOn, string? publishOn, string? feePerStart = null, string? feeText = null, string? discipline = null)
         {
             if (!await _auth.IsCurrentUserAdminAsync()) return Fail("Bara sajtadministratören ställer in Hemortens.");
+            if (BuiltDiscipline(discipline) is not { } Discipline) return Fail(NotBuilt);
             // Ett ifyllt datum som inte går att läsa vägras — annars blir det tyst inget datum.
             foreach (var (label, raw) in new[] { ("Periodens början", periodStart), ("Periodens slut", periodEnd), ("Anmälan stänger", registrationClosesOn), ("Sista inmatning", lastEntryOn), ("Resultaten publiceras", publishOn) })
                 if (!string.IsNullOrWhiteSpace(raw) && Day(raw) == null) return Fail($"{label}: datumet går inte att läsa (skriv ÅÅÅÅ-MM-DD).");
@@ -185,9 +208,10 @@ namespace HpskSite.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [InCodeAuth("sajtadmin: IsCurrentUserAdminAsync")]
-        public async Task<IActionResult> SetNationalSeasonStatus(int year, string? to)
+        public async Task<IActionResult> SetNationalSeasonStatus(int year, string? to, string? discipline = null)
         {
             if (!await _auth.IsCurrentUserAdminAsync()) return Fail("Bara sajtadministratören ställer in Hemortens.");
+            if (BuiltDiscipline(discipline) is not { } Discipline) return Fail(NotBuilt);
             if (to is not (NationalSeasonRules.Draft or NationalSeasonRules.Open or NationalSeasonRules.Closed or NationalSeasonRules.Published)) return Fail("Okänt läge.");
             using var scope = _scopes.CreateScope();
             var s = NationalSeasonRows.Summary(scope.Database, Discipline, year);
