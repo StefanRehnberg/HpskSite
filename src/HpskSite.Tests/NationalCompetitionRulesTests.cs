@@ -38,13 +38,13 @@ namespace HpskSite.Tests
             var c = Dirty(1);
             NationalCompetitionRules.Normalize(c, new DateTime(2027, 3, 1), new DateTime(2027, 5, 31));
 
-            Assert.Null(c.RegistrationFee);
+            Assert.Equal("100", c.RegistrationFee);   // avgiften (förbundets + klubbens påslag) och Swish är klubbens betalfält, rörs inte
             Assert.Null(c.JuniorRegistrationFee);
             Assert.Null(c.TeamRegistrationFee);
             Assert.Null(c.StafettRegistrationFee);
             Assert.Null(c.SubCompetitionFee);
             Assert.Null(c.SubCompetitionFeeMode);
-            Assert.Null(c.SwishNumber);
+            Assert.Equal("123", c.SwishNumber);
             Assert.False(c.IsAwardingStandardMedals);
             Assert.Null(c.CompetitionScope);
             Assert.Null(c.MedalGroupingMode);
@@ -88,7 +88,8 @@ namespace HpskSite.Tests
             Assert.Equal(2, n.NationalSeasonId);
             Assert.Equal(4, n.NationalOccasionNo);
             Assert.Equal(7, n.ClubId);
-            Assert.Null(n.RegistrationFee);
+            Assert.Equal("100", n.RegistrationFee);
+            Assert.Null(n.TeamRegistrationFee);
             Assert.True(n.AllowSelfReporting);
         }
 
@@ -115,7 +116,8 @@ namespace HpskSite.Tests
                 ["allowTeams"] = true, ["mergeConfig"] = "x", ["swishNumber"] = "0701234567", ["competitionType"] = "Fält",
             };
             var removed = NationalCompetitionRules.RestrictFormFields(fields);
-            Assert.Equal(11, fields.Count);
+            Assert.Equal(12, fields.Count);   // de elva förra + klubbens Swish
+            Assert.True(fields.ContainsKey("swishNumber"));
             Assert.Contains("registrationOpenDate", removed);
             Assert.All(fields.Keys, k => Assert.Contains(k, NationalCompetitionRules.HostFormFields));
             Assert.Contains("registrationFee", removed);

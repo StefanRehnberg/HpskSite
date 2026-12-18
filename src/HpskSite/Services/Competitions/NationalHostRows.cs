@@ -85,6 +85,36 @@ IF NOT EXISTS (SELECT 1 FROM dbo.NationalClubHost WITH (UPDLOCK, HOLDLOCK) WHERE
             return db.ExecuteScalar<int>("SELECT DefaultCompetitionId FROM dbo.NationalClubHost WHERE NationalId = @0 AND ClubId = @1", nationalId, clubId);
         }
 
+        /// <summary>Klubbens påslag per start (hela kronor) i den nationella tävlingen. 0 = inget (raden saknas eller är tom).</summary>
+        public static int Surcharge(IDatabase db, int nationalId, int clubId) =>
+            db.ExecuteScalar<int?>("SELECT ClubSurcharge FROM dbo.NationalClubHost WHERE NationalId = @0 AND ClubId = @1", nationalId, clubId) ?? 0;
+
+        /// <summary>Alla klubbars påslag i en nationell tävling (klubb → belopp), bara klubbar med ett påslag.</summary>
+        public static IReadOnlyDictionary<int, int> Surcharges(IDatabase db, int nationalId) =>
+            db.Fetch<SurchargeRow>("SELECT ClubId, ClubSurcharge AS Amount FROM dbo.NationalClubHost WHERE NationalId = @0 AND ClubSurcharge > 0", nationalId)
+                .ToDictionary(r => r.ClubId, r => r.Amount);
+
+        private sealed class SurchargeRow { public int ClubId { get; set; } public int Amount { get; set; } }
+
+        /// <summary>
+        /// Klubbens starter i den nationella tävlingen: en start per skytt och vapengrupp, hos klubbens alla värdtävlingar (tillfällen).
+        /// Det är vad klubben betalar förbundet för (× förbundets avgift).
+        /// </summary>
+        public static int ClubStarts(IDatabase db, int nationalId, int clubId) => db.ExecuteScalar<int>(@"
+SELECT COUNT(*) FROM dbo.NationalStart s
+WHERE s.NationalId = @0
+  AND s.HostCompetitionId IN (SELECT c.Id FROM dbo.Competition c WHERE c.NationalSeasonId = @0 AND c.ClubId = @1)   -- competition-sql-ok: värdtävlingar är aldrig utkast
+", nationalId, clubId);
+
+        /// <summary>Sätter klubbens påslag (0 = inget). Raden skapas om den saknas. Svarar det tidigare påslaget.</summary>
+        public static int SetSurcharge(IDatabase db, int nationalId, int clubId, int amount)
+        {
+            ClaimHost(db, nationalId, clubId);
+            var before = Surcharge(db, nationalId, clubId);
+            db.Execute("UPDATE dbo.NationalClubHost SET ClubSurcharge = @2 WHERE NationalId = @0 AND ClubId = @1", nationalId, clubId, amount > 0 ? amount : (int?)null);
+            return before;
+        }
+
         public static void MarkCreating(IDatabase db, int nationalId, int clubId) =>
             db.Execute("UPDATE dbo.NationalClubHost SET CreatingAt = SYSDATETIME() WHERE NationalId = @0 AND ClubId = @1", nationalId, clubId);
 

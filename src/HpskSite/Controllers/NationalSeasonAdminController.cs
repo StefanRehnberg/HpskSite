@@ -194,7 +194,17 @@ namespace HpskSite.Controllers
             }
             var ok = NationalSeasonRows.Update(scope.Database, s.Info.Id, cleanName, input);
             scope.Complete();
-            return ok ? Json(new { success = true }) : Fail("Året kunde inte sparas.");
+            if (!ok) return Fail("Året kunde inte sparas.");
+            // Klubbarnas värdtävlingar får årets avgift (förbundets avgift + varje klubbs påslag). Körs vid varje sparning och är idempotent:
+            // en värdtävling som redan har rätt belopp skrivs inte, och en som skapades före avgiften rättas. Ett fel här rullar inte tillbaka året.
+            var synced = 0;
+            try { synced = HttpContext.RequestServices.GetRequiredService<NationalHostService>().SyncFees(s.Info.Id); }
+            catch (Exception ex) when (ex is not CompetitionWriteFrozenException)
+            {
+                _logger.LogError(ex, "Hemortens {Year}: året sparades men avgiften kunde inte läggas på klubbarnas tävlingar", year);
+                return Json(new { success = true, warning = "Året sparades, men avgiften kunde inte läggas på alla klubbars tävlingar. Spara igen." });
+            }
+            return Json(new { success = true, clubsUpdated = synced });
         }
 
         private static NationalCompetitionInfo ApplyInput(NationalCompetitionInfo n, NationalSeasonInput i) => new()

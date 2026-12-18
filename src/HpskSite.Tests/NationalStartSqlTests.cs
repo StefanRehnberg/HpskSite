@@ -67,6 +67,37 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalSeasonId);
         }
 
         [SqlFact]
+        public void Klubbens_paslag_sparas_per_klubb_och_klubbens_starter_raknas_over_alla_tillfallen()
+        {
+            using var f = new SiteSqlFixture();
+            const int nat = 2147480611, club = 2147480612, otherClub = 2147480613;
+            Assert.Equal(0, HpskSite.Services.Competitions.NationalHostRows.Surcharge(f.Db, nat, club));   // ingen rad = inget påslag
+
+            Assert.Equal(0, HpskSite.Services.Competitions.NationalHostRows.SetSurcharge(f.Db, nat, club, 30));   // svarar det tidigare påslaget
+            Assert.Equal(30, HpskSite.Services.Competitions.NationalHostRows.Surcharge(f.Db, nat, club));
+            Assert.Equal(0, HpskSite.Services.Competitions.NationalHostRows.Surcharge(f.Db, nat, otherClub));   // en annan klubbs påslag är inte detta
+            Assert.Equal(30, HpskSite.Services.Competitions.NationalHostRows.SetSurcharge(f.Db, nat, club, 0));
+            Assert.Equal(0, HpskSite.Services.Competitions.NationalHostRows.Surcharge(f.Db, nat, club));
+            Assert.Empty(HpskSite.Services.Competitions.NationalHostRows.Surcharges(f.Db, nat));   // 0 lagras som NULL och räknas inte
+
+            // Klubbens starter: en per skytt och vapengrupp, hos klubbens alla tillfällen, aldrig en annan klubbs.
+            var occasion1 = NewHost(f, nat, club, 1);
+            var occasion2 = NewHost(f, nat, club, 2);
+            var foreign = NewHost(f, nat, otherClub, 1);
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, occasion1, Member, new[] { "RT_C_2" });
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, occasion2, Member, new[] { "RT_B_3" });
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, foreign, Member + 1, new[] { "RT_C_2" });
+            Assert.Equal(2, HpskSite.Services.Competitions.NationalHostRows.ClubStarts(f.Db, nat, club));
+            Assert.Equal(1, HpskSite.Services.Competitions.NationalHostRows.ClubStarts(f.Db, nat, otherClub));
+            Assert.Equal(200, HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(2, 100));   // 2 × förbundets 100 kr, påslaget ingår inte
+        }
+
+        private static int NewHost(SiteSqlFixture f, int nationalId, int clubId, int occasion) => f.Db.ExecuteScalar<int>(@"
+INSERT INTO dbo.Competition ([Key], Name, CreateDate, UpdateDate, ClubId, NationalSeasonId, NationalOccasionNo)
+VALUES (NEWID(), 'ZZ NationalFee-prov', SYSDATETIME(), SYSDATETIME(), @0, @1, @2);
+SELECT CAST(SCOPE_IDENTITY() AS int);", clubId, nationalId, occasion);
+
+        [SqlFact]
         public void Flytt_starter_klass_och_lasning_laser_ratt_rader()
         {
             using var f = new SiteSqlFixture();

@@ -129,6 +129,12 @@
         const c = s.cardCheck;
         if (!c) return '';
         let h = '';
+        // Skytten har betalat klubben. Klubben betalar förbundet en klumpsumma för sina starter: bara förbundets avgift, aldrig klubbens påslag.
+        if (c.payable && c.payable.starts > 0) {
+            h += '<div class="ns-note"><i class="bi bi-cash-coin me-1"></i><b>Att betala till förbundet: ' + c.payable.amount + ' kr</b> ('
+                + c.payable.starts + (c.payable.starts === 1 ? ' start' : ' starter') + ' × ' + c.payable.feePerStart + ' kr). '
+                + 'Det är förbundets avgift. Klubbens eget påslag ingår inte. Betala förbundet enligt deras anvisning; det görs inte via pistol.nu.</div>';
+        }
         if ((c.rejected || []).length) {
             h += '<div class="alert alert-danger py-2 px-3 mt-3 mb-0" role="alert"><div class="fw-semibold mb-1"><i class="bi bi-exclamation-octagon me-1"></i>Att rätta ('
                 + c.rejected.length + ')</div><ul class="mb-1 ps-3">'

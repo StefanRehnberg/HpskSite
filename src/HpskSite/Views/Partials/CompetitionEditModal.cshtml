@@ -806,7 +806,19 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                         <div id="edit_nationalCheckerMsg" class="small text-danger mt-1" role="alert"></div>
                     </div>
 
-                    <div class="mb-3 hpsk-nat-hide-item">
+                    @* Hemortens Banor: skytten betalar KLUBBEN. Förbundets avgift (årets inställning) kan klubben inte ändra, men klubben
+                       får lägga på ett eget belopp. Påslaget är INTE ett name-fält (det skickas av hpskEditSave bara för en värdtävling). *@
+                    <div class="mb-3 d-none" id="edit_nationalFeeBox">
+                        <div class="fw-semibold mb-1">Avgift till klubben</div>
+                        <div class="small mb-2" id="edit_nationalFeeBase"></div>
+                        <label for="edit_nationalSurchargeInput" class="form-label">Klubbens påslag per start (kr)</label>
+                        <input type="number" class="form-control" id="edit_nationalSurchargeInput" min="0" max="1000" step="1" inputmode="numeric" placeholder="0" style="max-width:10rem">
+                        <div class="form-text">Valfritt. Läggs ovanpå förbundets avgift och visas för skytten som klubbens. Det du tar in utöver förbundets avgift stannar hos klubben:
+                            klubben betalar förbundet bara förbundets avgift per start.</div>
+                        <div class="small mt-2" id="edit_nationalFeeSummary" role="status"></div>
+                    </div>
+
+                    <div class="mb-3">
                         <label for="edit_swishNumber" class="form-label">Swish-nummer</label>
                         <div class="input-group">
                             <input type="text" class="form-control" id="edit_swishNumber" name="swishNumber" value="@swishNumber"
@@ -1462,8 +1474,21 @@ function hpskEditApplyNationalMode(competition) {
     if (closeLbl && closeLbl.firstChild && closeLbl.firstChild.nodeType === 3) closeLbl.firstChild.nodeValue = isNational ? 'Klubbens sista anmälningsdag ' : 'Anmälan stänger ';
     var card = document.getElementById('edit_nationalClassesCard');
     var list = document.getElementById('edit_nationalClassesList');
-    var ledning = document.querySelector('#competitionEditModal .hpsk-section[data-title="Tävlingsledning & Betalning"], #competitionEditModal .hpsk-section[data-title="Tävlingsledning"]');
-    if (ledning) ledning.setAttribute('data-title', isNational ? 'Tävlingsledning' : 'Tävlingsledning & Betalning');
+    // Avgift till klubben (Hemortens): förbundets del visas som text, klubben skriver bara sitt påslag.
+    var feeBox = document.getElementById('edit_nationalFeeBox');
+    if (feeBox) {
+        var nf = isNational && competition ? competition.nationalFee : null;
+        feeBox.classList.toggle('d-none', !nf);
+        window._hpskEditNatFee = nf || null;
+        if (nf) {
+            var lines = (nf.feeLines || []).map(function (l) { return escapeHtml(l); });
+            document.getElementById('edit_nationalFeeBase').innerHTML = nf.feePerStart == null
+                ? 'Förbundets avgift är inte angiven för året ännu. Skytten betalar då ingen avgift till klubben via anmälan.'
+                : 'Förbundets avgift: <strong>' + nf.feePerStart + ' kr per start</strong>' + (lines.length ? '<ul class="mb-0 mt-1">' + lines.map(function (l) { return '<li>' + l + '</li>'; }).join('') + '</ul>' : '');
+            document.getElementById('edit_nationalSurchargeInput').value = nf.surcharge > 0 ? nf.surcharge : '';
+            hpskEditNationalFeeSummary();
+        }
+    }
     if (card && list) {
         card.classList.toggle('d-none', !isNational);
         list.innerHTML = '';
@@ -1478,6 +1503,18 @@ function hpskEditApplyNationalMode(competition) {
     }
     if (typeof window.hpskEditModalSyncSections === 'function') window.hpskEditModalSyncSections();
 }
+
+// Det skytten betalar klubben, uppdaterat medan klubben skriver sitt påslag (samma ord som sidan: förbundets avgift + klubbens påslag).
+function hpskEditNationalFeeSummary() {
+    var nf = window._hpskEditNatFee, out = document.getElementById('edit_nationalFeeSummary'), inp = document.getElementById('edit_nationalSurchargeInput');
+    if (!nf || !out || !inp) return;
+    var s = parseInt(inp.value, 10); if (!(s > 0)) s = 0;
+    if (nf.feePerStart == null) { out.textContent = ''; return; }
+    out.textContent = s === 0
+        ? 'Skytten betalar ' + nf.feePerStart + ' kr per start till klubben (förbundets avgift).'
+        : 'Skytten betalar ' + (nf.feePerStart + s) + ' kr per start till klubben: förbundets avgift ' + nf.feePerStart + ' kr + klubbens påslag ' + s + ' kr.';
+}
+document.addEventListener('input', function (e) { if (e.target && e.target.id === 'edit_nationalSurchargeInput') hpskEditNationalFeeSummary(); });
 
 var _hpskNationalChecker = { competitionId: 0, memberId: 0 };
 function hpskEditShowNationalChecker(name) {
@@ -1807,6 +1844,10 @@ function saveCompetition() {
         extractSeriesId: true
     });
     const fields = collected.fields;
+    // Hemortens: klubbens påslag följer med bara för en värdtävling (servern prövar och sparar det på värdraden).
+    if (window._hpskEditIsNational && window._hpskEditNatFee) {
+        fields.nationalSurcharge = (document.getElementById('edit_nationalSurchargeInput').value || '').trim();
+    }
 
     // FormData omits unchecked checkboxes, which means switching one OFF and
     // saving wouldn't actually clear the property. Force the current state

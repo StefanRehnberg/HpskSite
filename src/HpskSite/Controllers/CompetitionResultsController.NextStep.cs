@@ -261,8 +261,20 @@ namespace HpskSite.Controllers
                     string NameOf(int id) => names.TryGetValue(id, out var n) ? n : "Skytt #" + id;
                     var rulesYear = cardDb.ExecuteScalar<int?>(
                         "SELECT n.RulesYear FROM dbo.NationalCompetition n WHERE n.Id = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", competitionId) ?? 0;
+                    // "Att betala till förbundet": klubbens starter × förbundets avgift. Klubbens eget påslag ingår aldrig.
+                    object? payable = null;
+                    var hostNationalId = cardDb.ExecuteScalar<int>("SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0", competitionId);   // competition-sql-ok: värdtävling
+                    var hostClubId = cardDb.ExecuteScalar<int>("SELECT ClubId FROM dbo.Competition WHERE Id = @0", competitionId);   // competition-sql-ok: värdtävling
+                    if (hostNationalId > 0)
+                    {
+                        var fee = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(cardDb, hostNationalId)?.FeePerStart;
+                        var starts = HpskSite.Services.Competitions.NationalHostRows.ClubStarts(cardDb, hostNationalId, hostClubId);
+                        if (HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(starts, fee) is int amount)
+                            payable = new { starts, feePerStart = fee, amount };
+                    }
                     cardCheck = new
                     {
+                        payable,
                         // Speglar att skicka in: godkända kort vars poäng når klassens gräns (NationalMirrorLimits).
                         mirrors = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved
                             && HpskSite.Models.NationalClasses.GetById(c.CardClass) is { } mc

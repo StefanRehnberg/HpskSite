@@ -15,13 +15,15 @@ namespace HpskSite.Services.Competitions
         {
             if (c.NationalSeasonId <= 0) return;
 
-            c.RegistrationFee = null;
+            // Avgiften (RegistrationFee = förbundets avgift per start + klubbens påslag, se NationalFeeRules) och klubbens Swish är
+            // värdtävlingens ENDA betalfält och rörs inte här: avgiften sätts av NationalFeeService, Swish av klubben, och båda är
+            // utestängda ur det generella formuläret av RestrictFormFields. Allt annat om avgifter finns inte i Hemortens
+            // (lag och juniorer får egna regler i steg 5).
             c.JuniorRegistrationFee = null;
             c.TeamRegistrationFee = null;
             c.StafettRegistrationFee = null;
             c.SubCompetitionFee = null;
             c.SubCompetitionFeeMode = null;
-            c.SwishNumber = null;
 
             c.IsAwardingStandardMedals = false;
             c.CompetitionScope = null;
@@ -49,8 +51,13 @@ namespace HpskSite.Services.Competitions
             "competitionName", "description", "venue", "competitionDate", "competitionEndDate",
             "competitionDirector", "contactEmail", "contactPhone", "competitionManagers",
             "confirmDateChange",
-            "registrationCloseDate"   // klubbens egen sista anmälningsdag (aldrig efter förbundets), se NationalRegistrationClosing
+            "registrationCloseDate",  // klubbens egen sista anmälningsdag (aldrig efter förbundets), se NationalRegistrationClosing
+            "swishNumber",            // klubbens eget Swish: skytten betalar klubben
+            SurchargeKey              // klubbens påslag per start ovanpå förbundets avgift (ingen tävlingsegenskap, sparas på värdraden)
         };
+
+        /// <summary>Formulärnyckeln för klubbens påslag. Tas bort ur fältpåsen före den vanliga sparningen och lagras på <c>NationalClubHost</c>.</summary>
+        public const string SurchargeKey = "nationalSurcharge";
 
         /// <summary>Tar bort alla formulärfält som en värdtävling inte får ändra. Returnerar de borttagna nycklarna.</summary>
         public static IReadOnlyList<string> RestrictFormFields(IDictionary<string, object> fields)

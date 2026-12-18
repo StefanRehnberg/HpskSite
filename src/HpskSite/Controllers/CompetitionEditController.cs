@@ -234,7 +234,9 @@ namespace HpskSite.Controllers
                             group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
                             classes = HpskSite.Models.NationalClasses.ForWeapon(w).Select(c => c.Name).ToArray()
                         }).ToArray()
-                        : null
+                        : null,
+                    // Avgiften: förbundets del (årets inställning) och klubbens påslag. Skytten betalar klubben summan.
+                    nationalFee = content.NationalSeasonId > 0 ? NationalFeeDto(content.NationalSeasonId, content.ClubId) : null
                 };
 
                 Console.WriteLine($"Returning competition data for: {content.Name}");
@@ -246,6 +248,23 @@ namespace HpskSite.Controllers
                 Console.WriteLine($"Stack trace: {ex.StackTrace}");
                 return StatusCode(500, new { success = false, message = $"Error loading competition data: {ex.Message}" });
             }
+        }
+
+        private object? NationalFeeDto(int nationalId, int clubId)
+        {
+            var scopes = HttpContext.RequestServices.GetRequiredService<Umbraco.Cms.Infrastructure.Scoping.IScopeProvider>();
+            using var s = scopes.CreateScope(autoComplete: true);
+            var n = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(s.Database, nationalId);
+            if (n == null) return null;
+            var surcharge = HpskSite.Services.Competitions.NationalHostRows.Surcharge(s.Database, nationalId, clubId);
+            return new
+            {
+                feePerStart = n.FeePerStart,
+                feeLines = HpskSite.Services.Competitions.NationalFeeRules.FeeLines(n.FeeText),
+                surcharge,
+                maxSurcharge = HpskSite.Services.Competitions.NationalFeeRules.MaxSurcharge,
+                summary = HpskSite.Services.Competitions.NationalFeeRules.ShooterSummary(n.FeePerStart, surcharge)
+            };
         }
 
         /// <summary>
@@ -439,11 +458,18 @@ namespace HpskSite.Controllers
                     && confirmRaw != null && string.Equals(confirmRaw.ToString(), "true", StringComparison.OrdinalIgnoreCase);
                 request.Fields?.Remove("confirmDateChange");
                 // Rikstävlingens värdtävling: dagarna måste ligga inom den nationella periodens datum (tavla 9). Vägras, rättas inte tyst.
+                int? nationalSurcharge = null;   // satt när klubben skickade ett påslag
                 if (content.NationalSeasonId > 0 && request.Fields != null)
                 {
                     // Formuläret får bara ändra det klubben äger (namn, datum, plats, beskrivning, ledning). Allt annat tas bort här,
                     // så en manipulerad förfrågan kan inte ändra reglerna, avgifter, klasser eller anmälan (Stefan 2026-12-17).
                     HpskSite.Services.Competitions.NationalCompetitionRules.RestrictFormFields(request.Fields);
+                    // Klubbens påslag är ingen tävlingsegenskap: prövas här, tas ur fältpåsen och sparas på värdraden efter den vanliga sparningen.
+                    if (request.Fields.Remove(HpskSite.Services.Competitions.NationalCompetitionRules.SurchargeKey, out var surchargeRaw))
+                    {
+                        nationalSurcharge = HpskSite.Services.Competitions.NationalFeeRules.ParseSurcharge(surchargeRaw?.ToString(), out var surchargeError);
+                        if (nationalSurcharge == null) return Ok(new { success = false, message = surchargeError });
+                    }
                     var scopes = HttpContext.RequestServices.GetRequiredService<Umbraco.Cms.Infrastructure.Scoping.IScopeProvider>();
                     HpskSite.Services.Competitions.NationalCompetitionInfo? national;
                     using (var s = scopes.CreateScope(autoComplete: true))
@@ -486,6 +512,21 @@ namespace HpskSite.Controllers
 
                 // Route to type-specific save logic
                 var result = await RouteToTypeSpecificSave(request, content);
+
+                // Klubbens påslag: sparas på värdraden och läggs på avgiften för klubbens alla tillfällen, bara när själva sparningen lyckades.
+                if (nationalSurcharge is int surchargeToSave && result?.GetType().GetProperty("success")?.GetValue(result) is true)
+                {
+                    try
+                    {
+                        HttpContext.RequestServices.GetRequiredService<HpskSite.Services.Competitions.NationalHostService>()
+                            .SetSurcharge(content.NationalSeasonId, content.ClubId, surchargeToSave);
+                    }
+                    catch (Exception ex) when (ex is not HpskSite.Services.Competitions.CompetitionWriteFrozenException)
+                    {
+                        _logger.LogError(ex, "Tävling {CompetitionId}: påslaget kunde inte sparas.", request.CompetitionId);
+                        return Ok(new { success = false, message = "Tävlingen sparades men påslaget kunde inte sparas. Försök igen." });
+                    }
+                }
 
                 // Efter en lyckad, bekräftad datumändring på en fastställd utlysning: händelserad + notis till kretsen. Ett fel här ändrar inte sparningen.
                 if (warnedCall != null && result?.GetType().GetProperty("success")?.GetValue(result) is true)

@@ -20,13 +20,79 @@ namespace HpskSite.Services.Competitions
         private readonly ICompetitionStore _competitions;
         private readonly DatabaseLock _lock;
         private readonly ILogger<NationalHostService> _logger;
+        private readonly HpskSite.Services.CompetitionFees.CompetitionFeeService _fees;
 
-        public NationalHostService(IScopeProvider scopes, ICompetitionStore competitions, DatabaseLock dbLock, ILogger<NationalHostService> logger)
+        public NationalHostService(IScopeProvider scopes, ICompetitionStore competitions, DatabaseLock dbLock, ILogger<NationalHostService> logger,
+            HpskSite.Services.CompetitionFees.CompetitionFeeService fees)
         {
             _scopes = scopes;
             _competitions = competitions;
             _lock = dbLock;
             _logger = logger;
+            _fees = fees;
+        }
+
+        /// <summary>
+        /// Skytten betalar klubben, och klubben ska kunna se vem som betalat: betalningsintyget ("Jag har betalat") är PÅ som förval på
+        /// en ny värdtävling (Stefan 2026-12-18). Klubben kan stänga av det i Betalning. Ett fel (kolumnen saknas före migreringen) fäller inte skapandet.
+        /// </summary>
+        private void DefaultPaymentClaim(int competitionId)
+        {
+            try { _fees.SetRequirePaymentClaim(competitionId, true, 0); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Hemortens: betalningsintyget kunde inte slås på som förval för {Competition}", competitionId); }
+        }
+
+        /// <summary>Klubbens påslag per start (0 = inget).</summary>
+        public int Surcharge(int nationalId, int clubId)
+        {
+            using var scope = _scopes.CreateScope();
+            var v = NationalHostRows.Surcharge(scope.Database, nationalId, clubId);
+            scope.Complete();
+            return v;
+        }
+
+        /// <summary>
+        /// Sparar klubbens påslag och räknar om avgiften på klubbens värdtävlingar i den nationella tävlingen (alla tillfällen).
+        /// Förbundets avgift ändras aldrig härifrån. Bara anmälningar som görs efter ändringen får det nya beloppet: avgiftsraderna
+        /// för redan gjorda anmälningar står kvar (en skytt som redan betalat får inte en ny skuld).
+        /// </summary>
+        public void SetSurcharge(int nationalId, int clubId, int amount)
+        {
+            if (amount < 0 || amount > NationalFeeRules.MaxSurcharge) throw new InvalidOperationException($"Påslaget ska vara mellan 0 och {NationalFeeRules.MaxSurcharge} kr.");
+            using (var scope = _scopes.CreateScope())
+            {
+                NationalHostRows.SetSurcharge(scope.Database, nationalId, clubId, amount);
+                scope.Complete();
+            }
+            SyncFees(nationalId, clubId);
+        }
+
+        /// <summary>
+        /// Lägger avgiften på värdtävlingarna: förbundets avgift per start plus klubbens påslag. Utan <paramref name="onlyClubId"/> gäller det alla klubbar
+        /// (sajtadmin ändrade årets avgift). Idempotent: en tävling som redan har rätt värde skrivs inte. Svarar antalet tävlingar som ändrades.
+        /// </summary>
+        public int SyncFees(int nationalId, int? onlyClubId = null)
+        {
+            NationalCompetitionInfo? national;
+            IReadOnlyDictionary<int, int> surcharges;
+            using (var scope = _scopes.CreateScope())
+            {
+                national = NationalHostRows.GetCompetition(scope.Database, nationalId);
+                surcharges = NationalHostRows.Surcharges(scope.Database, nationalId);
+                scope.Complete();
+            }
+            if (national == null) return 0;
+            var changed = 0;
+            foreach (var c in _competitions.List(includeDrafts: true, includeNational: true).Where(x => x.NationalSeasonId == nationalId))
+            {
+                if (onlyClubId is int only && c.ClubId != only) continue;
+                var want = NationalFeeRules.RegistrationFeeText(national.FeePerStart, surcharges.GetValueOrDefault(c.ClubId));
+                if (string.Equals(c.RegistrationFee, want, StringComparison.Ordinal)) continue;
+                _competitions.Update(c.Id, null, info => info.RegistrationFee = want);
+                changed++;
+            }
+            if (changed > 0) _logger.LogInformation("Hemortens {National}: avgiften lades på {Count} värdtävlingar", nationalId, changed);
+            return changed;
         }
 
         /// <summary>Värdtävlingens namn: den nationella tävlingens namn och klubben.</summary>
@@ -72,6 +138,7 @@ namespace HpskSite.Services.Competitions
                 }
                 var from = national.PeriodStart.Value.Date;
                 var to = national.PeriodEnd.Value.Date;
+                var surchargeNow = Surcharge(nationalId, clubId);
                 var created = _competitions.Create(null, HostName(national.Name, clubName), c =>
                 {
                     c.IsVisible = true;
@@ -86,11 +153,13 @@ namespace HpskSite.Services.Competitions
                     c.NationalSeasonId = nationalId;
                     c.NationalOccasionNo = 1;
                     c.RegistrationCloseDate = NationalRegistrationClosing.DefaultClubCloseDate(national.RegistrationClosesAt);   // klubben ändrar själv, aldrig efter förbundets
+                    c.RegistrationFee = NationalFeeRules.RegistrationFeeText(national.FeePerStart, surchargeNow);
                     NationalCompetitionRules.Normalize(c, from, to);
                 });
                 if (created.PublishProblem != null || created.Record == null)
                     throw new InvalidOperationException(created.PublishProblem ?? "Klubbens Hemortens-tävling skapades inte.");
                 competitionId = created.Record.Id;
+                DefaultPaymentClaim(competitionId);
                 _logger.LogInformation("Rikstävlingen {National}: värdtävling {Competition} skapad för klubb {Club}", nationalId, competitionId, clubId);
             }
 
@@ -134,6 +203,7 @@ namespace HpskSite.Services.Competitions
             var from = national.PeriodStart.Value.Date;
             var to = national.PeriodEnd.Value.Date;
             var name = OccasionName(national.Name, clubName, next);
+            var surchargeNow = Surcharge(nationalId, clubId);
             var created = _competitions.Create(null, name, c =>
             {
                 c.IsVisible = true;
@@ -148,10 +218,14 @@ namespace HpskSite.Services.Competitions
                 c.NationalSeasonId = nationalId;
                 c.NationalOccasionNo = next;
                 c.RegistrationCloseDate = NationalRegistrationClosing.DefaultClubCloseDate(national.RegistrationClosesAt);
+                c.RegistrationFee = NationalFeeRules.RegistrationFeeText(national.FeePerStart, surchargeNow);
+                // Klubbens Swish följer med från första tillfället, så att klubben inte behöver skriva det en gång till.
+                c.SwishNumber = mine.OrderBy(x => x.NationalOccasionNo).Select(x => x.SwishNumber).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
                 NationalCompetitionRules.Normalize(c, from, to);
             });
             if (created.PublishProblem != null || created.Record == null)
                 throw new InvalidOperationException(created.PublishProblem ?? "Tillfället skapades inte.");
+            DefaultPaymentClaim(created.Record.Id);
             _logger.LogInformation("Rikstävlingen {National}: tillfälle {Occasion} ({Competition}) skapat för klubb {Club}", nationalId, next, created.Record.Id, clubId);
             return created.Record.Id;
         }

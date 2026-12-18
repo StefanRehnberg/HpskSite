@@ -974,6 +974,20 @@
 										}
 									}
 									<li><i class="bi bi-currency-dollar"></i> Avgift: <strong>@registrationFee kr</strong> <small class="text-muted">per anmäld klass</small></li>
+										@if (compPost.NationalSeasonId > 0)
+										{
+											@* Hemortens: skytten betalar klubben. Förbundets del och klubbens påslag hålls isär så att påslaget syns som klubbens. *@
+											using (var natDb = DbFactory.CreateDatabase())
+											{
+												var natFee = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(natDb, compPost.NationalSeasonId)?.FeePerStart;
+												var natSurcharge = HpskSite.Services.Competitions.NationalHostRows.Surcharge(natDb, compPost.NationalSeasonId, compPost.ClubId);
+												var natSummary = HpskSite.Services.Competitions.NationalFeeRules.ShooterSummary(natFee, natSurcharge);
+												if (natSummary != null)
+												{
+													<li class="ms-4" id="natFeeSplit"><small class="text-muted">@natSummary</small></li>
+												}
+											}
+										}
 										@* En junioravgift satt till 0 betyder gratis, inte "ej ifylld" — samma
 										   skillnad RegistrationFeeCalculator gör. Visas den bara när den är
 										   > 0 syns aldrig det billigaste beskedet sidan har att ge. *@

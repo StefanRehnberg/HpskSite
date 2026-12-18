@@ -44,7 +44,7 @@ namespace HpskSite.Services.Competitions
             return null;
         }
 
-        public const int MaxFee = 10000, MaxFeeText = 300;
+        public const int MaxFee = 10000, MaxFeeText = 1000;
 
         /// <summary>
         /// Avgiften som en rad på sidan, eller null när ingen är angiven. 0 kr = "ingen avgift". Texten (hur den betalas) följer med.
