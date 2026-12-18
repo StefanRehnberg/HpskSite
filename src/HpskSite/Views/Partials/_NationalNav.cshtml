@@ -7,11 +7,9 @@
 @{
     var active = ViewData["ActivePage"] as string ?? "";
     var b = ViewData["NationalBase"] as string ?? "/hemortens/";
-    var all = b.Substring(0, b.TrimEnd('/').LastIndexOf('/') + 1);   // /hemortens/2027/
 }
 <nav class="sm-nav" aria-label="Sidor om Hemortens">
     <a href="@b" class="@(active == "start" ? "active" : "")">Start</a>
     <a href="@(b)regler/" class="@(active == "regler" ? "active" : "")">Regler &amp; klasser</a>
     <a href="@(b)klubbar/" class="@(active == "klubbar" ? "active" : "")">Klubbar som deltar</a>
-    <a href="@all">Alla Hemortens ↑</a>
 </nav>

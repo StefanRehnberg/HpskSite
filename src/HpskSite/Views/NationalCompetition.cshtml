@@ -26,8 +26,9 @@
 
 <div class="container sm-page my-4">
 
+    @await Html.PartialAsync("_NationalCrumbs")
     <header class="sm-hero">
-        <div class="sm-kicker">Hemortens Banor @n.SeasonYear · Pistolskytteförbundet</div>
+        <div class="sm-kicker">Hemortens Banor @n.SeasonYear</div>
         <h1>@m.Discipline.Name</h1>
         <p class="sm-hero-sub">@(period != "" ? period + " · " : "")Du skjuter på din klubbs vanliga bana</p>
         <div class="sm-hero-facts">
@@ -35,7 +36,7 @@
             {
                 <span>📅 Förbundets sista anmälningsdag: @n.RegistrationClosesAt.Value.ToString("d MMMM yyyy", sv)</span>
             }
-            <span>📋 Inofficiell lista</span>
+            <span>📋 Inofficiell lista@(await Html.PartialAsync("_NationalInfo", "inofficiell"))</span>
         </div>
     </header>
 
@@ -126,7 +127,7 @@
         @if (m.ResultsPublished)
         {
             <a class="btn btn-warning" href="@(baseUrl)resultat/" target="_blank" rel="noopener" id="natShowResults">Visa resultat ↗</a>
-            <span class="text-muted small ms-2">öppnas i ny flik. Inofficiell lista.</span>
+            <span class="text-muted small ms-2">öppnas i ny flik. Inofficiell lista.@(await Html.PartialAsync("_NationalInfo", "inofficiell"))</span>
         }
         else if (n.PublishAt != null)
         {

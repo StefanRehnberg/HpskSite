@@ -34,13 +34,20 @@
 <link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
 
 <div class="container sm-page my-4">
+    @await Html.PartialAsync("_NationalCrumbs")
     <header class="sm-hero">
         <div class="sm-kicker">Hemortens Banor @n.SeasonYear · @m.Discipline.Name</div>
         <h1>Regler &amp; klasser</h1>
-        <p class="sm-hero-sub">En sammanfattning av förbundets inbjudan. Om något skiljer sig gäller inbjudan.</p>
+        <p class="sm-hero-sub">Vår sammanfattning av förbundets regler. Det är förbundets regler som gäller.</p>
     </header>
 
     @await Html.PartialAsync("_NationalNav")
+
+    <div class="alert alert-warning" role="note" id="natRulesNote">
+        <strong>Det är förbundets regler som gäller.</strong>
+        Sidan är pistol.nus egen sammanfattning av förbundets inbjudan och av Skjuthandboken (SHB). Det kan finnas fel eller förenklingar i vår text.
+        Om något skiljer sig, eller om du är osäker, gäller förbundets inbjudan och SHB. Fråga din klubb eller förbundet.
+    </div>
 
     <section class="sm-section" id="hitta-klass">
         <h2>Hitta din klass</h2>

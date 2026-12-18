@@ -19,10 +19,11 @@
 </style>
 
 <div class="container sm-page my-4" data-results-url="@(baseUrl)resultat/data" id="natResPage">
+    <div class="nat-noprint">@await Html.PartialAsync("_NationalCrumbs")</div>
     <header class="sm-hero">
         <div class="sm-kicker">Hemortens Banor @n.SeasonYear · @m.Discipline.Name</div>
         <h1>🏆 Resultat</h1>
-        <p class="sm-hero-sub mb-1">Inofficiell lista. Förbundet publicerar den officiella. <span id="natResUpdated"></span></p>
+        <p class="sm-hero-sub mb-1">Inofficiell lista. Förbundet publicerar den officiella.@(await Html.PartialAsync("_NationalInfo", "inofficiell")) <span id="natResUpdated"></span></p>
         <div class="nat-noprint d-flex flex-wrap gap-2 mt-2">
             <a class="btn btn-outline-light btn-sm" href="@baseUrl">← Till @m.Discipline.Name</a>
             <button type="button" class="btn btn-outline-light btn-sm" id="natResPrint">Skriv ut</button>

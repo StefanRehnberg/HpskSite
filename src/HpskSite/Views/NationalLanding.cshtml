@@ -15,10 +15,10 @@
 
 <div class="container sm-page my-4">
     <header class="sm-hero">
-        <div class="sm-kicker">Pistolskytteförbundet</div>
+        <div class="sm-kicker">Tävling</div>
         <h1>Hemortens Banor @m.Year</h1>
         <p class="sm-hero-sub">Förbundets tävlingar som du skjuter på din klubbs vanliga bana. Välj tävling nedan.</p>
-        <div class="sm-hero-facts"><span>📋 Listorna på pistol.nu är inofficiella. Förbundet publicerar de officiella.</span></div>
+        <div class="sm-hero-facts"><span>📋 Listorna på pistol.nu är inofficiella. Förbundet publicerar de officiella.@(await Html.PartialAsync("_NationalInfo", "inofficiell"))</span></div>
     </header>
 
     <section class="sm-section" id="grenar">
@@ -60,7 +60,7 @@
         <ol class="mb-2">
             <li>Välj tävling och anmäl dig hos din klubb.</li>
             <li>Skjut på klubbens bana under perioden.</li>
-            <li>Resultaten publiceras på tävlingens sida när förbundet sagt till.</li>
+            <li>Resultaten publiceras på tävlingens sida efter sista tävlingsdag.@(await Html.PartialAsync("_NationalInfo", "preliminar"))</li>
         </ol>
         <p class="text-muted small mb-0">Avgiften betalas till din klubb. Klubben betalar sedan förbundet för klubbens starter.</p>
     </section>

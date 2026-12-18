@@ -12,6 +12,7 @@
 <link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
 
 <div class="container sm-page my-4">
+    @await Html.PartialAsync("_NationalCrumbs")
     <header class="sm-hero">
         <div class="sm-kicker">Hemortens Banor @n.SeasonYear · @m.Discipline.Name</div>
         <h1>Klubbar som deltar</h1>

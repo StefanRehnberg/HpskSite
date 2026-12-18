@@ -5,13 +5,16 @@
 @{
     Layout = "Master.cshtml";
     var (year, d) = ((int, HpskSite.Services.Competitions.NationalDiscipline))ViewData["NationalSoon"]!;
+    ViewData["NationalYear"] = year;
+    ViewData["NationalDisciplineName"] = d.Name;
 }
 
 <link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
 
 <div class="container sm-page my-4">
+    @await Html.PartialAsync("_NationalCrumbs")
     <header class="sm-hero">
-        <div class="sm-kicker">Hemortens Banor @year · Pistolskytteförbundet</div>
+        <div class="sm-kicker">Hemortens Banor @year</div>
         <h1>@d.Name</h1>
         <p class="sm-hero-sub">Inbjudan kommer</p>
     </header>

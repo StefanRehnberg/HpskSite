@@ -217,6 +217,8 @@ namespace HpskSite.Controllers
             ViewBag.Title = $"{national.Name} · {d.Name}";
             ViewData["ActivePage"] = active;
             ViewData["NationalBase"] = NationalDisciplines.Path(year, d);
+            ViewData["NationalYear"] = year;
+            ViewData["NationalDisciplineName"] = d.Name;
             // Master.cshtml kräver en IPublishedContent som modell (som SM-sidorna); sidans egna data ligger i ViewData.
             ViewData["National"] = new NationalPageModel(national, d, memberId > 0, open, notice, MyClubs(memberId), hosts,
                 sum?.Entries ?? 0, sum?.Clubs ?? 0, NationalListRows.IsPublished(national.PublishAt, DateTime.Now), MyStartsOf(national, memberId));
