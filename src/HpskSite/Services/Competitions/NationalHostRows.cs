@@ -97,13 +97,14 @@ IF NOT EXISTS (SELECT 1 FROM dbo.NationalClubHost WITH (UPDLOCK, HOLDLOCK) WHERE
         private sealed class SurchargeRow { public int ClubId { get; set; } public int Amount { get; set; } }
 
         /// <summary>
-        /// Klubbens starter i den nationella tävlingen: en start per skytt och vapengrupp, hos klubbens alla värdtävlingar (tillfällen).
-        /// Det är vad klubben betalar förbundet för (× förbundets avgift).
+        /// Klubbens starter i den nationella tävlingen: en per skytt OCH ANMÄLD KLASS (Stefan 2026-12-19: C, C Vet Y, A och AM = 4 starter),
+        /// hos klubbens alla värdtävlingar (tillfällen), bara aktiva anmälningar. Samma enhet som avgiftsmotorn (en avgift per anmäld klass).
+        /// Det är vad klubben betalar förbundet för (× förbundets avgift). <c>NationalStart</c> räcker inte: den har en rad per vapengrupp.
         /// </summary>
         public static int ClubStarts(IDatabase db, int nationalId, int clubId) => db.ExecuteScalar<int>(@"
-SELECT COUNT(*) FROM dbo.NationalStart s
-WHERE s.NationalId = @0
-  AND s.HostCompetitionId IN (SELECT c.Id FROM dbo.Competition c WHERE c.NationalSeasonId = @0 AND c.ClubId = @1)   -- competition-sql-ok: värdtävlingar är aldrig utkast
+SELECT COUNT(*) FROM dbo.CompetitionRegistrationClass k
+JOIN dbo.CompetitionRegistration r ON r.Id = k.RegistrationId AND r.IsActive = 1
+WHERE r.CompetitionId IN (SELECT c.Id FROM dbo.Competition c WHERE c.NationalSeasonId = @0 AND c.ClubId = @1)   -- competition-sql-ok: värdtävlingar är aldrig utkast
 ", nationalId, clubId);
 
         /// <summary>Sätter klubbens påslag (0 = inget). Raden skapas om den saknas. Svarar det tidigare påslaget.</summary>

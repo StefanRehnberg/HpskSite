@@ -84,12 +84,25 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalSeasonId);
             var occasion1 = NewHost(f, nat, club, 1);
             var occasion2 = NewHost(f, nat, club, 2);
             var foreign = NewHost(f, nat, otherClub, 1);
-            SqlRegistrationStore.ProjectNationalStarts(f.Db, occasion1, Member, new[] { "RT_C_2" });
-            SqlRegistrationStore.ProjectNationalStarts(f.Db, occasion2, Member, new[] { "RT_B_3" });
-            SqlRegistrationStore.ProjectNationalStarts(f.Db, foreign, Member + 1, new[] { "RT_C_2" });
-            Assert.Equal(2, HpskSite.Services.Competitions.NationalHostRows.ClubStarts(f.Db, nat, club));
+            // Stefan 2026-12-19: en start = en skytt i en klass. X anmäler sig i C, C Vet Y (samma vapengrupp), A och AM = 4 starter × 100 kr.
+            Register(f, occasion1, Member, "RT_C_2", "RT_C_Vet_Y", "RT_A_2");
+            Register(f, occasion2, Member + 2, "RT_AM_1");
+            Register(f, occasion2, Member + 3, "RT_C_2");   // en avanmäld (inaktiv) anmälan räknas inte
+            f.Db.Execute("UPDATE dbo.CompetitionRegistration SET IsActive = 0 WHERE CompetitionId = @0 AND MemberId = @1", occasion2, Member + 3);
+            Register(f, foreign, Member + 1, "RT_C_2");
+            Assert.Equal(4, HpskSite.Services.Competitions.NationalHostRows.ClubStarts(f.Db, nat, club));
             Assert.Equal(1, HpskSite.Services.Competitions.NationalHostRows.ClubStarts(f.Db, nat, otherClub));
-            Assert.Equal(200, HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(2, 100));   // 2 × förbundets 100 kr, påslaget ingår inte
+            Assert.Equal(400, HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(4, 100));   // 4 × förbundets 100 kr, påslaget ingår inte
+        }
+
+        private static void Register(SiteSqlFixture f, int competitionId, int memberId, params string[] classKeys)
+        {
+            var id = f.Db.ExecuteScalar<int>(@"
+INSERT INTO dbo.CompetitionRegistration (CompetitionId, MemberId, RegistrationDate, CreatedDate, UpdatedDate)
+VALUES (@0, @1, SYSDATETIME(), SYSDATETIME(), SYSDATETIME());
+SELECT CAST(SCOPE_IDENTITY() AS int);", competitionId, memberId);
+            for (var i = 0; i < classKeys.Length; i++)
+                f.Db.Execute("INSERT INTO dbo.CompetitionRegistrationClass (RegistrationId, SortOrder, ClassKey) VALUES (@0, @1, @2)", id, i, classKeys[i]);
         }
 
         private static int NewHost(SiteSqlFixture f, int nationalId, int clubId, int occasion) => f.Db.ExecuteScalar<int>(@"
