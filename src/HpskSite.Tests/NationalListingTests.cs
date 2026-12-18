@@ -17,7 +17,7 @@ namespace HpskSite.Tests
         public void Raden_leder_till_sidan_och_sager_vad_skytten_kan_gora()
         {
             var open = NationalHostRows.ListingLine(Info("Open"), new DateTime(2027, 2, 1));
-            Assert.Equal("/hemortens/2027/", open.Url);
+            Assert.Equal("/hemortens/2027/precision/", open.Url);   // grenens sida (landningssidan /hemortens/2027/ gäller alla grenar)
             Assert.Contains("Anmälan är öppen", open.Meta);
             Assert.Contains("2027", open.Meta);
             Assert.Contains("Anmälan är stängd", NationalHostRows.ListingLine(Info("Open", new DateTime(2027, 1, 1)), new DateTime(2027, 2, 1)).Meta);

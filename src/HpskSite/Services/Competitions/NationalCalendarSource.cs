@@ -14,7 +14,7 @@ namespace HpskSite.Services.Competitions
 
         public sealed record Item(NationalCompetitionInfo National, IReadOnlyList<int> HostClubIds)
         {
-            public string Url => $"/hemortens/{National.SeasonYear}/";
+            public string Url => NationalDisciplines.PathFor(National);
         }
 
         /// <summary>Rikstävlingar vars period möter intervallet, med de klubbar som har en skapad värdtävling.</summary>

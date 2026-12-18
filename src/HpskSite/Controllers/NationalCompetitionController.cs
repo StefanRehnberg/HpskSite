@@ -8,26 +8,37 @@ using Umbraco.Extensions;
 
 namespace HpskSite.Controllers
 {
-    /// <summary>En klubb skytten kan tävla för i rikstävlingen.</summary>
+    /// <summary>En klubb skytten kan tävla för i Hemortens.</summary>
     public record NationalClubChoice(int ClubId, string Name);
 
     /// <summary>En klubb vars värdtävling finns, med länk till dess sida.</summary>
     public record NationalHostLink(string ClubName, string Url);
 
+    /// <summary>En av skyttens starter: klassen, klubben hen skjuter hos och länken till klubbens tävlingssida.</summary>
+    public record NationalMyStart(string Label, string ClubName, string Url);
+
+    /// <summary>Grenens sidor (start, resultat, regler, klubbar). Allt sidorna visar kommer ur den här modellen och ur årets inställningar.</summary>
     public record NationalPageModel(
-        NationalCompetitionInfo National, bool LoggedIn, bool RegistrationOpen, string? Notice,
-        IReadOnlyList<NationalClubChoice> MyClubs, IReadOnlyList<NationalHostLink> Hosts);
+        NationalCompetitionInfo National, NationalDiscipline Discipline, bool LoggedIn, bool RegistrationOpen, string? Notice,
+        IReadOnlyList<NationalClubChoice> MyClubs, IReadOnlyList<NationalHostLink> Hosts,
+        int Shooters, int Clubs, bool ResultsPublished, IReadOnlyList<NationalMyStart> MyStarts);
+
+    /// <summary>Ett kort på landningssidan: en gren, med läge, period och vart den leder.</summary>
+    public record NationalLandingCard(NationalDiscipline Discipline, NationalCompetitionInfo? National, string StatusLabel, string StatusKind,
+        string Period, string Facts, string Url);
+
+    public record NationalLandingModel(int Year, IReadOnlyList<NationalLandingCard> Cards, IReadOnlyList<NationalMyStart> MyStarts, bool LoggedIn);
 
     /// <summary>
-    /// Rikstävlingen på hemortens banor: tävlingens egen sida <c>/hemortens/{år}/</c> (wireframens tavla 1). Routad controller utan Umbraco-nod,
-    /// som SM-sidorna; allt som varierar mellan åren (namn, period, anmälningsdag, status) läses ur <c>NationalCompetition</c>.
+    /// Hemortens Banor (förbundets rikstävling på hemortens banor). Routad controller utan Umbraco-nod, som SM-sidorna. Adressen
+    /// <c>/hemortens/{år}/</c> är en landningssida för alla grenar; varje gren har egna sidor under <c>/hemortens/{år}/{gren}/</c>
+    /// (start, regler, klubbar, resultat). Allt som varierar mellan åren och grenarna läses ur <c>NationalCompetition</c>.
     /// Själva anmälan görs på klubbens värdtävling, som skapas när skytten väljer vilken klubb hen tävlar för.
+    /// Vi rapporterar resultat, vi bedömer inget (förbundet gör det): listorna är inofficiella.
     /// </summary>
     [Route("hemortens/{year:int}")]
     public class NationalCompetitionController : Controller
     {
-        private const string Discipline = "Precision";
-
         private readonly IUmbracoContextAccessor _umbraco;
         private readonly IScopeProvider _scopes;
         private readonly IMemberManager _members;
@@ -48,59 +59,188 @@ namespace HpskSite.Controllers
             _auth = auth; _memberService = memberService;
         }
 
-        private NationalCompetitionInfo? Find(int year, out IReadOnlyList<(int ClubId, int CompetitionId)> hosts)
+        private static bool Visible(NationalCompetitionInfo? n) => n != null && !n.IsArchived && n.Status != "Draft";
+
+        /// <summary>Årets rad i en gren, eller null: ett utkast eller arkiverat år finns inte för besökaren.</summary>
+        private NationalCompetitionInfo? Find(int year, NationalDiscipline d, out IReadOnlyList<(int ClubId, int CompetitionId)> hosts)
         {
             using var scope = _scopes.CreateScope();
-            var n = NationalHostRows.FindBySeason(scope.Database, Discipline, year);
+            var n = NationalHostRows.FindBySeason(scope.Database, d.Key, year);
             hosts = n == null ? Array.Empty<(int, int)>() : NationalHostRows.CreatedHosts(scope.Database, n.Id);
             scope.Complete();
-            // Ett utkast eller arkiverat år finns inte för besökaren.
-            return n == null || n.IsArchived || n.Status == "Draft" ? null : n;
+            return Visible(n) ? n : null;
         }
 
-        [HttpGet("")]
-        [HpskSite.Services.Security.PublicEndpoint("Rikstävlingens publika sida (anmälan kräver inloggning i Register)")]
-        public async Task<IActionResult> Index(int year, string? notice = null)
+        /// <summary>Gren ur adressen + årets rad. NotFound för en okänd gren och för en byggd gren utan synligt år; <c>soon</c> för en gren som inte är byggd.</summary>
+        private bool Resolve(int year, string gren, out NationalDiscipline d, out NationalCompetitionInfo? national, out IReadOnlyList<(int, int)> hosts, out IActionResult? early)
         {
-            var national = Find(year, out var hostRows);
-            if (national == null) return NotFound();
-            if (!_umbraco.TryGetUmbracoContext(out var ctx) || ctx.Content?.GetAtRoot().FirstOrDefault() is not { } root)
-                return StatusCode(500, "Umbraco-kontext saknas.");
+            hosts = Array.Empty<(int, int)>(); national = null; early = null;
+            var found = NationalDisciplines.BySlug(gren);
+            if (found == null) { d = NationalDisciplines.Precision; early = NotFound(); return false; }
+            d = found;
+            if (!d.Supported) return true;   // "Kommer"-sida: inget år att slå upp
+            national = Find(year, d, out var h);
+            hosts = h;
+            if (national == null) { early = NotFound(); return false; }
+            return true;
+        }
 
-            var memberId = await CurrentMemberIdAsync();
-            var myClubs = new List<NationalClubChoice>();
+        private IActionResult? WithRoot(out Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent root)
+        {
+            root = null!;
+            if (!_umbraco.TryGetUmbracoContext(out var ctx) || ctx.Content?.GetAtRoot().FirstOrDefault() is not { } r)
+                return StatusCode(500, "Umbraco-kontext saknas.");
+            root = r;
+            return null;
+        }
+
+        private List<NationalClubChoice> MyClubs(int memberId)
+        {
+            var list = new List<NationalClubChoice>();
             if (memberId > 0)
                 foreach (var m in _memberships.GetForMember(memberId).Where(m => m.MembershipStatus != "Utträdd" && m.MembershipStatus != "Avliden"))
-                    myClubs.Add(new NationalClubChoice(m.ClubId, _clubs.GetClubNameById(m.ClubId) ?? $"Klubb {m.ClubId}"));
-
-            var hosts = hostRows
-                .Select(h => new NationalHostLink(_clubs.GetClubNameById(h.ClubId) ?? "", _links.Url(h.CompetitionId)))
-                .Where(h => h.ClubName != "")
-                .OrderBy(h => h.ClubName, StringComparer.Create(new System.Globalization.CultureInfo("sv-SE"), true)).ToList();
-
-            var open = national.Status == "Open" && (national.RegistrationClosesAt == null || DateTime.Now <= national.RegistrationClosesAt);
-            ViewBag.Title = national.Name;
-            // Master.cshtml kräver en IPublishedContent som modell (som SM-sidorna); sidans egna data ligger i ViewData.
-            ViewData["National"] = new NationalPageModel(national, memberId > 0, open, notice, myClubs, hosts);
-            return View("NationalCompetition", root);
+                    list.Add(new NationalClubChoice(m.ClubId, _clubs.GetClubNameById(m.ClubId) ?? $"Klubb {m.ClubId}"));
+            return list;
         }
 
+        private List<NationalMyStart> MyStartsOf(NationalCompetitionInfo national, int memberId)
+        {
+            if (memberId <= 0) return new();
+            using var scope = _scopes.CreateScope();
+            var starts = NationalEntryRows.StartsFor(scope.Database, national.Id, memberId)
+                .Select(s => new NationalMyStart(HpskSite.Models.NationalClasses.GetById(s.ClassKey)?.Label ?? s.ClassKey,
+                    _clubs.GetClubNameById(s.HostClubId) ?? "", _links.Url(s.HostCompetitionId))).ToList();
+            scope.Complete();
+            return starts;
+        }
+
+        // ── Landningssidan: alla grenar ────────────────────────────────────────────────────────────────
+
+        [HttpGet("")]
+        [HpskSite.Services.Security.PublicEndpoint("Hemortens landningssida: en kort per gren (anmälan kräver inloggning på grenens sida)")]
+        public async Task<IActionResult> Landing(int year)
+        {
+            var cards = new List<NationalLandingCard>();
+            List<NationalMyStart> mine = new();
+            var memberId = await CurrentMemberIdAsync();
+            using (var scope = _scopes.CreateScope())
+            {
+                foreach (var d in NationalDisciplines.All)
+                {
+                    var n = d.Supported ? NationalHostRows.FindBySeason(scope.Database, d.Key, year) : null;
+                    if (!Visible(n)) n = null;
+                    var (status, kind, period, facts) = CardTexts(n, d);
+                    cards.Add(new NationalLandingCard(d, n, status, kind, period, facts, NationalDisciplines.Path(year, d)));
+                    if (n != null && d.Supported && memberId > 0) mine.AddRange(MyStartsOf(n, memberId).Select(s => s with { Label = $"{d.Name}: {s.Label}" }));
+                }
+                scope.Complete();
+            }
+            if (cards.All(c => c.National == null)) return NotFound();   // ett år utan någon synlig gren finns inte
+            if (WithRoot(out var root) is { } err) return err;
+            ViewBag.Title = $"Hemortens Banor {year}";
+            ViewData["NationalLanding"] = new NationalLandingModel(year, cards, mine, memberId > 0);
+            return View("NationalLanding", root);
+        }
+
+        private static (string Status, string Kind, string Period, string Facts) CardTexts(NationalCompetitionInfo? n, NationalDiscipline d)
+        {
+            if (n == null) return ("Kommer", "soon", "Datum meddelas när förbundets inbjudan är ute", "Ingen anmälan än");
+            var sv = new System.Globalization.CultureInfo("sv-SE");
+            string D(DateTime x) => x.ToString("d MMMM", sv);
+            var period = n.PeriodStart is DateTime s && n.PeriodEnd is DateTime e ? $"{D(s)} – {D(e)} {e.Year}" : "";
+            var open = n.Status == "Open" && (n.RegistrationClosesAt == null || DateTime.Now <= n.RegistrationClosesAt);
+            var published = NationalListRows.IsPublished(n.PublishAt, DateTime.Now);
+            var (status, kind) = published && n.Status != "Open" ? ("Resultat", "done") : open ? ("Anmälan öppen", "open") : ("Anmälan stängd", "closed");
+            var facts = open && n.RegistrationClosesAt is DateTime c ? $"Förbundets sista anmälningsdag {D(c)}" : "";
+            return (status, kind, period, facts);
+        }
+
+        // ── Grenens startsida ────────────────────────────────────────────────────────────────────────────
+
+        [HttpGet("{gren}")]
+        [HpskSite.Services.Security.PublicEndpoint("Grenens publika startsida (anmälan kräver inloggning i Register)")]
+        public async Task<IActionResult> Index(int year, string gren, string? notice = null)
+        {
+            if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
+            if (WithRoot(out var root) is { } err) return err;
+            if (national == null)
+            {
+                ViewBag.Title = $"{d.Name} {year}";
+                ViewData["NationalSoon"] = (year, d);
+                return View("NationalSoon", root);
+            }
+            return await PageAsync("NationalCompetition", "start", year, d, national, hostRows, notice, root);
+        }
+
+        [HttpGet("{gren}/regler")]
+        [HpskSite.Services.Security.PublicEndpoint("Regler och klasser (publik information)")]
+        public async Task<IActionResult> Rules(int year, string gren)
+        {
+            if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
+            if (national == null) return Redirect(NationalDisciplines.Path(year, d));
+            if (WithRoot(out var root) is { } err) return err;
+            return await PageAsync("NationalRulesPage", "regler", year, d, national, hostRows, null, root);
+        }
+
+        [HttpGet("{gren}/klubbar")]
+        [HpskSite.Services.Security.PublicEndpoint("Klubbar som deltar (publik information)")]
+        public async Task<IActionResult> Clubs(int year, string gren)
+        {
+            if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
+            if (national == null) return Redirect(NationalDisciplines.Path(year, d));
+            if (WithRoot(out var root) is { } err) return err;
+            return await PageAsync("NationalClubs", "klubbar", year, d, national, hostRows, null, root);
+        }
+
+        /// <summary>Resultatsidan (öppnas i ny flik från "Visa resultat"). Själva listan hämtas från <c>resultat/data</c>.</summary>
+        [HttpGet("{gren}/resultat")]
+        [HpskSite.Services.Security.PublicEndpoint("Resultatsidan; listan visas bara efter PublishAt (sajtadmin ser förhandsvisning)")]
+        public async Task<IActionResult> ResultsPage(int year, string gren)
+        {
+            if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
+            if (national == null) return Redirect(NationalDisciplines.Path(year, d));
+            if (WithRoot(out var root) is { } err) return err;
+            return await PageAsync("NationalResults", "resultat", year, d, national, hostRows, null, root);
+        }
+
+        private async Task<IActionResult> PageAsync(string view, string active, int year, NationalDiscipline d, NationalCompetitionInfo national,
+            IReadOnlyList<(int, int)> hostRows, string? notice, Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent root)
+        {
+            var memberId = await CurrentMemberIdAsync();
+            var hosts = hostRows
+                .Select(h => new NationalHostLink(_clubs.GetClubNameById(h.Item1) ?? "", _links.Url(h.Item2)))
+                .Where(h => h.ClubName != "")
+                .OrderBy(h => h.ClubName, StringComparer.Create(new System.Globalization.CultureInfo("sv-SE"), true)).ToList();
+            NationalSeasonSummary? sum;
+            using (var scope = _scopes.CreateScope()) { sum = NationalSeasonRows.Summary(scope.Database, d.Key, year); scope.Complete(); }
+            var open = national.Status == "Open" && (national.RegistrationClosesAt == null || DateTime.Now <= national.RegistrationClosesAt);
+            ViewBag.Title = $"{national.Name} · {d.Name}";
+            ViewData["ActivePage"] = active;
+            ViewData["NationalBase"] = NationalDisciplines.Path(year, d);
+            // Master.cshtml kräver en IPublishedContent som modell (som SM-sidorna); sidans egna data ligger i ViewData.
+            ViewData["National"] = new NationalPageModel(national, d, memberId > 0, open, notice, MyClubs(memberId), hosts,
+                sum?.Entries ?? 0, sum?.Clubs ?? 0, NationalListRows.IsPublished(national.PublishAt, DateTime.Now), MyStartsOf(national, memberId));
+            return View(view, root);
+        }
+
+        // ── Anmälan och skyttens start ───────────────────────────────────────────────────────────────────
+
         /// <summary>Skytten väljer klubb: värdtävlingen skapas om den saknas och skytten skickas dit, där den vanliga anmälan finns.</summary>
-        [HttpPost("anmal")]
+        [HttpPost("{gren}/anmal")]
         [ValidateAntiForgeryToken]
         [HpskSite.Services.Security.InCodeAuth("Inloggad medlem; klubben prövas mot medlemskapet")]
-        public async Task<IActionResult> Register(int year, int clubId)
+        public async Task<IActionResult> Register(int year, string gren, int clubId)
         {
-            var national = Find(year, out _);
-            if (national == null) return NotFound();
+            if (!Resolve(year, gren, out var d, out var national, out _, out var early) || national == null) return early ?? NotFound();
+            var back = NationalDisciplines.Path(year, d);
             var memberId = await CurrentMemberIdAsync();
-            if (memberId <= 0) return Redirect($"/login-register?returnUrl={Uri.EscapeDataString($"/hemortens/{year}/")}");
+            if (memberId <= 0) return Redirect($"/login-register?returnUrl={Uri.EscapeDataString(back)}");
             if (national.Status != "Open" || (national.RegistrationClosesAt != null && DateTime.Now > national.RegistrationClosesAt))
-                return Redirect($"/hemortens/{year}/?notice={Uri.EscapeDataString("Anmälan är inte öppen.")}");
+                return Redirect($"{back}?notice={Uri.EscapeDataString("Anmälan är inte öppen.")}");
             // Servern prövar medlemskapet; ett klubb-id från formuläret litas aldrig på.
             var member = _memberships.Get(memberId, clubId);
             if (member == null || member.MembershipStatus is "Utträdd" or "Avliden")
-                return Redirect($"/hemortens/{year}/?notice={Uri.EscapeDataString("Du är inte aktiv medlem i den klubben.")}");
+                return Redirect($"{back}?notice={Uri.EscapeDataString("Du är inte aktiv medlem i den klubben.")}");
             try
             {
                 var hostId = await _hosts.EnsureHostAsync(national.Id, clubId, _clubs.GetClubNameById(clubId) ?? "");
@@ -108,17 +248,16 @@ namespace HpskSite.Controllers
             }
             catch (InvalidOperationException ex)
             {
-                return Redirect($"/hemortens/{year}/?notice={Uri.EscapeDataString(ex.Message)}");
+                return Redirect($"{back}?notice={Uri.EscapeDataString(ex.Message)}");
             }
         }
 
         /// <summary>Dialogen "Flytta start" (tavla 3): skyttens starter per klass, klubbarna hen får skjuta hos, och vilka som är låsta.</summary>
-        [HttpGet("min-start")]
+        [HttpGet("{gren}/min-start")]
         [HpskSite.Services.Security.InCodeAuth("Inloggad medlem; bara den egna startlistan")]
-        public async Task<IActionResult> MyStarts(int year)
+        public async Task<IActionResult> MyStarts(int year, string gren)
         {
-            var national = Find(year, out _);
-            if (national == null) return NotFound();
+            if (!Resolve(year, gren, out _, out var national, out _, out var early) || national == null) return early ?? NotFound();
             var memberId = await CurrentMemberIdAsync();
             if (memberId <= 0) return Unauthorized();
             var clubs = _memberships.GetForMember(memberId).Where(m => m.MembershipStatus != "Utträdd" && m.MembershipStatus != "Avliden")
@@ -137,13 +276,12 @@ namespace HpskSite.Controllers
         }
 
         /// <summary>Flyttar skyttens start i en vapengrupp till en annan av hens klubbar. Klubben prövas mot medlemskapet på servern.</summary>
-        [HttpPost("flytta")]
+        [HttpPost("{gren}/flytta")]
         [ValidateAntiForgeryToken]
         [HpskSite.Services.Security.InCodeAuth("Inloggad medlem; klubben prövas mot medlemskapet")]
-        public async Task<IActionResult> MoveStart(int year, string group, int clubId)
+        public async Task<IActionResult> MoveStart(int year, string gren, string group, int clubId)
         {
-            var national = Find(year, out _);
-            if (national == null) return NotFound();
+            if (!Resolve(year, gren, out _, out var national, out _, out var early) || national == null) return early ?? NotFound();
             var current = await _members.GetCurrentMemberAsync();
             if (current == null || !int.TryParse(current.Id, out var memberId)) return Unauthorized();
             var r = await _entries.MoveStartAsync(national.Id, memberId, current.Name ?? "", group ?? "", clubId, _clubs.GetClubNameById(clubId) ?? "");
@@ -151,19 +289,23 @@ namespace HpskSite.Controllers
             return Json(new { success = r.Ok, message = r.Ok ? "Starten är flyttad." : r.Error });
         }
 
+        // ── Listan (data till resultatsidan) ─────────────────────────────────────────────────────────────
+
         private const int ListPageSize = 50;
+
+        private sealed record CachedList(List<NationalListRow> Rows, DateTime At);
 
         /// <summary>
         /// Den nationella listan (steg 5). Publik först när <c>PublishAt</c> passerat (räknas ur datumet vid läsning, Expertgruppen K10);
         /// före det ser bara sajtadmin den, märkt som förhandsvisning. Utan <c>klass</c>: klasserna med antal. Med <c>klass</c>: en sida av listan
-        /// (sök på namn eller klubb med <c>q</c>). Inloggad får dessutom sina egna placeringar (<c>mine</c>).
+        /// (sök på namn eller klubb med <c>q</c>). Inloggad får dessutom sina egna placeringar (<c>mine</c>). Svaret bär <c>updated</c>:
+        /// när listan räknades (den cachas i 60 s).
         /// </summary>
-        [HttpGet("resultat")]
+        [HttpGet("{gren}/resultat/data")]
         [HpskSite.Services.Security.PublicEndpoint("Publik nationell lista; visas bara efter PublishAt (sajtadmin ser förhandsvisning)")]
-        public async Task<IActionResult> Results(int year, string? klass = null, string? q = null, int skip = 0)
+        public async Task<IActionResult> Results(int year, string gren, string? klass = null, string? q = null, int skip = 0)
         {
-            var national = Find(year, out _);
-            if (national == null) return NotFound();
+            if (!Resolve(year, gren, out _, out var national, out _, out var early) || national == null) return early ?? NotFound();
             var published = NationalListRows.IsPublished(national.PublishAt, DateTime.Now);
             var preview = false;
             if (!published)
@@ -174,11 +316,12 @@ namespace HpskSite.Controllers
             }
 
             var rules = HpskSite.Models.NationalRules.For(national.RulesYear > 0 ? national.RulesYear : national.SeasonYear);
-            var all = _caches.RuntimeCache.GetCacheItem($"national-list_{national.Id}", () =>
+            var cached = _caches.RuntimeCache.GetCacheItem($"national-list2_{national.Id}", () =>
             {
                 using var scope = _scopes.CreateScope(autoComplete: true);
-                return NationalListRows.Load(scope.Database, national.Id, rules?.Series ?? 6);
-            }, TimeSpan.FromSeconds(60)) ?? new List<NationalListRow>();
+                return new CachedList(NationalListRows.Load(scope.Database, national.Id, rules?.Series ?? 6).ToList(), DateTime.Now);
+            }, TimeSpan.FromSeconds(60)) ?? new CachedList(new List<NationalListRow>(), DateTime.Now);
+            var all = cached.Rows;
 
             var byClass = all.GroupBy(r => r.ClassId).ToDictionary(g => g.Key, g => g.Count());
             var groups = HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => new
@@ -210,7 +353,8 @@ namespace HpskSite.Controllers
                 more = skip + page.Count < total;
                 rowsOut = page.Select(n => new { place = n.Row.Place, name = n.Name, club = n.Club, total = n.Row.Total, xs = n.Row.Xs, series = n.Row.SeriesScores, mine = n.Row.MemberId == memberId });
             }
-            return Json(new { published = true, preview, groups, mine, rows = rowsOut, total, more });
+            var updated = cached.At.ToString("d MMMM HH:mm", new System.Globalization.CultureInfo("sv-SE"));
+            return Json(new { published = true, preview, updated, groups, mine, rows = rowsOut, total, more });
         }
 
         private async Task<int> CurrentMemberIdAsync()

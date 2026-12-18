@@ -1,0 +1,37 @@
+using HpskSite.Services.Competitions;
+using Xunit;
+
+namespace HpskSite.Tests
+{
+    /// <summary>Hemortens Banor har tre grenar; adressen bär grenen (/hemortens/{år}/{gren}/). Bara Precision är byggd.</summary>
+    public class NationalDisciplinesTests
+    {
+        [Fact]
+        public void Tre_grenar_med_unika_adresser_och_bara_Precision_ar_byggd()
+        {
+            Assert.Equal(new[] { "precision", "magnum", "milsnabb" }, NationalDisciplines.All.Select(d => d.Slug));
+            Assert.Equal(3, NationalDisciplines.All.Select(d => d.Key).Distinct().Count());
+            Assert.Equal(new[] { "Precision" }, NationalDisciplines.All.Where(d => d.Supported).Select(d => d.Key));
+        }
+
+        [Fact]
+        public void Gren_slas_upp_pa_adress_och_pa_databasvarde_utan_hansyn_till_versaler()
+        {
+            Assert.Equal("MilSnabb", NationalDisciplines.BySlug("MilSnabb")!.Key);
+            Assert.Equal("magnum", NationalDisciplines.ByKey("magnumprecision")!.Slug);
+            Assert.Null(NationalDisciplines.BySlug("okand"));
+            Assert.Null(NationalDisciplines.BySlug(null));
+            Assert.Null(NationalDisciplines.ByKey(""));
+        }
+
+        [Fact]
+        public void Adresserna_byggs_med_gren_och_delsida()
+        {
+            var p = NationalDisciplines.Precision;
+            Assert.Equal("/hemortens/2027/precision/", NationalDisciplines.Path(2027, p));
+            Assert.Equal("/hemortens/2027/precision/regler/", NationalDisciplines.Path(2027, p, "regler"));
+            Assert.Equal("/hemortens/2027/precision/", NationalDisciplines.PathFor(new NationalCompetitionInfo { SeasonYear = 2027, Discipline = "Precision" }));
+            Assert.Equal("/hemortens/2027/", NationalDisciplines.PathFor(new NationalCompetitionInfo { SeasonYear = 2027, Discipline = "Okänd" }));   // okänd gren: landningssidan
+        }
+    }
+}

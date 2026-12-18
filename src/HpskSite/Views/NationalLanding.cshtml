@@ -1,0 +1,67 @@
+@*
+    /hemortens/{år}/ — landningssida för ALLA Hemortens-tävlingar (Precision, Magnumprecision, Militär snabbmatch). Wireframens tavla 1.
+    Ett kort per gren; varje gren har egna sidor. Ingen resultatlista här. Renderas av NationalCompetitionController.Landing.
+*@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = "Master.cshtml";
+    var m = (HpskSite.Controllers.NationalLandingModel)ViewData["NationalLanding"]!;
+    ViewBag.MetaDescription = $"Hemortens Banor {m.Year}: förbundets tävlingar som du skjuter på din klubbs vanliga bana. Välj tävling.";
+}
+
+<link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
+@* SM-sidans pillrar får inte brytas; här är texten längre och skulle ge sidoskrollning på telefon. *@
+<style>.sm-hero-facts span { white-space: normal; }</style>
+
+<div class="container sm-page my-4">
+    <header class="sm-hero">
+        <div class="sm-kicker">Pistolskytteförbundet</div>
+        <h1>Hemortens Banor @m.Year</h1>
+        <p class="sm-hero-sub">Förbundets tävlingar som du skjuter på din klubbs vanliga bana. Välj tävling nedan.</p>
+        <div class="sm-hero-facts"><span>📋 Listorna på pistol.nu är inofficiella. Förbundet publicerar de officiella.</span></div>
+    </header>
+
+    <section class="sm-section" id="grenar">
+        <h2>Välj tävling</h2>
+        <div class="row g-3">
+            @foreach (var c in m.Cards)
+            {
+                var badge = c.StatusKind switch { "open" => "text-bg-success", "done" => "text-bg-primary", "closed" => "text-bg-secondary", _ => "text-bg-warning" };
+                <div class="col-md-4">
+                    <a class="sm-card" href="@c.Url" data-gren="@c.Discipline.Slug">
+                        <h3>@c.Discipline.Name <span class="badge @badge ms-1">@c.StatusLabel</span></h3>
+                        <p>@c.Period</p>
+                        @if (!string.IsNullOrEmpty(c.Facts))
+                        {
+                            <p class="small text-muted mb-1">@c.Facts</p>
+                        }
+                        <span class="sm-card-more">@(c.National == null ? "Läs mer →" : "Till " + c.Discipline.Name + " →")</span>
+                    </a>
+                </div>
+            }
+        </div>
+    </section>
+
+    @if (m.MyStarts.Count > 0)
+    {
+        <section class="sm-section" id="min-anmalan">
+            <h2>Din anmälan</h2>
+            <ul class="list-unstyled mb-0">
+                @foreach (var s in m.MyStarts)
+                {
+                    <li class="mb-1">✔ <strong>@s.Label</strong> hos <a href="@s.Url">@s.ClubName</a></li>
+                }
+            </ul>
+        </section>
+    }
+
+    <section class="sm-section" id="sa-fungerar-det">
+        <h2>Så fungerar det</h2>
+        <ol class="mb-2">
+            <li>Välj tävling och anmäl dig hos din klubb.</li>
+            <li>Skjut på klubbens bana under perioden.</li>
+            <li>Resultaten publiceras på tävlingens sida när förbundet sagt till.</li>
+        </ol>
+        <p class="text-muted small mb-0">Avgiften betalas till din klubb. Klubben betalar sedan förbundet för klubbens starter.</p>
+    </section>
+</div>

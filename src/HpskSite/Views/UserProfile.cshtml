@@ -5780,7 +5780,7 @@ function unregisterFromCompetition(competitionId, competitionName, isPaid) {
 // Rikstävlingen, tavla 3: flytta starten i en vapengrupp till en annan av skyttens klubbar. "Tävlar för" ändras aldrig.
 // Servern prövar medlemskap, lås (inmatad serie) och att klubben finns; dialogen litar på inget av det.
 function moveNationalStart(year) {
-    fetch(`/hemortens/${year}/min-start`, { credentials: 'same-origin' })
+    fetch(`/hemortens/${year}/precision/min-start`, { credentials: 'same-origin' })
         .then(r => r.ok ? r.json() : Promise.reject(new Error('Kunde inte hämta dina starter.')))
         .then(d => {
             const old = document.getElementById('moveNationalStartModal');
@@ -5824,7 +5824,7 @@ function moveNationalStart(year) {
                 btn.disabled = true;
                 for (const s of changed) {
                     const body = new URLSearchParams({ group: s.dataset.group, clubId: s.value, __RequestVerificationToken: token });
-                    const res = await fetch(`/hemortens/${year}/flytta`, { method: 'POST', body, credentials: 'same-origin' })
+                    const res = await fetch(`/hemortens/${year}/precision/flytta`, { method: 'POST', body, credentials: 'same-origin' })
                         .then(r => r.json()).catch(() => ({ success: false, message: 'Nätverksfel. Försök igen.' }));
                     if (!res.success) { err.textContent = res.message || 'Det gick inte att flytta starten.'; btn.disabled = false; return; }
                 }

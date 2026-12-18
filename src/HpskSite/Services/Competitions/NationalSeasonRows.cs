@@ -9,6 +9,8 @@ namespace HpskSite.Services.Competitions
         public int Entries { get; set; }
         public int HostsClaimed { get; set; }
         public int HostsWithCompetition { get; set; }
+        /// <summary>Antal olika klubbar som skyttar tävlar för (summan som visas på grenens sida, inga namn).</summary>
+        public int Clubs { get; set; }
     }
 
     /// <summary>
@@ -32,6 +34,7 @@ namespace HpskSite.Services.Competitions
                 Entries = db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.NationalEntry WHERE NationalId = @0", info.Id),
                 HostsClaimed = db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.NationalClubHost WHERE NationalId = @0", info.Id),
                 HostsWithCompetition = db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.NationalClubHost WHERE NationalId = @0 AND DefaultCompetitionId > 0", info.Id),
+                Clubs = db.ExecuteScalar<int>("SELECT COUNT(DISTINCT RepresentedClubId) FROM dbo.NationalEntry WHERE NationalId = @0 AND RepresentedClubId > 0", info.Id),
             };
         }
 

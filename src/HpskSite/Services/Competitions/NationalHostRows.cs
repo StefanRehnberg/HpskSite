@@ -66,7 +66,7 @@ ORDER BY PeriodStart DESC, Id DESC", endedAfter < SqlMin ? SqlMin : endedAfter);
             var period = n.PeriodStart is DateTime s && n.PeriodEnd is DateTime e ? $"{D(s)} – {D(e)} {e.Year}" : "";
             var now = n.Status == "Open" && (n.RegistrationClosesAt == null || today <= n.RegistrationClosesAt) ? "Anmälan är öppen"
                 : n.Status == "Published" ? "Slutresultatet är publicerat" : n.Status == "Open" || n.Status == "Closed" ? "Anmälan är stängd" : "";
-            return ($"/hemortens/{n.SeasonYear}/", string.Join(" · ", new[] { period, now }.Where(x => x != "")));
+            return (NationalDisciplines.PathFor(n), string.Join(" · ", new[] { period, now }.Where(x => x != "")));
         }
 
         /// <summary>Klubbar vars värdtävling är skapad: (klubb, tävling), i klubb-id-ordning.</summary>

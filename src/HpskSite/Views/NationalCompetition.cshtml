@@ -1,54 +1,45 @@
 @*
-    /hemortens/{år}/ — rikstävlingens egen sida (wireframens tavla 1). Renderas av NationalCompetitionController (routad, ingen Umbraco-nod).
-    Allt som varierar mellan åren kommer ur NationalCompetition. Formen är SM-sidornas (hero, länkrad, sektioner), så CSS:en delas.
-    Ordningen följer wireframens länkrad: Anmäl dig · Resultat · Regler & klasser · Klubbar som deltar. En länk som leder ingenstans visas inte.
+    /hemortens/{år}/{gren}/ — grenens startsida (wireframens tavla 1b). Renderas av NationalCompetitionController.Index (routad, ingen Umbraco-nod).
+    Allt som varierar mellan åren kommer ur NationalCompetition. SM-mönstret: länkraden går till RIKTIGA undersidor (regler, klubbar) och resultaten
+    har en egen sida som öppnas i ny flik ("Visa resultat", som vanliga tävlingars). Inget långt ligger på den här sidan.
     Ordet: tävlingen heter Hemortens Banor ("Rikstävling" är formen av tävling) — aldrig "Rikstävlingen" i texten användaren ser.
+    Varje uppgift står på EN plats (avgift, publiceringsdag).
 *@
-@using HpskSite.Models
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
 @{
     Layout = "Master.cshtml";
     var m = (HpskSite.Controllers.NationalPageModel)ViewData["National"]!;
     var n = m.National;
     var sv = new System.Globalization.CultureInfo("sv-SE");
+    var baseUrl = (string)ViewData["NationalBase"]!;
     string period = n.PeriodStart != null && n.PeriodEnd != null
         ? $"{n.PeriodStart.Value.ToString("d MMMM", sv)} – {n.PeriodEnd.Value.ToString("d MMMM yyyy", sv)}"
         : "";
-    var returnUrl = $"/hemortens/{n.SeasonYear}/";
     var feeLine = HpskSite.Services.Competitions.NationalSeasonRules.FeeLine(n.FeePerStart);
-    ViewBag.MetaDescription = $"{n.Name}: skjut på din egen klubbs bana under perioden {period}. Anmäl dig och se vilka klubbar som deltar.";
+    var feeLines = (n.FeeText ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+    ViewBag.MetaDescription = $"{n.Name}, {m.Discipline.Name}: skjut på din klubbs vanliga bana under perioden {period}. Anmäl dig och se regler och klasser.";
 }
 
 <link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
-@* SM-sidans pillrar får inte brytas; här är texterna längre ("Förbundets sista anmälningsdag …") och skulle ge sidoskrollning på telefon. *@
+@* SM-sidans pillrar får inte brytas; här är texterna längre och skulle ge sidoskrollning på telefon. *@
 <style>.sm-hero-facts span { white-space: normal; }</style>
 
 <div class="container sm-page my-4">
 
     <header class="sm-hero">
-        <div class="sm-kicker">Hemortens Banor · Pistolskytteförbundet</div>
-        <h1>@n.Name</h1>
-        <p class="sm-hero-sub">Precision@(period != "" ? " · " + period : "") · Skjuts på din klubbs bana</p>
+        <div class="sm-kicker">Hemortens Banor @n.SeasonYear · Pistolskytteförbundet</div>
+        <h1>@m.Discipline.Name</h1>
+        <p class="sm-hero-sub">@(period != "" ? period + " · " : "")Du skjuter på din klubbs vanliga bana</p>
         <div class="sm-hero-facts">
-            <span>📋 Inofficiell lista</span>
             @if (n.RegistrationClosesAt != null)
             {
                 <span>📅 Förbundets sista anmälningsdag: @n.RegistrationClosesAt.Value.ToString("d MMMM yyyy", sv)</span>
             }
-            @if (feeLine != null)
-            {
-                <span id="natFee">💳 @feeLine</span>
-            }
+            <span>📋 Inofficiell lista</span>
         </div>
     </header>
 
-    <nav class="sm-nav" aria-label="Sidor om @n.Name">
-        <a href="@returnUrl" class="active">Start</a>
-        <a href="#anmalan">Anmäl dig</a>
-        <a href="#resultat">Resultat</a>
-        <a href="#regler">Regler &amp; klasser</a>
-        <a href="#klubbar">Klubbar som deltar</a>
-    </nav>
+    @await Html.PartialAsync("_NationalNav")
 
     @if (!string.IsNullOrEmpty(m.Notice))
     {
@@ -57,6 +48,16 @@
 
     <section class="sm-section" id="anmalan">
         <h2>Anmälan</h2>
+        @if (m.MyStarts.Count > 0)
+        {
+            <p class="mb-1"><strong>✔ Du är anmäld</strong></p>
+            <ul class="list-unstyled mb-3" id="natMyStarts">
+                @foreach (var s in m.MyStarts)
+                {
+                    <li class="mb-1">@s.Label hos <a href="@s.Url">@s.ClubName</a></li>
+                }
+            </ul>
+        }
         @if (n.Status == "Published" || n.Status == "Closed")
         {
             <p class="mb-0">Anmälan är stängd.</p>
@@ -68,7 +69,7 @@
         else if (!m.LoggedIn)
         {
             <p>Logga in för att anmäla dig. Du skjuter på din egen klubbs bana och anmäler dig där.</p>
-            <a class="btn btn-success" href="/login-register?returnUrl=@Uri.EscapeDataString(returnUrl)">Logga in och anmäl dig</a>
+            <a class="btn btn-success btn-lg" href="/login-register?returnUrl=@Uri.EscapeDataString(baseUrl)">Logga in och anmäl dig</a>
         }
         else if (m.MyClubs.Count == 0)
         {
@@ -76,227 +77,84 @@
         }
         else
         {
-            <p>Välj klubben du tävlar för. Du kommer till klubbens tävlingssida, där du väljer klass och anmäler dig.</p>
-            <p class="text-muted small">Din klubb väljer själv sista anmälningsdag, och den kan ligga före förbundets. Efter den dagen kan du inte anmäla dig, ändra klass eller avanmäla dig här, eftersom klubben då skickat anmälan till förbundet.</p>
+            <p>@(m.MyStarts.Count > 0 ? "Vill du anmäla dig i fler vapengrupper? " : "")Välj klubben du tävlar för. Du kommer till klubbens tävlingssida, där du väljer klass och anmäler dig.</p>
             <div class="d-flex flex-wrap gap-2">
                 @foreach (var c in m.MyClubs)
                 {
-                    <form method="post" action="/hemortens/@n.SeasonYear/anmal">
+                    <form method="post" action="@(baseUrl)anmal">
                         @Html.AntiForgeryToken()
                         <input type="hidden" name="clubId" value="@c.ClubId" />
-                        <button type="submit" class="btn btn-success">Anmäl via @c.Name</button>
+                        <button type="submit" class="btn btn-success btn-lg">@(m.MyClubs.Count == 1 ? "Anmäl dig" : "Anmäl dig via " + c.Name)</button>
                     </form>
                 }
             </div>
-        }
-        @if (feeLine != null)
-        {
-            <p class="small mt-3 mb-0" id="natFeeNote"><strong>@feeLine.</strong>@if (!string.IsNullOrWhiteSpace(n.FeeText)) { <text> @n.FeeText</text> }@if (n.FeePerStart > 0) { <text> Avgiften betalas inte via pistol.nu.</text> }</p>
-        }
-        @if (n.PublishAt != null && n.Status != "Published")
-        {
-            <p class="text-muted small mt-3 mb-0">⏳ Resultaten publiceras efter sista tävlingsdagen, @n.PublishAt.Value.ToString("d MMMM yyyy", sv). Klubbarna ser sina egna resultat på sin tävlingssida under perioden.</p>
+            <p class="text-muted small mt-3 mb-0">Din klubb väljer själv sista anmälningsdag, och den kan ligga före förbundets. Efter den dagen kan du inte anmäla dig, ändra klass eller avanmäla dig här, eftersom klubben då skickat anmälan till förbundet.</p>
         }
     </section>
 
-    @* Den nationella listan (steg 5). Visas först när publiceringsdatumet passerat; servern avgör, sidan frågar bara. *@
-    <section class="sm-section" id="resultat" data-results-url="/hemortens/@n.SeasonYear/resultat">
-        <h2>Resultat <small class="text-muted fs-6">inofficiell lista</small></h2>
-        <div id="natResMsg" class="text-muted" role="status">Laddar …</div>
-        <div id="natResPreview" class="alert alert-info d-none" role="status">Förhandsvisning för administratör. Listan är inte publicerad.</div>
-        <div id="natResMine" class="card mb-3 d-none"><div class="card-body py-2"><div class="fw-semibold mb-1">Din placering</div><div id="natResMineList" class="small"></div></div></div>
-        <div id="natResControls" class="d-none">
-            <div class="row g-2 mb-3">
-                <div class="col-12 col-md-4">
-                    <label class="form-label small mb-1" for="natResGroup">Vapengrupp</label>
-                    <select id="natResGroup" class="form-select"></select>
-                </div>
-                <div class="col-12 col-md-4">
-                    <label class="form-label small mb-1" for="natResClass">Klass</label>
-                    <select id="natResClass" class="form-select"></select>
-                </div>
-                <div class="col-12 col-md-4">
-                    <label class="form-label small mb-1" for="natResSearch">Sök namn eller klubb</label>
-                    <input id="natResSearch" type="search" class="form-control" autocomplete="off">
-                </div>
+    <div class="row g-3 mb-3">
+        @if (feeLine != null || feeLines.Count > 0)
+        {
+            <div class="col-md-7">
+                <section class="sm-section h-100 mb-0" id="avgifter">
+                    <h2>Avgifter</h2>
+                    <ul class="list-unstyled mb-2">
+                        @if (feeLine != null)
+                        {
+                            <li>@feeLine</li>
+                        }
+                        @foreach (var l in feeLines)
+                        {
+                            <li>@l</li>
+                        }
+                    </ul>
+                    <p class="text-muted small mb-0">Du betalar din klubb vid anmälan. Klubben betalar sedan förbundet för klubbens starter. Pistol.nu tar inte emot betalning åt förbundet.</p>
+                </section>
             </div>
-            <div class="table-responsive">
-                <table class="table table-sm align-middle mb-2" id="natResTable">
-                    <thead><tr><th>Plac.</th><th>Namn</th><th>Klubb</th><th class="text-end">Poäng</th><th class="text-end">X</th></tr></thead>
-                    <tbody></tbody>
-                </table>
-            </div>
-            <div id="natResCount" class="small text-muted mb-2"></div>
-            <button type="button" id="natResMore" class="btn btn-outline-secondary d-none">Visa fler</button>
+        }
+        <div class="@(feeLine != null || feeLines.Count > 0 ? "col-md-5" : "col-12")">
+            <section class="sm-section h-100 mb-0" id="anmalda">
+                <h2>Anmälda</h2>
+                <p class="mb-1"><strong id="natShooters">@m.Shooters</strong> skyttar · <strong id="natClubs">@m.Clubs</strong> klubbar</p>
+                <p class="text-muted small mb-0">Bara summor, inga namn.</p>
+            </section>
         </div>
-    </section>
+    </div>
 
-    @* Regler & klasser (wireframens tavla 1). Klasserna kommer ur registret (NationalClasses) så listan inte kan skilja från det som går att anmäla sig till;
-       reglerna är en sammanfattning av förbundets inbjudan, märkt som det. *@
-    @{
-        var groups = NationalClasses.PrecisionWeaponGroups;
-        // Siffrorna (serier, åldrar) kommer ur årets regler (NationalRules) — aldrig som tal i texten. Saknas reglerna visas bara det som inte är en siffra.
-        var rules = NationalRules.For(n.RulesYear);
-        string Names(WeaponClass w, NationalCategory c) => string.Join(" · ", NationalClasses.ForWeapon(w).Where(x => x.Category == c).Select(x => x.Name));
-        string[][] weaponInfo =
+    <section class="sm-section" id="resultat">
+        <h2>Resultat</h2>
+        @if (m.ResultsPublished)
         {
-            new[] { "AM", "Äldre pistoler med fasta riktmedel, modellår senast 1945, oförändrade från grundutförandet." },
-            new[] { "AP", "7,65 mm Walther, Manurhin m.fl. (m/PP och PPK) med fasta riktmedel." },
-            new[] { "AG", "Glock 17, 19, 43 och 45 med fasta riktmedel." },
-            new[] { "A", "Alla övriga vapen som uppfyller kraven för vapengrupp A." },
-            new[] { "A Opt", "Vapengrupp A men med optiska riktmedel." },
-            new[] { "B", "Pistoler och revolvrar som inte hör till grupp A, kaliber 7,6–11,4 mm (.30–.45)." },
-            new[] { "C", "Pistoler och revolvrar med kaliber 5,6 mm (.22 long)." }
-        };
-    }
-    <section class="sm-section" id="regler">
-        <h2>Regler &amp; klasser</h2>
-        <p class="text-muted small">En sammanfattning av förbundets inbjudan. Om något skiljer sig gäller inbjudan.</p>
-
-        <h3 class="h5 mt-3">Så går det till</h3>
-        <ul id="natRules">
-            <li>Du skjuter på din egen klubbs bana, vid något av klubbens tillfällen under perioden@(period != "" ? " " + period : ""). Klubben bestämmer hur många tillfällen den ordnar.</li>
-            @if (rules != null)
-            {
-                <li>Skjutningen är <strong>@rules.Series serier om @rules.ShotsPerSeries skott</strong> (@rules.TotalShots skott, högst @rules.MaxPoints poäng) mot 10-ringad internationell pistoltavla, 25 meter, fem minuter per serie, efter fem provskott.</li>
-            }
-            <li>Du kan starta i <strong>en klass i varje vapengrupp</strong>, högst sju starter.</li>
-            <li>En skjutledare leder skjutningen och en kontrollant är med. <strong>Resultatet räknas först när kontrollanten godkänt skjutkortet.</strong> Innertior markeras med X.</li>
-            <li>Placeringen avgörs av poängen, sedan antal innertior och därefter en återräkning från sista serien. Lika resultat delar plats. Listan på den här sidan är inofficiell.</li>
-        </ul>
-
-        <h3 class="h5 mt-3">Vapengrupper</h3>
-        <div class="table-responsive">
-            <table class="table table-sm align-middle" id="natWeaponTable">
-                <thead><tr><th scope="col">Grupp</th><th scope="col">Vapen</th></tr></thead>
-                <tbody>
-                    @foreach (var wi in weaponInfo)
-                    {
-                        <tr><th scope="row" class="text-nowrap">@wi[0]</th><td>@wi[1]</td></tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-
-        <h3 class="h5 mt-3">Klasser <small class="text-muted fs-6">@NationalClasses.Precision.Count indelningar</small></h3>
-        <ul>
-            <li><strong>Klass 3</strong> — riksmästarklassen i precisionsskjutning enligt förbundets lista.</li>
-            <li><strong>Klass 2</strong> — har tagit pistolskyttemärke i guld före tävlingsåret, men hör inte till klass 3.</li>
-            <li><strong>Klass 1</strong> delas efter märke: <strong>Silvermärke</strong>, <strong>Bronsmärke</strong> eller <strong>utan märke</strong> (högst det märket före tävlingsåret).</li>
-            @if (rules != null)
-            {
-                <li><strong>Dam</strong> och <strong>Junior</strong> (högst @rules.JuniorMaxAge år under tävlingsåret) finns i vapengrupp C. <strong>Veteran Yngre</strong> (@rules.VeteranYoungerMinAge år eller mer) och <strong>Veteran Äldre</strong> (@rules.VeteranOlderMinAge år eller mer) finns i alla grupper.</li>
-            }
-            else
-            {
-                <li><strong>Dam</strong> och <strong>Junior</strong> finns i vapengrupp C. <strong>Veteran Yngre</strong> och <strong>Veteran Äldre</strong> finns i alla grupper.</li>
-            }
-        </ul>
-        <div class="accordion" id="natClassAccordion">
-            @foreach (var (w, i) in groups.Select((w, i) => (w, i)))
-            {
-                var label = ShootingClasses.WeaponGroupLabel(w);
-                var count = NationalClasses.ForWeapon(w).Count();
-                <div class="accordion-item">
-                    <h4 class="accordion-header">
-                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#natCls@(i)" aria-expanded="false" aria-controls="natCls@(i)">
-                            Vapengrupp @label <span class="text-muted ms-2 small">@count klasser</span>
-                        </button>
-                    </h4>
-                    <div id="natCls@(i)" class="accordion-collapse collapse" data-bs-parent="#natClassAccordion">
-                        <div class="accordion-body small">
-                            <div><strong>Öppen:</strong> @Names(w, NationalCategory.Open)</div>
-                            @if (w == WeaponClass.C)
-                            {
-                                <div class="mt-1"><strong>Dam:</strong> @Names(w, NationalCategory.Dam)</div>
-                                <div class="mt-1"><strong>Junior:</strong> @Names(w, NationalCategory.Junior)</div>
-                            }
-                        </div>
-                    </div>
-                </div>
-            }
-        </div>
-    </section>
-
-    <section class="sm-section" id="klubbar">
-        <h2>Klubbar som deltar</h2>
-        @if (m.Hosts.Count == 0)
+            <a class="btn btn-warning" href="@(baseUrl)resultat/" target="_blank" rel="noopener" id="natShowResults">Visa resultat ↗</a>
+            <span class="text-muted small ms-2">öppnas i ny flik. Inofficiell lista.</span>
+        }
+        else if (n.PublishAt != null)
         {
-            <p class="mb-0">Ingen klubb har skapat sin tävling än.</p>
+            <p class="mb-0" id="natPublishNote">⏳ Resultaten publiceras @n.PublishAt.Value.ToString("d MMMM yyyy", sv). Klubbarna ser sina egna resultat på sin tävlingssida under perioden.</p>
         }
         else
         {
-            <ul class="list-unstyled mb-0">
-                @foreach (var h in m.Hosts)
-                {
-                    <li class="mb-1"><a href="@h.Url">@h.ClubName</a></li>
-                }
-            </ul>
+            <p class="mb-0">Resultaten publiceras efter sista tävlingsdagen.</p>
         }
     </section>
-</div>
 
-<script>
-(function () {
-    var sec = document.getElementById('resultat');
-    if (!sec) return;
-    var url = sec.getAttribute('data-results-url');
-    var $ = function (id) { return document.getElementById(id); };
-    var state = { groups: [], skip: 0, timer: null };
-    var months = ['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
-    function dateText(s) { var p = (s || '').split('-'); return p.length === 3 ? parseInt(p[2], 10) + ' ' + months[parseInt(p[1], 10) - 1] + ' ' + p[0] : ''; }
-    function msg(t) { $('natResMsg').textContent = t; $('natResMsg').classList.toggle('d-none', !t); }
-    function get(params) {
-        var qs = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
-        return fetch(url + (qs ? '?' + qs : ''), { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error('status ' + r.status); return r.json(); });
-    }
-    function option(sel, value, text) { var o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); }
-    function fillClasses() {
-        var g = state.groups[parseInt($('natResGroup').value, 10)] || { classes: [] };
-        var sel = $('natResClass'); sel.innerHTML = '';
-        g.classes.forEach(function (c) { option(sel, c.id, c.name + ' (' + c.count + ')'); });
-    }
-    function cell(tr, text, cls) { var td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td); return td; }
-    function load(append) {
-        var klass = $('natResClass').value;
-        if (!klass) return;
-        if (!append) state.skip = 0;
-        get({ klass: klass, q: $('natResSearch').value, skip: state.skip }).then(function (d) {
-            var body = $('natResTable').querySelector('tbody');
-            if (!append) body.innerHTML = '';
-            (d.rows || []).forEach(function (r) {
-                var tr = document.createElement('tr'); if (r.mine) { tr.style.setProperty('--bs-table-bg', 'var(--bs-success-bg-subtle)'); tr.style.setProperty('--bs-table-color', 'var(--bs-body-color)'); tr.setAttribute('data-mine', '1'); }
-                cell(tr, r.place); cell(tr, r.name); cell(tr, r.club); cell(tr, r.total, 'text-end'); cell(tr, r.xs, 'text-end');
-                tr.title = (r.series || []).join(' · ');
-                body.appendChild(tr);
-            });
-            state.skip += (d.rows || []).length;
-            $('natResCount').textContent = d.total === 0 ? 'Inga skyttar i klassen.' : 'Visar ' + body.children.length + ' av ' + d.total;
-            $('natResMore').classList.toggle('d-none', !d.more);
-        }).catch(function () { $('natResCount').textContent = 'Listan kunde inte hämtas. Försök igen.'; });
-    }
-    get({}).then(function (d) {
-        if (!d.published) {
-            msg(d.publishAt ? 'Resultaten publiceras efter sista tävlingsdagen (' + dateText(d.publishAt) + ').' : 'Resultaten publiceras efter sista tävlingsdagen.');
-            return;
-        }
-        msg('');
-        state.groups = d.groups || [];
-        $('natResPreview').classList.toggle('d-none', !d.preview);
-        $('natResControls').classList.remove('d-none');
-        var gs = $('natResGroup');
-        state.groups.forEach(function (g, i) { option(gs, i, g.group); });
-        fillClasses();
-        if (d.mine && d.mine.length) {
-            var list = $('natResMineList'); list.innerHTML = '';
-            d.mine.forEach(function (m) { var div = document.createElement('div'); div.textContent = m.label + ': plats ' + m.place + ' av ' + m.of + ' · ' + m.total + ' poäng, ' + m.xs + ' X'; list.appendChild(div); });
-            $('natResMine').classList.remove('d-none');
-        }
-        gs.addEventListener('change', function () { fillClasses(); load(false); });
-        $('natResClass').addEventListener('change', function () { load(false); });
-        $('natResSearch').addEventListener('input', function () { clearTimeout(state.timer); state.timer = setTimeout(function () { load(false); }, 300); });
-        $('natResMore').addEventListener('click', function () { load(true); });
-        load(false);
-    }).catch(function () { msg('Resultaten kunde inte hämtas. Försök igen senare.'); });
-})();
-</script>
+    <section class="sm-section">
+        <h2>Läs vidare</h2>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <a class="sm-card" href="@(baseUrl)regler/">
+                    <h3>📋 Regler &amp; klasser</h3>
+                    <p>Hitta din klass, vapengrupperna och när speglar ska skickas in.</p>
+                    <span class="sm-card-more">Läs reglerna →</span>
+                </a>
+            </div>
+            <div class="col-md-6">
+                <a class="sm-card" href="@(baseUrl)klubbar/">
+                    <h3>🏠 Klubbar som deltar</h3>
+                    <p>Sök din klubb och hitta var du kan skjuta.</p>
+                    <span class="sm-card-more">Se klubbarna →</span>
+                </a>
+            </div>
+        </div>
+    </section>
+</div>

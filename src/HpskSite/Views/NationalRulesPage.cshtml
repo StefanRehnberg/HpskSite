@@ -1,0 +1,124 @@
+@*
+    /hemortens/{år}/{gren}/regler/ — Regler & klasser (wireframens tavla 8b). Klasserna kommer ur registret (NationalClasses) så listan inte kan skilja
+    från det som går att anmäla sig till; siffrorna (serier, åldrar) ur årets regler (NationalRules). Texterna är en SAMMANFATTNING av förbundets
+    inbjudan, märkt så. Vi bedömer inget: sidan avgör ingenting åt skytten.
+*@
+@using HpskSite.Models
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = "Master.cshtml";
+    var m = (HpskSite.Controllers.NationalPageModel)ViewData["National"]!;
+    var n = m.National;
+    var sv = new System.Globalization.CultureInfo("sv-SE");
+    string period = n.PeriodStart != null && n.PeriodEnd != null
+        ? $"{n.PeriodStart.Value.ToString("d MMMM", sv)} – {n.PeriodEnd.Value.ToString("d MMMM yyyy", sv)}"
+        : "";
+    var groups = NationalClasses.PrecisionWeaponGroups;
+    string Names(WeaponClass w, NationalCategory c) => string.Join(" · ", NationalClasses.ForWeapon(w).Where(x => x.Category == c).Select(x => x.Name));
+    // Siffrorna (serier, åldrar) kommer ur årets regler (NationalRules) — aldrig som tal i texten. Saknas reglerna visas bara det som inte är en siffra.
+    var rules = NationalRules.For(n.RulesYear);
+    // Förbundets egna beskrivningar (inbjudan Precision 2026, "Vapengruppindelning").
+    string[][] weaponInfo =
+    {
+        new[] { "AM", "FN-Browning och Husqvarna Pistol m/07, m/40 och VKT, Lahti L-35, Walther P 38 samt övriga A-vapen med modellår senast 1945. Fasta riktmedel, oförändrade från grundutförandet." },
+        new[] { "AP", "7,65 mm Walther, Manurhin m.fl. (m/PP och PPK). Fasta riktmedel, oförändrade från grundutförandet." },
+        new[] { "AG", "Glock 17, 19, 43 och 45. Fasta riktmedel, oförändrade från grundutförandet." },
+        new[] { "A", "Alla övriga vapen som uppfyller kraven för vapengrupp A." },
+        new[] { "A Opt", "Vapen som följer bestämmelserna för vapengrupp A men med optiska riktmedel. Vikten med monterad optik får vara högst 2 000 g." },
+        new[] { "B", "Pistoler och revolvrar som inte hänförs till vapengrupp A. Kaliber 7,6–11,4 mm (.30–.45)." },
+        new[] { "C", "Pistoler och revolvrar med kaliber 5,6 mm (.22 long)." }
+    };
+    ViewBag.MetaDescription = $"{n.Name}, {m.Discipline.Name}: regler, klasser och vapengrupper.";
+}
+
+<link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
+
+<div class="container sm-page my-4">
+    <header class="sm-hero">
+        <div class="sm-kicker">Hemortens Banor @n.SeasonYear · @m.Discipline.Name</div>
+        <h1>Regler &amp; klasser</h1>
+        <p class="sm-hero-sub">En sammanfattning av förbundets inbjudan. Om något skiljer sig gäller inbjudan.</p>
+    </header>
+
+    @await Html.PartialAsync("_NationalNav")
+
+    <section class="sm-section" id="hitta-klass">
+        <h2>Hitta din klass</h2>
+        <p>Din klass bestäms av tre saker. Är du osäker, fråga din klubb eller förbundet: sidan avgör ingenting åt dig.</p>
+        <ol>
+            <li><strong>Märke.</strong> Vilket pistolskyttemärke hade du <em>före</em> tävlingsåret? Klass 1 är de som högst har brons- eller silvermärke, eller inget märke. Klass 2 är de som erövrat guldmärke men inte hör till klass 3. Klass 3 är riksmästarklassen i precisionsskjutning enligt förbundets lista.</li>
+            <li><strong>Dam, junior eller veteran.</strong>@if (rules != null) { <text> Junior är högst @rules.JuniorMaxAge år under tävlingsåret. Veteran Yngre är @rules.VeteranYoungerMinAge år eller mer och Veteran Äldre @rules.VeteranOlderMinAge år eller mer under tävlingsåret.</text> } Dam och junior finns i vapengrupp C.</li>
+            <li><strong>Vapen.</strong> Vilken vapengrupp passar ditt vapen? Se listan nedan. Klassen anges tillsammans med vapengruppen, till exempel "2 A" eller "3 AP".</li>
+        </ol>
+    </section>
+
+    <section class="sm-section" id="sa-gar-det-till">
+        <h2>Så går det till</h2>
+        <ul id="natRules">
+            <li>Du skjuter på den skjutbana där din förenings skyttar regelmässigt utför sina skjutningar, vid något av klubbens tillfällen under perioden@(period != "" ? " " + period : ""). Klubben bestämmer hur många tillfällen den ordnar.</li>
+            @if (rules != null)
+            {
+                <li>Skjutningen är <strong>@rules.Series serier om @rules.ShotsPerSeries skott</strong> (@rules.TotalShots skott, högst @rules.MaxPoints poäng) mot 10-ringad internationell pistoltavla, 25 meter, fem minuter per serie, efter fem provskott på en särskild spegel.</li>
+            }
+            <li>Du kan starta i <strong>en klass i varje vapengrupp</strong>, högst sju starter.</li>
+            <li>En skjutledare leder skjutningen och en kontrollant är med. I pistol.nu visas ett resultat först när kontrollanten har godkänt skjutkortet. Innertior markeras med X.</li>
+            <li>Vid lika poäng avgörs placeringen enligt förbundets skjuthandbok (SHB F.6.11.2.1): antal innertior först, därefter poängen i sista serien och bakåt. Skyttar som inte kan åtskiljas får samma placering. Listan på pistol.nu är inofficiell.</li>
+        </ul>
+    </section>
+
+    <section class="sm-section" id="vapengrupper">
+        <h2>Vapengrupper</h2>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle" id="natWeaponTable">
+                <thead><tr><th scope="col">Grupp</th><th scope="col">Vapen</th></tr></thead>
+                <tbody>
+                    @foreach (var wi in weaponInfo)
+                    {
+                        <tr><th scope="row" class="text-nowrap">@wi[0]</th><td>@wi[1]</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="sm-section" id="klasser">
+        <h2>Klasser <small class="text-muted fs-6">@NationalClasses.Precision.Count indelningar</small></h2>
+        <ul>
+            <li><strong>Klass 3</strong> — riksmästarklassen i precisionsskjutning enligt förbundets lista.</li>
+            <li><strong>Klass 2</strong> — har tagit pistolskyttemärke i guld före tävlingsåret, men hör inte till klass 3.</li>
+            <li><strong>Klass 1</strong> delas efter märke: <strong>Silvermärke</strong>, <strong>Bronsmärke</strong> eller <strong>utan märke</strong> (högst det märket före tävlingsåret).</li>
+            @if (rules != null)
+            {
+                <li><strong>Dam</strong> och <strong>Junior</strong> (högst @rules.JuniorMaxAge år under tävlingsåret) finns i vapengrupp C. <strong>Veteran Yngre</strong> (@rules.VeteranYoungerMinAge år eller mer) och <strong>Veteran Äldre</strong> (@rules.VeteranOlderMinAge år eller mer) finns i alla grupper.</li>
+            }
+            else
+            {
+                <li><strong>Dam</strong> och <strong>Junior</strong> finns i vapengrupp C. <strong>Veteran Yngre</strong> och <strong>Veteran Äldre</strong> finns i alla grupper.</li>
+            }
+        </ul>
+        <div class="accordion" id="natClassAccordion">
+            @foreach (var (w, i) in groups.Select((w, i) => (w, i)))
+            {
+                var label = ShootingClasses.WeaponGroupLabel(w);
+                var count = NationalClasses.ForWeapon(w).Count();
+                <div class="accordion-item">
+                    <h3 class="accordion-header">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#natCls@(i)" aria-expanded="false" aria-controls="natCls@(i)">
+                            Vapengrupp @label <span class="text-muted ms-2 small">@count klasser</span>
+                        </button>
+                    </h3>
+                    <div id="natCls@(i)" class="accordion-collapse collapse" data-bs-parent="#natClassAccordion">
+                        <div class="accordion-body small">
+                            <div><strong>Öppen:</strong> @Names(w, NationalCategory.Open)</div>
+                            @if (w == WeaponClass.C)
+                            {
+                                <div class="mt-1"><strong>Dam:</strong> @Names(w, NationalCategory.Dam)</div>
+                                <div class="mt-1"><strong>Junior:</strong> @Names(w, NationalCategory.Junior)</div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+</div>

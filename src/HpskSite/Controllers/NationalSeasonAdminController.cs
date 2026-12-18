@@ -54,7 +54,7 @@ namespace HpskSite.Controllers
             return new
             {
                 id = n.Id, year = n.SeasonYear, name = n.Name, status = n.Status, statusLabel = NationalSeasonRules.StatusLabel(n.Status),
-                address = $"/hemortens/{n.SeasonYear}/",
+                address = HpskSite.Services.Competitions.NationalDisciplines.PathFor(n),
                 periodStart = Iso(n.PeriodStart), periodEnd = Iso(n.PeriodEnd),
                 registrationClosesOn = Iso(n.RegistrationClosesAt), lastEntryOn = Iso(n.LastEntryAt), publishOn = Iso(n.PublishAt),
                 periodText = n.PeriodStart is DateTime a && n.PeriodEnd is DateTime b ? $"{a.ToString("d MMM", Sv).Replace(".", "")} – {Long(b)}" : null,
