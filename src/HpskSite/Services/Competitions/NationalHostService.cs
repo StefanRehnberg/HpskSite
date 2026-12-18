@@ -39,25 +39,25 @@ namespace HpskSite.Services.Competitions
         /// </summary>
         public async Task<int> EnsureHostAsync(int nationalId, int clubId, string clubName)
         {
-            if (nationalId <= 0 || clubId <= 0) throw new InvalidOperationException("Klubben eller rikstävlingen saknas.");
+            if (nationalId <= 0 || clubId <= 0) throw new InvalidOperationException("Klubben eller tävlingen saknas.");
 
             await using var lease = await _lock.TryAcquireAsync($"national-host:{nationalId}:{clubId}", TimeSpan.FromSeconds(10));
-            if (lease == null) throw new InvalidOperationException("Klubbens rikstävling håller på att skapas. Försök igen om en stund.");
+            if (lease == null) throw new InvalidOperationException("Klubbens Hemortens-tävling håller på att skapas. Försök igen om en stund.");
 
             NationalCompetitionInfo national;
             int existing;
             using (var scope = _scopes.CreateScope())
             {
                 national = NationalHostRows.GetCompetition(scope.Database, nationalId)
-                           ?? throw new InvalidOperationException("Rikstävlingen finns inte.");
-                if (national.IsArchived) throw new InvalidOperationException("Rikstävlingen är arkiverad.");
+                           ?? throw new InvalidOperationException("Hemortens Banor finns inte.");
+                if (national.IsArchived) throw new InvalidOperationException("Hemortens Banor är arkiverat.");
                 existing = NationalHostRows.ClaimHost(scope.Database, nationalId, clubId);
                 scope.Complete();
             }
             if (existing > 0 && _competitions.GetSaved(existing) != null) return existing;
 
             if (NationalRules.For(national.RulesYear) == null || national.PeriodStart == null || national.PeriodEnd == null)
-                throw new InvalidOperationException("Rikstävlingen saknar regler eller period.");
+                throw new InvalidOperationException("Hemortens Banor saknar regler eller period.");
 
             // Kraschåterhämtning: en värdtävling kan finnas utan att id:t sparats.
             var found = _competitions.List(includeDrafts: true, includeNational: true)
@@ -88,7 +88,7 @@ namespace HpskSite.Services.Competitions
                     NationalCompetitionRules.Normalize(c, from, to);
                 });
                 if (created.PublishProblem != null || created.Record == null)
-                    throw new InvalidOperationException(created.PublishProblem ?? "Klubbens rikstävling skapades inte.");
+                    throw new InvalidOperationException(created.PublishProblem ?? "Klubbens Hemortens-tävling skapades inte.");
                 competitionId = created.Record.Id;
                 _logger.LogInformation("Rikstävlingen {National}: värdtävling {Competition} skapad för klubb {Club}", nationalId, competitionId, clubId);
             }
@@ -118,17 +118,17 @@ namespace HpskSite.Services.Competitions
             NationalCompetitionInfo national;
             using (var scope = _scopes.CreateScope())
             {
-                national = NationalHostRows.GetCompetition(scope.Database, nationalId) ?? throw new InvalidOperationException("Rikstävlingen finns inte.");
+                national = NationalHostRows.GetCompetition(scope.Database, nationalId) ?? throw new InvalidOperationException("Hemortens Banor finns inte.");
                 scope.Complete();
             }
-            if (national.IsArchived) throw new InvalidOperationException("Rikstävlingen är arkiverad.");
+            if (national.IsArchived) throw new InvalidOperationException("Hemortens Banor är arkiverat.");
             if (NationalRules.For(national.RulesYear) == null || national.PeriodStart == null || national.PeriodEnd == null)
-                throw new InvalidOperationException("Rikstävlingen saknar regler eller period.");
+                throw new InvalidOperationException("Hemortens Banor saknar regler eller period.");
 
             var mine = _competitions.List(includeDrafts: true, includeNational: true)
                 .Where(c => c.NationalSeasonId == nationalId && c.ClubId == clubId).ToList();
             var next = (mine.Count == 0 ? 0 : mine.Max(c => c.NationalOccasionNo)) + 1;
-            if (next > MaxOccasions) throw new InvalidOperationException($"En klubb kan ha högst {MaxOccasions} tillfällen i rikstävlingen.");
+            if (next > MaxOccasions) throw new InvalidOperationException($"En klubb kan ha högst {MaxOccasions} tillfällen i Hemortens.");
 
             var from = national.PeriodStart.Value.Date;
             var to = national.PeriodEnd.Value.Date;

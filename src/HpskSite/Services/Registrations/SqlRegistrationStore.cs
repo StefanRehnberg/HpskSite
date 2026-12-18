@@ -244,7 +244,7 @@ VALUES (@0, @1, @2, @3, @4, @5)",
             {
                 // K1: en skytt skjuter en vapengrupp hos EN klubb i rikstävlingen.
                 throw new InvalidOperationException(
-                    $"{r.MemberName} är redan anmäld i den vapengruppen hos en annan klubb i rikstävlingen. Avanmäl den starten först.", ex);
+                    $"{r.MemberName} är redan anmäld i den vapengruppen hos en annan klubb i Hemortens. Avanmäl den starten först.", ex);
             }
 
             scope.Complete();

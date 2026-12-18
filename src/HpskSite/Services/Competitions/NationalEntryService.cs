@@ -64,7 +64,7 @@ namespace HpskSite.Services.Competitions
             using (var scope = _scopes.CreateScope())
             {
                 var national = NationalHostRows.GetCompetition(scope.Database, nationalId);
-                if (national == null || national.IsArchived || national.Status == "Draft") return NationalEntryResult.Fail("Rikstävlingen finns inte.");
+                if (national == null || national.IsArchived || national.Status == "Draft") return NationalEntryResult.Fail("Hemortens Banor finns inte.");
                 representedClub = NationalEntryRows.GetRepresentedClub(scope.Database, nationalId, memberId);
                 oldHostId = NationalEntryRows.HostForGroup(scope.Database, nationalId, memberId, weaponGroup);
                 classKey = NationalEntryRows.ClassForGroup(scope.Database, nationalId, memberId, weaponGroup);
@@ -111,10 +111,10 @@ namespace HpskSite.Services.Competitions
                 national = NationalHostRows.GetCompetition(scope.Database, nationalId);
                 scope.Complete();
             }
-            if (national == null) return NationalEntryResult.Fail("Rikstävlingen finns inte.");
-            if (national.IsArchived || (requireOpen ? national.Status != "Open" : national.Status == "Draft")) return NationalEntryResult.Fail("Rikstävlingen är inte öppen för anmälan.");
+            if (national == null) return NationalEntryResult.Fail("Hemortens Banor finns inte.");
+            if (national.IsArchived || (requireOpen ? national.Status != "Open" : national.Status == "Draft")) return NationalEntryResult.Fail("Hemortens Banor är inte öppen för anmälan.");
             if (requireOpen && national.RegistrationClosesAt != null && DateTime.Now > national.RegistrationClosesAt)
-                return NationalEntryResult.Fail("Anmälan till rikstävlingen har stängt.");
+                return NationalEntryResult.Fail("Anmälan till Hemortens har stängt.");
 
             int hostId;
             try { hostId = await _hosts.EnsureHostAsync(nationalId, hostClubId, hostClubName); }
@@ -125,7 +125,7 @@ namespace HpskSite.Services.Competitions
                 var db = scope.Database;
                 var existingClub = NationalEntryRows.GetRepresentedClub(db, nationalId, memberId);
                 if (existingClub > 0 && existingClub != representedClubId)
-                    return NationalEntryResult.Fail("Du tävlar redan för en annan klubb i rikstävlingen. Ta bort dina starter först om du vill byta.");
+                    return NationalEntryResult.Fail("Du tävlar redan för en annan klubb i Hemortens. Ta bort dina starter först om du vill byta.");
                 foreach (var (group, _) in starts)
                 {
                     var other = NationalEntryRows.HostForGroup(db, nationalId, memberId, group);

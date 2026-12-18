@@ -19,7 +19,7 @@ namespace HpskSite.Tests
         {
             var refusal = NationalCompetitionRules.DateRefusal(DateTime.Parse(date), From, To);
             Assert.Equal(allowed, refusal == null);
-            if (!allowed) Assert.Contains("utanför rikstävlingens period", refusal);
+            if (!allowed) Assert.Contains("utanför Hemortens period", refusal);
         }
 
         [Fact]

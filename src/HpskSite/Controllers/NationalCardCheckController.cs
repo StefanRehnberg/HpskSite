@@ -117,7 +117,7 @@ namespace HpskSite.Controllers
             int checker;
             using (var scope = _scopes.CreateScope(autoComplete: true))
             {
-                if (!NationalCardCheckerRows.IsNationalHost(scope.Database, competitionId)) return Json(new { success = false, message = "Kontrollant finns bara på rikstävlingens värdtävling." });
+                if (!NationalCardCheckerRows.IsNationalHost(scope.Database, competitionId)) return Json(new { success = false, message = "Kontrollant finns bara på klubbens Hemortens-tävling." });
                 checker = NationalCardCheckerRows.Get(scope.Database, competitionId);
             }
             if (checker <= 0) return Json(new { success = false, message = "Välj en kontrollant först." });

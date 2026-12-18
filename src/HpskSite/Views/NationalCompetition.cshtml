@@ -132,6 +132,8 @@
        reglerna är en sammanfattning av förbundets inbjudan, märkt som det. *@
     @{
         var groups = NationalClasses.PrecisionWeaponGroups;
+        // Siffrorna (serier, åldrar) kommer ur årets regler (NationalRules) — aldrig som tal i texten. Saknas reglerna visas bara det som inte är en siffra.
+        var rules = NationalRules.For(n.RulesYear);
         string Names(WeaponClass w, NationalCategory c) => string.Join(" · ", NationalClasses.ForWeapon(w).Where(x => x.Category == c).Select(x => x.Name));
         string[][] weaponInfo =
         {
@@ -151,7 +153,10 @@
         <h3 class="h5 mt-3">Så går det till</h3>
         <ul id="natRules">
             <li>Du skjuter på din egen klubbs bana, vid något av klubbens tillfällen under perioden@(period != "" ? " " + period : ""). Klubben bestämmer hur många tillfällen den ordnar.</li>
-            <li>Skjutningen är <strong>sex serier om fem skott</strong> mot 10-ringad internationell pistoltavla, 25 meter, fem minuter per serie, efter fem provskott.</li>
+            @if (rules != null)
+            {
+                <li>Skjutningen är <strong>@rules.Series serier om @rules.ShotsPerSeries skott</strong> (@rules.TotalShots skott, högst @rules.MaxPoints poäng) mot 10-ringad internationell pistoltavla, 25 meter, fem minuter per serie, efter fem provskott.</li>
+            }
             <li>Du kan starta i <strong>en klass i varje vapengrupp</strong>, högst sju starter.</li>
             <li>En skjutledare leder skjutningen och en kontrollant är med. <strong>Resultatet räknas först när kontrollanten godkänt skjutkortet.</strong> Innertior markeras med X.</li>
             <li>Placeringen avgörs av poängen, sedan antal innertior och därefter en återräkning från sista serien. Lika resultat delar plats. Listan på den här sidan är inofficiell.</li>
@@ -175,7 +180,14 @@
             <li><strong>Klass 3</strong> — riksmästarklassen i precisionsskjutning enligt förbundets lista.</li>
             <li><strong>Klass 2</strong> — har tagit pistolskyttemärke i guld före tävlingsåret, men hör inte till klass 3.</li>
             <li><strong>Klass 1</strong> delas efter märke: <strong>Silvermärke</strong>, <strong>Bronsmärke</strong> eller <strong>utan märke</strong> (högst det märket före tävlingsåret).</li>
-            <li><strong>Dam</strong> och <strong>Junior</strong> (högst 20 år under tävlingsåret) finns i vapengrupp C. <strong>Veteran Yngre</strong> (60 år eller mer) och <strong>Veteran Äldre</strong> (70 år eller mer) finns i alla grupper.</li>
+            @if (rules != null)
+            {
+                <li><strong>Dam</strong> och <strong>Junior</strong> (högst @rules.JuniorMaxAge år under tävlingsåret) finns i vapengrupp C. <strong>Veteran Yngre</strong> (@rules.VeteranYoungerMinAge år eller mer) och <strong>Veteran Äldre</strong> (@rules.VeteranOlderMinAge år eller mer) finns i alla grupper.</li>
+            }
+            else
+            {
+                <li><strong>Dam</strong> och <strong>Junior</strong> finns i vapengrupp C. <strong>Veteran Yngre</strong> och <strong>Veteran Äldre</strong> finns i alla grupper.</li>
+            }
         </ul>
         <div class="accordion" id="natClassAccordion">
             @foreach (var (w, i) in groups.Select((w, i) => (w, i)))

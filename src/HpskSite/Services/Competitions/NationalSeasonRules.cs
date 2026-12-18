@@ -77,7 +77,11 @@ namespace HpskSite.Services.Competitions
                 case Open:
                     if (n.Status == Published) return "Ett publicerat år öppnas inte igen — gå först tillbaka till Stängd.";
                     var miss = MissingToOpen(n);
-                    return miss.Count > 0 ? "Fyll först i: " + string.Join(", ", miss) + "." : null;
+                    if (miss.Count > 0) return "Fyll först i: " + string.Join(", ", miss) + ".";
+                    // Utan regler (serier, åldrar) kan klubbens tävling inte skapas: skytten får "saknar regler" i stället för en anmälan.
+                    return HpskSite.Models.NationalRules.For(n.RulesYear) == null
+                        ? $"Reglerna för {n.RulesYear} är inte inlagda i sajten än. De läggs in i koden när förbundets inbjudan finns, och först därefter kan anmälan öppnas."
+                        : null;
                 case Closed:
                     return n.Status == Draft ? "Öppna anmälan först." : null;
                 case Published:

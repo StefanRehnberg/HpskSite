@@ -80,7 +80,7 @@ namespace HpskSite.Services.Competitions
         public static string? DateRefusal(DateTime date, DateTime periodStart, DateTime periodEnd)
         {
             if (date.Date >= periodStart.Date && date.Date <= periodEnd.Date) return null;
-            return $"Datumet ligger utanför rikstävlingens period ({periodStart:d MMM} – {periodEnd:d MMM yyyy}). Välj en dag inom perioden.";
+            return $"Datumet ligger utanför Hemortens period ({periodStart:d MMM} – {periodEnd:d MMM yyyy}). Välj en dag inom perioden.";
         }
 
         private static DateTime Clamp(DateTime value, DateTime from, DateTime to)

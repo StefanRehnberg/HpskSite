@@ -9,7 +9,7 @@ namespace HpskSite.Tests
     {
         private static NationalCompetitionInfo Season(string status = "Draft", bool full = true) => new()
         {
-            Id = 1, SeasonYear = 2027, Status = status,
+            Id = 1, SeasonYear = 2027, RulesYear = 2027, Status = status,
             PeriodStart = full ? new DateTime(2027, 4, 24) : null, PeriodEnd = full ? new DateTime(2027, 6, 6) : null,
             RegistrationClosesAt = full ? new DateTime(2027, 4, 15, 23, 59, 59) : null,
             LastEntryAt = full ? new DateTime(2027, 6, 20, 23, 59, 59) : null,
@@ -43,6 +43,16 @@ namespace HpskSite.Tests
             Assert.NotNull(why);
             Assert.Contains("period", why);
             Assert.Null(NationalSeasonRules.CanChangeStatus(Season(), "Open", false, DateTime.Now));
+        }
+
+        [Fact]
+        public void Anmalan_kan_inte_oppnas_for_ett_ar_utan_regler_i_koden()
+        {
+            var s = Season(); s.SeasonYear = 2099; s.RulesYear = 2099;       // alla datum satta, men NationalRules.For(2099) finns inte
+            var why = NationalSeasonRules.CanChangeStatus(s, "Open", false, DateTime.Now);
+            Assert.NotNull(why);
+            Assert.Contains("Reglerna för 2099", why);
+            Assert.Null(NationalSeasonRules.CanChangeStatus(Season(), "Open", false, DateTime.Now));   // 2027 har regler
         }
 
         [Fact]

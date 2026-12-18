@@ -56,7 +56,7 @@ namespace HpskSite.Controllers
             if (competitionId <= 0 || !await CanEdit(competitionId)) return Json(new { success = false, message = "Åtkomst nekad." });
             using var scope = _scopes.CreateScope();
             if (!NationalCardCheckerRows.IsNationalHost(scope.Database, competitionId))
-                return Json(new { success = false, message = "Kontrollant finns bara på rikstävlingens värdtävling." });
+                return Json(new { success = false, message = "Kontrollant finns bara på klubbens Hemortens-tävling." });
             if (memberId <= 0)
             {
                 NationalCardCheckerRows.Clear(scope.Database, competitionId);

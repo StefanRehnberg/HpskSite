@@ -1487,7 +1487,7 @@ namespace HpskSite.Controllers
 
                 // Rikstävlingens värdtävling kopieras aldrig (en kopia skulle sakna säsong och klubbens tillfälle): "Lägg till tillfälle" ersätter det.
                 if (sourceCompetition.NationalSeasonId > 0)
-                    return Ok(new { success = false, message = "Rikstävlingen kan inte kopieras. Använd Lägg till tillfälle." });
+                    return Ok(new { success = false, message = "Hemortens kan inte kopieras. Använd Lägg till tillfälle." });
 
                 // AUTHORIZATION: redigeringsregeln (C3-planen S2, Stefans beslut 2026-10-14) — tävlingsansvarig
                 // med, skjutledare inte; kretsens admin bara för en kretsvärdad tävling.
@@ -1562,7 +1562,7 @@ namespace HpskSite.Controllers
         {
             var source = _competitions.GetSaved(request.CompetitionId);
             if (source == null || source.NationalSeasonId <= 0 || source.ClubId <= 0)
-                return Ok(new { success = false, message = "Tillfälle kan bara läggas till på klubbens rikstävling." });
+                return Ok(new { success = false, message = "Tillfälle kan bara läggas till på klubbens Hemortens-tävling." });
             if (!await _authorizationService.CanEditCompetitionAsync(request.CompetitionId, AdminAuthorizationService.CompetitionRead.Saved))
                 return Ok(new { success = false, message = "Du har inte behörighet att lägga till ett tillfälle." });
             try
@@ -1596,7 +1596,7 @@ namespace HpskSite.Controllers
 
                 // Klubbens första rikstävlingstillfälle är dess värdtävling och tas inte bort; ett tillfälle till (2, 3 …) går bara när det är tomt (kontrollen nedan).
                 if (competition.NationalSeasonId > 0 && competition.NationalOccasionNo <= 1)
-                    return Ok(new { success = false, message = "Klubbens rikstävling kan inte tas bort." });
+                    return Ok(new { success = false, message = "Klubbens Hemortens-tävling kan inte tas bort." });
 
                 // AUTHORIZATION: borttagningsregeln (C3-planen S2, Stefans beslut 2026-10-14) — klubbadmin för
                 // värdklubben eller kretsens admin för en kretsvärdad tävling. Varken tävlingsansvarig eller

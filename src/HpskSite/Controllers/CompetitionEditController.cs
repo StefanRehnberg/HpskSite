@@ -856,7 +856,7 @@ namespace HpskSite.Controllers
                 if (competition == null)
                     return Json(new { success = false, message = "Tävlingen hittades inte." });
                 if (competition.NationalSeasonId > 0)
-                    return Json(new { success = false, message = "Rikstävlingens gren kan inte ändras." });
+                    return Json(new { success = false, message = "Hemortens gren kan inte ändras." });
 
                 var state = InspectTypeChange(request.CompetitionId, competition.CompetitionType ?? "");
                 if (!state.CanChange)
