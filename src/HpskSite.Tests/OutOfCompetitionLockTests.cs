@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using HpskSite.CompetitionTypes.Common;
 using Xunit;
 
@@ -84,10 +85,17 @@ namespace HpskSite.Tests
             Assert.True(freezeAtPublish > toggle, "Publiceringen fryser inte besluten");
             Assert.True(freezeAtPublish < calcAtPublish, "Besluten måste frysas FÖRE räkningen, annars räknas listan på lösa förslag");
 
-            var refresh = src.IndexOf("private async Task<bool> RefreshResultArtifactAsync(", StringComparison.Ordinal);
-            Assert.True(refresh > 0, "RefreshResultArtifactAsync hittades inte");
-            var freezeAtRefresh = CodeIndexOf(src, "if (resultPage.IsOfficial) FreezeOutOfCompetitionDecisions(competition, reason)", refresh);
-            var calcAtRefresh = CodeIndexOf(src, "CalculateFinalResults(results", refresh);
+            // Omräkningen bor sedan 2026-12-18 i PrecisionResultArtifactRefresher (så att Redigera anmälan kan räkna om listan efter ett
+            // klassbyte utan en andra kopia). Controllern delegerar dit — båda ledena prövas, så att inte en omskriven delegering tyst
+            // slutar frysa.
+            Assert.Contains("=> _artifactRefresher.RefreshAsync(competitionId, reason)", src);
+            Assert.Contains("=> _artifactRefresher.FreezeOutOfCompetitionDecisions(competition, reason)", src);
+
+            var refresher = ReadSource("Services", "Results", "PrecisionResultArtifactRefresher.cs");
+            var refresh = refresher.IndexOf("public async Task<bool> RefreshAsync(", StringComparison.Ordinal);
+            Assert.True(refresh > 0, "RefreshAsync hittades inte");
+            var freezeAtRefresh = CodeIndexOf(refresher, "if (resultPage.IsOfficial) FreezeOutOfCompetitionDecisions(competition, reason)", refresh);
+            var calcAtRefresh = CodeIndexOf(refresher, "CalculateFinalResults(results", refresh);
             Assert.True(freezeAtRefresh > refresh, "Omräkningen av en officiell lista fryser inte besluten");
             Assert.True(freezeAtRefresh < calcAtRefresh, "Besluten måste frysas FÖRE räkningen");
         }
@@ -135,9 +143,16 @@ namespace HpskSite.Tests
         }
 
         private static string ReadController([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
+            => ReadSource(new[] { "Controllers", "CompetitionResultsController.cs" }, thisFile);
+
+        private static string ReadSource(params string[] pathInHpskSite) => ReadSource(pathInHpskSite, ThisFile());
+
+        private static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "") => thisFile;
+
+        private static string ReadSource(string[] pathInHpskSite, string thisFile)
         {
             var src = System.IO.Path.GetDirectoryName(thisFile)!;
-            var path = System.IO.Path.Combine(src, "..", "HpskSite", "Controllers", "CompetitionResultsController.cs");
+            var path = System.IO.Path.Combine(new[] { src, "..", "HpskSite" }.Concat(pathInHpskSite).ToArray());
             return System.IO.File.ReadAllText(path);
         }
 

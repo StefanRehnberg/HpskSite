@@ -60,6 +60,11 @@ builder.Services.AddScoped<HpskSite.CompetitionTypes.Precision.Controllers.Start
 builder.Services.AddScoped<HpskSite.Services.MemberClubService>();
 builder.Services.AddScoped<HpskSite.Services.RegistrationClubPropagationService>();
 
+// Klassbyte på en anmälan (Redigera anmälan) flyttar skyttens resultat och startplatser, och räknar om resultatlistan.
+// Räkningen av resultatartefakten bor i PrecisionResultArtifactRefresher — CompetitionResultsController delegerar dit.
+builder.Services.AddScoped<HpskSite.Services.Results.PrecisionResultArtifactRefresher>();
+builder.Services.AddScoped<HpskSite.Services.RegistrationClassChangeService>();
+
 // ⚠️⚠️ DataProtection-nycklarna i DATABASEN (skalplanen D2, 2026-10-12). De signerar inloggningar,
 // antiforgery och de utskrivna/mejlade länkarna; i App_Data dör alla vid en serverflytt och kan inte
 // delas mellan instanser. App_Data-katalogen är kvar som källa för övergången (filerna kopieras in

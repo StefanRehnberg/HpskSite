@@ -4816,7 +4816,10 @@ function saveCompetitionRegistrationChanges() {
         }
     }
 
-    fetch('/umbraco/surface/RegistrationAdmin/UpdateCompetitionRegistration', {
+    // Skickar sparningen. Byter arrangören klass och skytten har resultat eller en startplats i den gamla klassen svarar servern
+    // med needsConfirm + en text utan att spara något; texten visas, och först efter ett ja skickas samma sparning igen med
+    // confirmClassChange. Dialogen står kvar öppen under tiden, så ett nej lämnar allt orört.
+    const submit = () => fetch('/umbraco/surface/RegistrationAdmin/UpdateCompetitionRegistration', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -4826,6 +4829,13 @@ function saveCompetitionRegistrationChanges() {
     })
     .then(response => response.json())
     .then(async result => {
+        if (!result.success && result.needsConfirm) {
+            if (confirm(result.confirmMessage)) {
+                data.confirmClassChange = true;
+                submit();
+            }
+            return;
+        }
         if (result.success) {
             // Slot the shooter onto the picked free start times. Fail-soft, exactly like the
             // walk-in path: the class change is the load-bearing op and is already committed.
@@ -4878,7 +4888,8 @@ function saveCompetitionRegistrationChanges() {
                     oocNotes.push('Utanför mästerskapet sparades inte: ' + (e.message || 'nätverksfel'));
                 }
             }
-            showDeskSaveNotice([result.feeChangeNote, result.clubPropagationNote, ...oocNotes], oocNotes.length ? 'warning' : 'info');
+            showDeskSaveNotice([result.feeChangeNote, result.clubPropagationNote, result.classChangeNote, ...oocNotes],
+                (oocNotes.length || result.classChangeWarned) ? 'warning' : 'info');
             const registrationId = parseInt(document.getElementById('competitionEditRegistrationId').value, 10);
             loadCompetitionRegistrations();
 
@@ -4903,6 +4914,8 @@ function saveCompetitionRegistrationChanges() {
         console.error('Error updating registration:', error);
         alert('Ett fel uppstod vid uppdatering av anmälan.');
     });
+
+    submit();
 }
 
 // Springskytte deletes are start-list-aware: warn if the shooter is in a (published) list, then

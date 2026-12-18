@@ -52,6 +52,8 @@ namespace HpskSite.Controllers
 
         private readonly HpskSite.Services.Competitions.ICompetitionStore _competitions;
         private readonly HpskSite.CompetitionTypes.Common.OutOfCompetitionLockReader _outOfCompetitionLock;
+        private readonly HpskSite.CompetitionTypes.Common.OutOfCompetitionFlags _outOfCompetition;
+        private readonly RegistrationClassChangeService _classChange;
         public RegistrationAdminController(
             IUmbracoContextAccessor umbracoContextAccessor,
             IUmbracoDatabaseFactory databaseFactory,
@@ -81,9 +83,13 @@ namespace HpskSite.Controllers
             HpskSite.Services.StartLists.IStartListStore startLists,
             HpskSite.Services.Competitions.ICompetitionStore competitions,
             HpskSite.CompetitionTypes.Common.OutOfCompetitionLockReader outOfCompetitionLock,
-            MemberNextOfKinService nextOfKin)
+            MemberNextOfKinService nextOfKin,
+            HpskSite.CompetitionTypes.Common.OutOfCompetitionFlags outOfCompetition,
+            RegistrationClassChangeService classChange)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
+            _outOfCompetition = outOfCompetition;
+            _classChange = classChange;
             _nextOfKin = nextOfKin;
             _outOfCompetitionLock = outOfCompetitionLock;
             _competitions = competitions;
@@ -349,6 +355,60 @@ namespace HpskSite.Controllers
                 if (classRuleError != null)
                     return Json(new { success = false, message = classRuleError });
 
+                // ⚠️ KLASSBYTE: skyttens poäng och startplats följer med klassen. Resultatrader är nyckelade på (tävling, medlem, KLASS, serie) och
+                // startlistan bär klassen som en kopierad sträng — att bara byta klass på anmälan lämnade poängen kvar under den gamla klassen,
+                // där de syns i resultat- och serielistan men inte i resultatinmatningen (Hallandsserien, december 2026). Redigera anmälan skickar
+                // en hel klasslista, så bytet härleds (ClassRenamePairing). Arrangören får bekräfta FÖRE sparningen när något ska flyttas.
+                var renamePlan = HpskSite.Models.ClassRenamePairing.Pair(
+                    existingClasses.Select(c => c.Class), newClasses.Select(c => c.Class));
+                var classMoves = new List<(HpskSite.Models.ClassRename Rename, ClassChangeImpact Impact)>();
+                var strandedClasses = new List<(string Class, ClassChangeImpact Impact)>();
+                if (competition != null && registration.MemberId > 0)
+                {
+                    foreach (var rename in renamePlan.Renames)
+                        classMoves.Add((rename, _classChange.Preview(competition, registration.MemberId, rename.From, rename.To)));
+
+                    // Går inte att flytta utan att slå ihop två starter (samma unika nyckel som i resultatinmatningens klassbyte).
+                    var collision = classMoves.FirstOrDefault(m => m.Impact.ConflictRows > 0);
+                    if (collision.Rename != null)
+                        return Json(new
+                        {
+                            success = false,
+                            message = $"Skytten har redan resultat i {HpskSite.Models.ShootingClasses.DisplayName(collision.Rename.To)}, så resultaten i "
+                                    + $"{HpskSite.Models.ShootingClasses.DisplayName(collision.Rename.From)} kan inte flyttas dit utan att två starter slås ihop. "
+                                    + "Ta bort resultaten i den ena klassen från resultatinmatningen först."
+                        });
+
+                    // En klass som tas bort utan att ersättas flyttar inget — men arrangören ska veta att poängen blir kvar.
+                    foreach (var removed in renamePlan.Removed)
+                    {
+                        var impact = _classChange.Preview(competition, registration.MemberId, removed, "");
+                        if (impact.AnythingToMove) strandedClasses.Add((removed, impact));
+                    }
+
+                    if ((classMoves.Any(m => m.Impact.AnythingToMove) || strandedClasses.Count > 0) && !request.ConfirmClassChange)
+                        return Json(new
+                        {
+                            success = false,
+                            needsConfirm = true,
+                            confirmMessage = ClassChangeConfirmation(classMoves, strandedClasses)
+                        });
+                }
+
+                // Utanför mästerskapet följer SKYTTEN, inte klassnyckeln (expertgruppen K7): lagringen raderar beslutet när klassraden byts ut.
+                // Läses FÖRE sparningen, stämplas på den nya klassen efter — som resultatinmatningens klassbyte.
+                var carryOutside = new List<string>();
+                if (competition != null && classMoves.Count > 0)
+                {
+                    var outsideRule = HpskSite.CompetitionTypes.Common.ChampionshipRule.For(competition);
+                    if (outsideRule.OutOfCompetitionApplies)
+                    {
+                        var outside = _outOfCompetition.Load(competition, outsideRule);
+                        foreach (var mv in classMoves)
+                            if (outside.Contains(registration.MemberId, mv.Rename.From)) carryOutside.Add(mv.Rename.To);
+                    }
+                }
+
                 // Capacity check: same rule as walk-in, but exclude this registration's existing
                 // contribution so re-saving without changing slots doesn't trip the guard.
                 var dpConfigEdit = competition != null
@@ -410,6 +470,33 @@ namespace HpskSite.Controllers
                 _registrations.Save(registration);
                 capacityLease?.Dispose();
 
+                foreach (var movedTo in carryOutside)
+                    _registrations.StampOutOfCompetition(competitionId, registration.Id, movedTo, "class-changed");
+
+                // Flytta skyttens resultat och startplatser till den nya klassen (bekräftat ovan, eller inget att flytta).
+                // Anmälan är redan sparad: ett steg som inte går berättas för arrangören, det fäller inte sparningen.
+                var classChangeNotes = new List<string>();
+                var classChangeWarned = false;
+                if (competition != null)
+                {
+                    foreach (var mv in classMoves)
+                    {
+                        try
+                        {
+                            var outcome = await _classChange.ApplyAsync(competition, registration.MemberId, mv.Rename.From, mv.Rename.To);
+                            classChangeNotes.AddRange(ClassChangeNotes(mv.Rename, outcome));
+                            if (outcome.Warnings.Count > 0) classChangeWarned = true;
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogError(ex, "Class change propagation failed after updating registration {RegistrationId}", request.RegistrationId);
+                            classChangeNotes.Add("Klassen ändrades på anmälan, men resultat och startlista kunde inte flyttas. Kontrollera resultatinmatningen och startlistan.");
+                            classChangeWarned = true;
+                        }
+                    }
+                }
+                var classChangeNote = string.Join(" ", classChangeNotes);
+
                 // Push the corrected club into every start list / patrol row that already
                 // snapshotted the old one. Without this the Anmälningar table would show the new
                 // club while the public start list and the result list kept the old one, with
@@ -448,7 +535,8 @@ namespace HpskSite.Controllers
                 // so drop the availability cache and regenerate the auto-built start list so
                 // both reflect the new state without operator action.
                 bool teamAssignmentsChanged = newClasses.Any(c => c.TeamNumber.HasValue)
-                    || existingClasses.Any(c => c.TeamNumber.HasValue);
+                    || existingClasses.Any(c => c.TeamNumber.HasValue)
+                    || classMoves.Count > 0; // en klass som byts ändrar den automatbyggda listan (klassen står i den)
                 if (teamAssignmentsChanged && competitionId > 0)
                 {
                     AppCaches.RuntimeCache.ClearByKey($"dp_availability_{competitionId}");
@@ -591,13 +679,64 @@ namespace HpskSite.Controllers
                     message = "Anmälan uppdaterad.",
                     feeChangeNote,
                     topUpInvoiceId,
-                    clubPropagationNote
+                    clubPropagationNote,
+                    classChangeNote,
+                    classChangeWarned
                 });
             }
             catch (Exception ex)
             {
                 return Json(new { success = false, message = "Kunde inte uppdatera anmälan: " + ex.Message });
             }
+        }
+
+        /// <summary>Texten arrangören bekräftar FÖRE ett klassbyte: vad som flyttas, och vad som blir kvar under en klass som tas bort.</summary>
+        private static string ClassChangeConfirmation(
+            List<(HpskSite.Models.ClassRename Rename, ClassChangeImpact Impact)> moves,
+            List<(string Class, ClassChangeImpact Impact)> stranded)
+        {
+            string Name(string c) => HpskSite.Models.ShootingClasses.DisplayName(c);
+            var lines = new List<string>();
+
+            foreach (var (rename, impact) in moves.Where(m => m.Impact.AnythingToMove))
+            {
+                lines.Add($"Skytten byter klass från {Name(rename.From)} till {Name(rename.To)}. Det flyttar också:");
+                if (impact.ResultRows > 0)
+                    lines.Add($"• {impact.ResultRows} resultatrad(er) (alla serier) — de följer med till {Name(rename.To)}");
+                foreach (var list in impact.StartLists)
+                    lines.Add($"• startplatsen i startlistan \"{list}\"");
+                foreach (var list in impact.FinalsLists)
+                    lines.Add($"• OBS: finalstartlistan \"{list}\" ändras inte — skytten står kvar där i {Name(rename.From)}");
+                if (impact.ResultRows > 0)
+                    lines.Add("Resultatlistan och serien räknas om.");
+                lines.Add("");
+            }
+
+            foreach (var (cls, impact) in stranded)
+            {
+                lines.Add($"OBS: {Name(cls)} tas bort från anmälan, men skytten har {(impact.ResultRows > 0 ? $"{impact.ResultRows} resultatrad(er)" : "en startplats")} där. "
+                        + "De flyttas INTE och blir liggande under den klassen. Vill du flytta dem, byt klassen i stället för att ta bort den.");
+                lines.Add("");
+            }
+
+            lines.Add("Vill du spara ändringen?");
+            return string.Join("\n", lines);
+        }
+
+        /// <summary>Kvittot efter ett klassbyte: vad som flyttades, och det som inte gick.</summary>
+        private static IEnumerable<string> ClassChangeNotes(HpskSite.Models.ClassRename rename, ClassChangeOutcome outcome)
+        {
+            if (outcome.AnythingChanged)
+            {
+                var parts = new List<string>();
+                if (outcome.ResultRowsMoved > 0) parts.Add($"{outcome.ResultRowsMoved} resultatrad(er)");
+                if (outcome.StartListsUpdated.Count == 1) parts.Add($"startlistan \"{outcome.StartListsUpdated[0]}\"");
+                else if (outcome.StartListsUpdated.Count > 1) parts.Add($"{outcome.StartListsUpdated.Count} startlistor");
+                var done = $"Flyttade även {string.Join(" och ", parts)} till {HpskSite.Models.ShootingClasses.DisplayName(rename.To)}.";
+                if (outcome.ResultsRecalculated) done += " Resultatlistan räknades om.";
+                yield return done;
+            }
+            foreach (var warning in outcome.Warnings) yield return warning;
         }
 
         /// <summary>
@@ -2998,6 +3137,12 @@ namespace HpskSite.Controllers
             /// page must not silently move a registration to a club the shooter has left.
             /// </summary>
             public int? ClubId { get; set; }
+
+            /// <summary>
+            /// Arrangören har bekräftat att skyttens resultat och startplatser flyttas med när klassen byts. Utan den svarar servern med
+            /// <c>needsConfirm</c> och en text, och sparar ingenting, så länge det finns något att flytta (eller lämna kvar).
+            /// </summary>
+            public bool ConfirmClassChange { get; set; }
         }
 
         /// <summary>One class entry in an UpdateRegistrationRequest.</summary>

@@ -69,6 +69,7 @@ namespace HpskSite.Controllers
         private readonly PrecisionResultsBuilder _precisionResults;
         private readonly HpskSite.CompetitionTypes.Common.OutOfCompetitionFlags _outOfCompetition;
         private readonly HpskSite.Services.CompetitionTeamService _teamService;
+        private readonly HpskSite.Services.Results.PrecisionResultArtifactRefresher _artifactRefresher;
         public CompetitionResultsController(
             IUmbracoContextAccessor umbracoContextAccessor,
             IUmbracoDatabaseFactory umbracoDatabaseFactory,
@@ -98,13 +99,15 @@ namespace HpskSite.Controllers
             HpskSite.Services.MemberTokenService tokens,
             PrecisionResultsBuilder precisionResults,
             HpskSite.CompetitionTypes.Common.OutOfCompetitionFlags outOfCompetition,
-            HpskSite.Services.CompetitionTeamService teamService)
+            HpskSite.Services.CompetitionTeamService teamService,
+            HpskSite.Services.Results.PrecisionResultArtifactRefresher artifactRefresher)
             : base(umbracoContextAccessor, umbracoDatabaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
             _tokens = tokens;
             _precisionResults = precisionResults;
             _outOfCompetition = outOfCompetition;
             _teamService = teamService;
+            _artifactRefresher = artifactRefresher;
             _registrations = registrations;
             _results = results;
             _startLists = startLists;
@@ -3236,14 +3239,7 @@ namespace HpskSite.Controllers
         /// förrän den släpps in.
         /// </summary>
         private void FreezeOutOfCompetitionDecisions(HpskSite.Models.Competitions.CompetitionInfo competition, string reason)
-        {
-            var rule = ChampionshipRule.For(competition);
-            if (!rule.OutOfCompetitionApplies) return;
-            var (frozenOut, frozenIn) = _outOfCompetition.FreezeDecisions(competition, rule);
-            if (frozenOut > 0 || frozenIn > 0)
-                _logger.LogWarning("Officiell lista, tävling {CompetitionId} ({Reason}): {Out} förslag 'utanför' och {In} 'tävlar' stämplades som beslut",
-                    competition.Id, reason, frozenOut, frozenIn);
-        }
+            => _artifactRefresher.FreezeOutOfCompetitionDecisions(competition, reason);
 
         /// <summary>
         /// Den sparade resultatlistans ålder mot resultaten. Inaktuell = ingen sparad lista, eller en
@@ -3309,57 +3305,10 @@ namespace HpskSite.Controllers
             return hooks?.AfterResultDataWrittenAsync(competitionId, resultData) ?? Task.CompletedTask;
         }
 
-        private async Task<bool> RefreshResultArtifactAsync(int competitionId, string reason)
-        {
-            try
-            {
-                var competition = _competitions.GetSaved(competitionId);
-                if (competition == null) return false;
-
-                var resultPage = _results.Get(competition.Id);
-                if (resultPage == null) return false;
-
-                if (resultPage.IsOfficial) FreezeOutOfCompetitionDecisions(competition, reason);
-
-                // ⚠️ Den sparade sammanslagningen MÅSTE med. Utan den räknas artefakten om
-                // utan arrangörens klassammanslagning — samma tysta förlust som
-                // `Merges = null` gav i CreateResultsList innan KeepExistingMerges fanns.
-                List<ClassMergeAction>? storedMerges = null;
-                var mergeConfigJson = resultPage.MergeConfig;
-                if (!string.IsNullOrEmpty(mergeConfigJson))
-                {
-                    try { storedMerges = JsonConvert.DeserializeObject<List<ClassMergeAction>>(mergeConfigJson); }
-                    catch (Exception ex) { _logger.LogWarning(ex, "Kunde inte läsa mergeConfig vid omräkning ({Reason})", reason); }
-                }
-
-                // Tom resultatmängd är ett giltigt läge — efter att den sista raden tagits
-                // bort SKA listan bli tom. Att hoppa över omräkningen då lämnar en artefakt
-                // som beskriver resultat som inte finns.
-                var results = await GetCompetitionResultsInternal(competitionId);
-                var finalResults = await CalculateFinalResults(results, competitionId, storedMerges);
-
-                var refreshedJson = JsonConvert.SerializeObject(finalResults);
-                _results.Update(competition.Id, r =>
-                {
-                    r.ResultData = refreshedJson;
-                    r.LastUpdated = DateTime.Now;
-                });
-
-                _logger.LogInformation("Resultatartefakten omräknad för tävling {CompetitionId} ({Reason})",
-                    competitionId, reason);
-                await ResultReviewHookAsync(competitionId, refreshedJson);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                // Best-effort: en misslyckad omräkning får inte rapportera den lyckade
-                // skrivningen som misslyckad. Anroparen berättar i stället att listan
-                // behöver uppdateras för hand.
-                _logger.LogWarning(ex, "Kunde inte räkna om resultatartefakten för tävling {CompetitionId} ({Reason})",
-                    competitionId, reason);
-                return false;
-            }
-        }
+        // ⚠️ Räkningen bor i PrecisionResultArtifactRefresher (flyttad 2026-12-18 så att Redigera anmälan kan räkna om listan efter ett
+        // klassbyte utan en andra kopia). Det finns fortfarande EN skrivväg för artefakten.
+        private Task<bool> RefreshResultArtifactAsync(int competitionId, string reason)
+            => _artifactRefresher.RefreshAsync(competitionId, reason);
 
         /// <summary>
         /// Set DNS / DNF for one shooter in one class. Same authorisation as shoot-off entry —
