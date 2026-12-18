@@ -1,0 +1,250 @@
+@* Hemortens Banor: årsinställningar — fliken Hemortens på /admin-page (sajtadmin). Wireframens tavla 10.
+   Förebild: Stomprogram-fliken (år-väljare, blå Åtgärder, tabell med grå Åtgärder per rad, modal med Avbryt/Spara) och
+   Avgiftsreglerna ("Kopiera från förra året…", brickan "Gäller bara året du valt").
+   Alla datum är inställningar per år; ingen SQL behövs. Läget (Utkast · Öppen · Stängd · Publicerad) byts här, med skäl när det inte går.
+   Id-prefix ns*. Knappar bär nyckel eller läge, aldrig text, i sina attribut. *@
+@await Html.PartialAsync("_HtmlEscape")
+
+<div id="nsPanel">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h5 class="mb-0 me-auto"><i class="bi bi-geo-alt me-2"></i>Hemortens Banor</h5>
+        <label class="form-label mb-0" for="nsYear">År</label>
+        <select class="form-select w-auto" id="nsYear"></select>
+        <span class="badge bg-warning-subtle text-warning-emphasis border" id="nsYearBadge">Gäller bara året du valt</span>
+        <div class="dropdown">
+            <button class="btn btn-primary shadow dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" id="nsActions">
+                <i class="bi bi-sliders me-1"></i>Åtgärder
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end" style="min-width:300px" id="nsActionsMenu"></ul>
+        </div>
+    </div>
+    <p class="text-muted small">Alla datum är inställningar per år. Klasserna är registret, inte inställningar. Skyttarna ser sidan först när året är öppnat.</p>
+    <div id="nsBody"><div class="text-muted">Öppna fliken för att hämta året.</div></div>
+</div>
+
+@* ── Ändra en inställning ── *@
+<div class="modal fade" id="nsEditModal" tabindex="-1" aria-labelledby="nsEditTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="nsEditTitle">Inställning</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="nsEditKey" value="">
+                <div id="nsEditName" class="mb-2 d-none"><label class="form-label" for="nsName">Tävlingens namn</label><input type="text" class="form-control" id="nsName" maxlength="200" autocomplete="off"></div>
+                <div id="nsEditPeriod" class="row g-2 mb-2 d-none">
+                    <div class="col-6"><label class="form-label" for="nsPeriodStart">Första dag</label><input type="text" class="form-control" id="nsPeriodStart" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD"></div>
+                    <div class="col-6"><label class="form-label" for="nsPeriodEnd">Sista dag</label><input type="text" class="form-control" id="nsPeriodEnd" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD"></div>
+                </div>
+                <div id="nsEditDay" class="mb-2 d-none"><label class="form-label" for="nsDay" id="nsDayLabel">Dag</label><input type="text" class="form-control" id="nsDay" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD"><div class="form-text" id="nsDayHelp"></div></div>
+                <div id="nsEditResult" class="mt-2" role="status"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button>
+                <button type="button" class="btn btn-primary" id="nsEditSave">Spara</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ── Skapa året ── *@
+<div class="modal fade" id="nsCreateModal" tabindex="-1" aria-labelledby="nsCreateTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="nsCreateTitle">Skapa året</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2" id="nsCreateText"></p>
+                <div class="form-check d-none" id="nsCreateCopyRow">
+                    <input class="form-check-input" type="checkbox" id="nsCreateCopy" checked>
+                    <label class="form-check-label" for="nsCreateCopy" id="nsCreateCopyLabel">Kopiera datumen från förra året</label>
+                </div>
+                <div class="form-text">Året skapas som utkast. Skyttarna ser det inte förrän du öppnar anmälan.</div>
+                <div id="nsCreateResult" class="mt-2" role="status"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button>
+                <button type="button" class="btn btn-primary" id="nsCreateSave">Skapa</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    if (window.__nsInit) return;
+    window.__nsInit = true;
+    const $ = id => document.getElementById(id);
+    const esc = s => window.hpskEsc(s == null ? '' : String(s));
+    const token = () => (document.querySelector('input[name="__RequestVerificationToken"]') || {}).value || '';
+    const base = '/umbraco/surface/NationalSeasonAdmin/';
+    let year = 0, data = null, loaded = false;
+
+    function post(action, body) {
+        return fetch(base + action, {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token() },
+            body: new URLSearchParams(body).toString()
+        }).then(r => r.json());
+    }
+
+    function ensureFlatpickr() {
+        if (window.flatpickr) return Promise.resolve();
+        return new Promise(res => {
+            const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css'; document.head.appendChild(css);
+            const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/flatpickr';
+            s.onload = () => { const l = document.createElement('script'); l.src = 'https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/sv.js'; l.onload = res; l.onerror = res; document.head.appendChild(l); };
+            s.onerror = res; document.head.appendChild(s);
+        });
+    }
+    // ⚠️ Flatpickr tömmer fältet när texten inte går att läsa — och ett tomt fält betyder här "ta bort datumet".
+    // Därför minns fältet vad användaren skrev (bara riktiga tangenttryck), och sparandet vägrar när inskriven text försvunnit.
+    function datePicker(el) {
+        if (!window.flatpickr || el._flatpickr) return;
+        flatpickr(el, { locale: 'sv', dateFormat: 'Y-m-d', allowInput: true });
+        el.addEventListener('input', e => { if (e.isTrusted) el._typed = el.value; });
+    }
+    function setDate(el, v) { el._typed = ''; if (el._flatpickr) { if (v) el._flatpickr.setDate(v, false); else el._flatpickr.clear(); } else el.value = v || ''; }
+    const lostText = el => !!(el._typed && !el.value);
+    const UNREADABLE = 'Datumet går inte att läsa. Skriv det som ÅÅÅÅ-MM-DD eller välj i kalendern.';
+
+    // Inställningarna, i wireframens ordning. key = vad modalen visar; day = vilket fält den enda dagen är.
+    const ROWS = [
+        { key: 'name', label: 'Namn' },
+        { key: 'period', label: 'Period' },
+        { key: 'registrationClosesOn', label: 'Anmälan stänger', day: true, help: 'Sista anmälningsdag. Anmälan är öppen hela den dagen.' },
+        { key: 'lastEntryOn', label: 'Sista inmatning', day: true, help: 'Sista dag då resultat kan matas in. Gäller hela dagen.' },
+        { key: 'publishOn', label: 'Resultaten publiceras', day: true, help: 'Listan visas för alla från och med den här dagen.' }
+    ];
+    const TEXT_OF = { period: 'periodText', registrationClosesOn: 'registrationClosesText', lastEntryOn: 'lastEntryText', publishOn: 'publishText' };
+    const valueOf = (s, r) => r.key === 'name' ? esc(s.name)
+        : (s[TEXT_OF[r.key]] ? esc(s[TEXT_OF[r.key]]) : '<span class="text-muted">Ej satt</span>');
+
+    const rowMenu = items => '<div class="dropdown"><button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config=\'{"strategy":"fixed"}\'><i class="bi bi-sliders"></i> Åtgärder</button>'
+        + '<ul class="dropdown-menu dropdown-menu-end">' + items + '</ul></div>';
+
+    function load() {
+        loaded = true;
+        $('nsBody').innerHTML = '<div class="text-muted">Hämtar…</div>';
+        return fetch(base + 'GetNationalSeason?year=' + year, { credentials: 'same-origin' }).then(r => r.json()).then(d => {
+            if (!d.success) { $('nsBody').innerHTML = '<div class="alert alert-warning">' + esc(d.message) + '</div>'; return; }
+            data = d; year = d.year;
+            const sel = $('nsYear');
+            sel.innerHTML = d.years.map(y => '<option value="' + y + '"' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('');
+            render();
+        }).catch(() => { $('nsBody').innerHTML = '<div class="alert alert-warning">Året kunde inte hämtas.</div>'; });
+    }
+
+    function render() {
+        const menu = $('nsActionsMenu');
+        if (!data.exists) {
+            menu.innerHTML = '<li><button type="button" class="dropdown-item" data-ns="create"><i class="bi bi-plus-lg me-2"></i>Skapa ' + year + '…</button></li>';
+            $('nsBody').innerHTML = '<div class="alert alert-light border" id="nsEmpty">Hemortens Banor ' + year + ' är inte skapat. Välj <strong>Åtgärder → Skapa ' + year + '</strong>'
+                + (data.previousYear ? ' — datumen kan kopieras från ' + data.previousYear + '.' : '.') + '</div>';
+            return;
+        }
+        const s = data.season;
+        const open = s.transitions.find(t => t.to === 'Open');
+        menu.innerHTML = '<li><h6 class="dropdown-header">' + year + '</h6></li>'
+            + (open ? '<li><button type="button" class="dropdown-item' + (open.blocked ? ' disabled' : '') + '" data-ns-status="Open"' + (open.blocked ? ' aria-disabled="true"' : '') + '><i class="bi bi-unlock me-2"></i>' + esc(open.label) + '</button>'
+                + (open.blocked ? '<div class="px-3 pb-1 small text-muted">' + esc(open.blocked) + '</div>' : '') + '</li>' : '')
+            + '<li><a class="dropdown-item" href="' + esc(s.address) + '" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-2"></i>Öppna sidan</a></li>';
+
+        const statusItems = s.transitions.map(t => '<li><button type="button" class="dropdown-item' + (t.blocked ? ' disabled' : '') + '" data-ns-status="' + esc(t.to) + '"' + (t.blocked ? ' aria-disabled="true"' : '') + '>' + esc(t.label) + '</button>'
+            + (t.blocked ? '<div class="px-3 pb-1 small text-muted" style="max-width:260px;white-space:normal">' + esc(t.blocked) + '</div>' : '') + '</li>').join('');
+
+        let html = '<div class="table-responsive"><table class="table align-middle" id="nsTable"><thead><tr><th>Inställning</th><th>Värde</th><th class="text-end"><span class="d-none d-md-inline">Åtgärder</span><span class="visually-hidden d-md-none">Åtgärder</span></th></tr></thead><tbody>'
+            + '<tr><td>Adress</td><td><code class="text-break">' + esc(s.address) + '</code></td><td></td></tr>'
+            + '<tr data-ns-row="status"><td>Läge</td><td><span class="badge text-bg-' + (s.status === 'Open' ? 'success' : s.status === 'Draft' ? 'secondary' : 'info') + '" id="nsStatus">' + esc(s.statusLabel) + '</span> <span class="text-muted small d-none d-md-inline">(Utkast · Öppen · Stängd · Publicerad)</span></td>'
+            + '<td class="text-end">' + rowMenu(statusItems) + '</td></tr>'
+            + ROWS.map(r => '<tr data-ns-row="' + r.key + '"><td>' + esc(r.label) + '</td><td>' + valueOf(s, r) + '</td><td class="text-end">'
+                + rowMenu('<li><button type="button" class="dropdown-item" data-ns-edit="' + r.key + '">Ändra…</button></li>') + '</td></tr>').join('')
+            + '</tbody></table></div>';
+        html += '<p class="small text-muted mb-1" id="nsCounts">' + s.entries + ' anmälda skyttar · ' + s.hostsClaimed + ' klubbar har valts som värd · ' + s.hostsWithCompetition + ' har skapat sin tävling.</p>';
+        const w = data.hostsWithoutCompetition || [];
+        if (w.length) html += '<div class="alert alert-warning py-2 mt-2 mb-0" id="nsNeedsAction"><strong>Behöver åtgärd:</strong> ' + w.length + (w.length === 1 ? ' klubb har' : ' klubbar har') + ' skyttar som tävlar för sig men ännu ingen tävling: '
+            + w.map(c => esc(c.name)).join(', ') + '. Be klubbens administratör att öppna sidan; klubbar utan administratör kan använda <em>Be om adminrättigheter</em>.</div>';
+        $('nsBody').innerHTML = html;
+    }
+
+    // ── Skapa året ──
+    function openCreate() {
+        $('nsCreateTitle').textContent = 'Skapa ' + year;
+        $('nsCreateText').textContent = 'Skapa Hemortens Banor ' + year + '.';
+        $('nsCreateResult').innerHTML = '';
+        const row = $('nsCreateCopyRow');
+        row.classList.toggle('d-none', !data.previousYear);
+        $('nsCreateCopyLabel').textContent = 'Kopiera datumen från ' + data.previousYear + ' (flyttas ett år fram)';
+        $('nsCreateCopy').checked = true;
+        bootstrap.Modal.getOrCreateInstance($('nsCreateModal')).show();
+    }
+    $('nsCreateSave').addEventListener('click', () => {
+        const res = $('nsCreateResult');
+        post('CreateNationalSeason', { year: year, copyPrevious: $('nsCreateCopy').checked && !!data.previousYear ? 'true' : 'false' }).then(r => {
+            if (!r.success) { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = r.message || 'Kunde inte skapas.'; return; }
+            bootstrap.Modal.getOrCreateInstance($('nsCreateModal')).hide();
+            load();
+        }).catch(() => { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = 'Kunde inte skapas — försök igen.'; });
+    });
+
+    // ── Ändra en inställning ──
+    function openEdit(key) {
+        const s = data.season, row = ROWS.find(r => r.key === key);
+        ensureFlatpickr().then(() => {
+            ['nsPeriodStart', 'nsPeriodEnd', 'nsDay'].forEach(id => datePicker($(id)));
+            $('nsEditKey').value = key;
+            $('nsEditTitle').textContent = row.label;
+            $('nsEditName').classList.toggle('d-none', key !== 'name');
+            $('nsEditPeriod').classList.toggle('d-none', key !== 'period');
+            $('nsEditDay').classList.toggle('d-none', !row.day);
+            $('nsName').value = s.name || '';
+            setDate($('nsPeriodStart'), s.periodStart); setDate($('nsPeriodEnd'), s.periodEnd);
+            if (row.day) { $('nsDayLabel').textContent = row.label; $('nsDayHelp').textContent = row.help; setDate($('nsDay'), s[key]); }
+            $('nsEditResult').innerHTML = '';
+            bootstrap.Modal.getOrCreateInstance($('nsEditModal')).show();
+        });
+    }
+    $('nsEditSave').addEventListener('click', () => {
+        const s = data.season, key = $('nsEditKey').value, res = $('nsEditResult');
+        const fields = key === 'period' ? ['nsPeriodStart', 'nsPeriodEnd'] : ROWS.find(r => r.key === key).day ? ['nsDay'] : [];
+        if (fields.some(id => lostText($(id)))) { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = UNREADABLE; return; }
+        // Alla fem sparas vid varje ändring — det modalen inte visar skickas med som det är.
+        const body = { year: year, name: s.name, periodStart: s.periodStart || '', periodEnd: s.periodEnd || '',
+            registrationClosesOn: s.registrationClosesOn || '', lastEntryOn: s.lastEntryOn || '', publishOn: s.publishOn || '' };
+        if (key === 'name') body.name = $('nsName').value;
+        else if (key === 'period') { body.periodStart = $('nsPeriodStart').value; body.periodEnd = $('nsPeriodEnd').value; }
+        else body[key] = $('nsDay').value;
+        post('SaveNationalSeason', body).then(r => {
+            if (!r.success) { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = r.message || 'Kunde inte sparas.'; return; }
+            bootstrap.Modal.getOrCreateInstance($('nsEditModal')).hide();
+            load();
+        }).catch(() => { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = 'Kunde inte sparas — försök igen.'; });
+    });
+
+    // ── Klick ──
+    $('nsYear').addEventListener('change', () => { year = +$('nsYear').value; load(); });
+    $('nsPanel').addEventListener('click', e => {
+        const a = e.target.closest('[data-ns]');
+        if (a) { if (a.dataset.ns === 'create') openCreate(); return; }
+        const ed = e.target.closest('[data-ns-edit]');
+        if (ed) { openEdit(ed.dataset.nsEdit); return; }
+        const st = e.target.closest('[data-ns-status]');
+        if (st) {
+            if (st.classList.contains('disabled')) { e.preventDefault(); return; }
+            post('SetNationalSeasonStatus', { year: year, to: st.dataset.nsStatus }).then(r => {
+                if (!r.success) { showError(r.message); return; }
+                load();
+            });
+        }
+    });
+    function showError(msg) {
+        const old = $('nsError'); if (old) old.remove();
+        $('nsBody').insertAdjacentHTML('afterbegin', '<div class="alert alert-warning py-2" id="nsError" role="alert">' + esc(msg || 'Gick inte.') + '</div>');
+    }
+
+    window.hpskLoadNationalSeason = () => { if (!loaded) load(); };
+})();
+</script>
