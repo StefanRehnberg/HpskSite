@@ -602,7 +602,8 @@ function updateClassAvailability() {
 
         // Check C-class limit restriction - only disable if we would exceed the limit
         // Allow selection if we haven't reached the maximum yet
-        const cClassRestricted = isCClass && selectedCClassCount >= maxCClassesAllowed;
+        // Hemortens: alla C-klasser är EN radiogrupp (en klass per vapengrupp), så radion byter själv klass. Dubbel-C-gränsen gäller inte.
+        const cClassRestricted = !window.HPSK_NATIONAL_HOST && isCClass && selectedCClassCount >= maxCClassesAllowed;
 
         // Check L-class limit restriction (same logic as C-class)
         const lClassRestricted = isLClass && selectedLClassCount >= maxLClassesAllowed;

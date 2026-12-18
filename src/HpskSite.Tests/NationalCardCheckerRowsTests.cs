@@ -19,16 +19,25 @@ namespace HpskSite.Tests
         }
 
         [SqlFact]
-        public void Valet_ersatter_det_gamla_och_ledarna_kommer_ur_namnda_ledare_och_rosterroller()
+        public void Flera_kontrollanter_kan_laggas_till_och_tas_bort_och_ledarna_kommer_ur_namnda_ledare_och_rosterroller()
         {
             using var f = new SiteSqlFixture();
-            Assert.Equal(0, NationalCardCheckerRows.Get(f.Db, Host));
-            NationalCardCheckerRows.Set(f.Db, Host, Other);
-            NationalCardCheckerRows.Set(f.Db, Host, Chief);
-            Assert.Equal(Chief, NationalCardCheckerRows.Get(f.Db, Host));
-            Assert.Equal(1, f.Db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.NationalCardChecker WHERE HostCompetitionId = @0", Host));
+            Assert.Empty(NationalCardCheckerRows.List(f.Db, Host));
+            Assert.False(NationalCardCheckerRows.IsChecker(f.Db, Host, Other));
+            NationalCardCheckerRows.Add(f.Db, Host, Other);
+            NationalCardCheckerRows.Add(f.Db, Host, Chief);
+            NationalCardCheckerRows.Add(f.Db, Host, Chief);   // idempotent
+            Assert.Equal(new[] { Other, Chief }.OrderBy(x => x), NationalCardCheckerRows.List(f.Db, Host).OrderBy(x => x));   // båda är kontrollanter (Stefan 2026-12-19)
+            Assert.True(NationalCardCheckerRows.IsChecker(f.Db, Host, Other));
+            Assert.True(NationalCardCheckerRows.IsChecker(f.Db, Host, Chief));
+            Assert.False(NationalCardCheckerRows.IsChecker(f.Db, Host, Leader));
+            Assert.False(NationalCardCheckerRows.IsChecker(f.Db, Host, 0));
+            Assert.False(NationalCardCheckerRows.IsChecker(f.Db, NotHost, Other));   // en annan tävlings kontrollant är ingen här
+            NationalCardCheckerRows.Remove(f.Db, Host, Other);
+            Assert.False(NationalCardCheckerRows.IsChecker(f.Db, Host, Other));
+            Assert.True(NationalCardCheckerRows.IsChecker(f.Db, Host, Chief));
             NationalCardCheckerRows.Clear(f.Db, Host);
-            Assert.Equal(0, NationalCardCheckerRows.Get(f.Db, Host));
+            Assert.Empty(NationalCardCheckerRows.List(f.Db, Host));
 
             // Ledare = den namngivna tävlingsledaren + rosterrader som skjutledare/tävlingsledning (inte andra roller).
             f.Db.Execute("INSERT INTO dbo.StaffAssignment (CompetitionId, MemberId, RoleKey, DisplayName, Status) VALUES (@0, @1, N'skjutledare', N'Skjutledaren', N'Planned')", Host, Leader);

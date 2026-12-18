@@ -1,0 +1,132 @@
+using HpskSite.Models;
+using HpskSite.Models.Competitions;
+using HpskSite.Services.Competitions;
+using Xunit;
+
+namespace HpskSite.Tests
+{
+    /// <summary>
+    /// Klassmenyn (Hemortens, Stefan 2026-12-19): en start är en klass i en vapengrupp, en klass per vapengrupp, klubben väljer vilka vapengrupper varje
+    /// tillfälle erbjuder, och rikstävlingens klasser når aldrig en ordinarie tävling. Lagringsformen för en riksklass är id:t, visningen etiketten.
+    /// </summary>
+    public class CompetitionClassMenuTests
+    {
+        private static CompetitionInfo Host(string? classIds = null) => new() { NationalSeasonId = 1, NationalOccasionNo = 1, ShootingClassIds = classIds };
+        private static CompetitionInfo Ordinary() => new() { ShootingClassIds = "[\"A1\",\"C1\"]" };
+
+        [Fact]
+        public void Lagringsformen_ar_id_och_visningen_ar_etiketten()
+        {
+            foreach (var c in NationalClasses.Precision)
+            {
+                Assert.Equal(c.Id, ShootingClasses.ToCanonicalName(c.Id));
+                Assert.Equal(c.Id, ShootingClasses.ToCanonicalName(c.Label));   // en etikett blir aldrig lagrad
+                Assert.Equal(c.Id.ToLowerInvariant(), ShootingClasses.NormalizeKey(c.Label));
+                Assert.Equal(c.Label, ShootingClasses.DisplayName(c.Id));
+                Assert.Equal(c.Label, ShootingClasses.DisplayName(c.Label));
+                Assert.Same(NationalClasses.GetById(c.Id), NationalClasses.FindByIdOrLabel(c.Id));
+            }
+        }
+
+        [Fact]
+        public void Etiketten_ar_unik_men_namnet_ar_det_inte()
+        {
+            Assert.Equal(NationalClasses.Precision.Count, NationalClasses.Precision.Select(c => c.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.True(NationalClasses.Precision.Select(c => c.Name).Distinct().Count() < NationalClasses.Precision.Count);   // "Klass 2" finns i sju grupper
+            Assert.Null(NationalClasses.FindByIdOrLabel("Klass 2"));   // ett kort namn slås aldrig upp
+        }
+
+        [Fact]
+        public void Ordinarie_klasser_ar_oforandrade()
+        {
+            foreach (var c in ShootingClasses.All)
+            {
+                Assert.Equal(c.Name, ShootingClasses.ToCanonicalName(c.Id));
+                Assert.Equal(c.Name, ShootingClasses.DisplayName(c.Id));
+            }
+            Assert.DoesNotContain(ShootingClasses.All, c => c.Id.StartsWith("RT_", StringComparison.Ordinal));
+            Assert.Null(ShootingClasses.GetById("RT_C_2"));   // riksklasserna är fortfarande inte i registret
+        }
+
+        [Fact]
+        public void Sidans_visningsklass_hittar_bade_ordinarie_och_riksklass()
+        {
+            Assert.Equal("A1", CompetitionClassMenu.Find("A1")!.Name);
+            var rt = CompetitionClassMenu.Find("RT_C_Dam_2")!;
+            Assert.Equal("C Dam Klass 2", rt.Name);
+            Assert.Equal(WeaponClass.C, rt.Weapon);
+            Assert.Equal(ClassCategory.Open, rt.Category);   // alla C-klasser i EN radiogrupp = en klass per vapengrupp
+            Assert.Null(rt.Level);
+            Assert.Null(CompetitionClassMenu.Find("RT_X"));
+        }
+
+        [Fact]
+        public void Utan_lista_erbjuder_vardtavlingen_alla_61_i_sju_grupper()
+        {
+            Assert.Equal(61, CompetitionClassMenu.OfferedNational(null).Count);
+            Assert.Equal(7, CompetitionClassMenu.OfferedGroups(null).Count);
+            Assert.Equal(NationalClasses.PrecisionWeaponGroups, CompetitionClassMenu.OfferedGroups(null));   // förbundets ordning
+        }
+
+        [Fact]
+        public void Klubben_valjer_vapengrupper_per_tillfalle()
+        {
+            var stored = CompetitionClassMenu.StoreForGroups(new[] { WeaponClass.A, WeaponClass.C })!;
+            var groups = CompetitionClassMenu.OfferedGroups(stored);
+            Assert.Equal(new[] { WeaponClass.A, WeaponClass.C }, groups);
+            Assert.Equal(NationalClasses.ForWeapon(WeaponClass.A).Count() + NationalClasses.ForWeapon(WeaponClass.C).Count(), CompetitionClassMenu.OfferedNational(stored).Count);
+            Assert.Null(CompetitionClassMenu.StoreForGroups(Array.Empty<WeaponClass>()));
+        }
+
+        [Fact]
+        public void En_klass_per_vapengrupp_och_C_med_Vet_Y_nekas()
+        {
+            Assert.Null(CompetitionClassMenu.Refusal(Host(), new[] { "RT_C_2", "RT_A_2", "RT_A_M_3" }));   // tre starter i tre grupper
+            var two = CompetitionClassMenu.Refusal(Host(), new[] { "RT_C_2", "RT_C_VetY" });               // Stefans första tolkning: avvisas
+            Assert.NotNull(two);
+            Assert.Contains("en klass i C", two!, StringComparison.OrdinalIgnoreCase);
+            Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "RT_C_2", "RT_C_Dam_2" }));       // öppen + dam i C = två klasser
+            Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "RT_A_2", "RT_A_2" }));           // samma klass två gånger
+        }
+
+        [Fact]
+        public void Bara_erbjudna_vapengrupper_och_bara_riksklasser_pa_vardtavlingen()
+        {
+            var onlyA = Host(CompetitionClassMenu.StoreForGroups(new[] { WeaponClass.A }));
+            Assert.Null(CompetitionClassMenu.Refusal(onlyA, new[] { "RT_A_2" }));
+            Assert.NotNull(CompetitionClassMenu.Refusal(onlyA, new[] { "RT_C_2" }));   // tillfället har inte vapengrupp C
+            Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "A1" }));       // en ordinarie klass på en värd
+            Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "RT_nonsens" }));
+        }
+
+        [Fact]
+        public void Riksklass_pa_ordinarie_tavling_nekas_men_ordinarie_klasser_ar_orort()
+        {
+            Assert.NotNull(CompetitionClassMenu.Refusal(Ordinary(), new[] { "RT_C_2" }));
+            Assert.NotNull(CompetitionClassMenu.Refusal(Ordinary(), new[] { "C Klass 2" }));   // även etiketten
+            Assert.Null(CompetitionClassMenu.Refusal(Ordinary(), new[] { "A1", "C1", "C_Vet_Y" }));   // dubbel-C och annat hanteras av ClassRegistrationRule, inte här
+            Assert.Null(CompetitionClassMenu.Refusal(Ordinary(), new[] { "C-H 50" }));         // springskyttets sammansatta klasser rörs inte
+        }
+
+        [Fact]
+        public void Vardtavlingens_namn_ar_kort_med_forkortad_klubb_och_tillfalle()
+        {
+            var n = new NationalCompetitionInfo { Discipline = "Precision", SeasonYear = 2027, Name = "Ett långt fritt namn som admin skrivit" };
+            Assert.Equal("Hemortens Precision 2027", NationalHostService.BaseName(n));   // gren + år, aldrig årets fria namn
+            Assert.Equal("Hemortens Precision 2027 – Halmstad Snöstorp PSF",
+                NationalHostService.OccasionName(NationalHostService.BaseName(n), "Halmstad Snöstorp Pistolskytteförening", 1));
+            Assert.Equal("Hemortens Precision 2027 – Halmstad Snöstorp PSF (2)",
+                NationalHostService.OccasionName(NationalHostService.BaseName(n), "Halmstad Snöstorp Pistolskytteförening", 2));
+            n.Discipline = "MilSnabb";
+            Assert.Equal("Hemortens Militär snabbmatch 2027", NationalHostService.BaseName(n));
+        }
+
+        [Fact]
+        public void Veteranklasser_utanfor_C_finns_bara_i_rikstavlingen()
+        {
+            Assert.NotNull(NationalClasses.GetById("RT_A_VetY"));
+            Assert.Null(ShootingClasses.GetById("RT_A_VetY"));
+            Assert.DoesNotContain(ShootingClasses.All, c => c.IsVeteran && c.Weapon is not (WeaponClass.C or WeaponClass.L));
+        }
+    }
+}

@@ -279,7 +279,7 @@ namespace HpskSite.Controllers
                         mirrors = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved
                             && HpskSite.Models.NationalClasses.GetById(c.CardClass) is { } mc
                             && HpskSite.Models.NationalMirrorLimits.MustSend(rulesYear, mc, c.Series.Sum(s => HpskSite.Services.Competitions.NationalCardRows.SumOf(s.Shots)))),
-                        checkerChosen = HpskSite.Services.Competitions.NationalCardCheckerRows.Get(cardDb, competitionId) > 0,
+                        checkerChosen = HpskSite.Services.Competitions.NationalCardCheckerRows.List(cardDb, competitionId).Count > 0,
                         total = cards.Count,
                         approved = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved),
                         pending = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Pending),

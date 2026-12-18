@@ -194,6 +194,12 @@
         }
     }
 
+    // Hemortens-värdtävling: klasserna är rikstävlingens (RT_…) i de vapengrupper klubben valt för tillfället (tom lista = alla sju).
+    var isNationalHost = compPost.NationalSeasonId > 0;
+    if (isNationalHost)
+    {
+        shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.OfferedNational(compPost.ShootingClassIds).Select(c => c.Id));
+    }
     var allowDualCClassRegistration = compPost.AllowDualCClassRegistration;
     var allowSelfReporting = compPost.AllowSelfReporting;
     var allowTeams = compPost.AllowTeams;
@@ -236,7 +242,7 @@
 
         foreach (var id in ids)
         {
-            var shootingClass = HpskSite.Models.ShootingClasses.GetById(id);
+            var shootingClass = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id);
             if (shootingClass != null)
             {
                 competitionShootingClasses.Add(shootingClass);
@@ -489,6 +495,8 @@
             if (allowSelfReporting && !isExternal)
             {
                 canReportDistributedResults = isSiteAdmin || isCompetitionManager || isClubAdmin || isSkjutledare || isRegionalAdmin;
+                // Hemortens: rapportering är möjlig under tävlingens dagar. Före perioden visas ingen knapp som ändå nekar.
+                if (isNationalHost && DateTime.Today < competitionDate.Date) canReportDistributedResults = false;
             }
         }
     }
@@ -940,12 +948,12 @@
 								@if (hasShootingClasses)
 								{
 									<div class="mb-2">
-										@foreach (var shootingClass in competitionShootingClasses)
+										@foreach (var shootingClass in (isNationalHost ? competitionShootingClasses.GroupBy(c => c.Weapon).Select(g => g.First()).ToList() : competitionShootingClasses))
 										{
 											<span class="badge bg-primary me-2"
 												  data-bs-toggle="tooltip"
 												  data-bs-placement="top"
-												  title="@shootingClass.Description">@shootingClass.Name</span>
+												  title="@(isNationalHost ? "Vapengrupp " + HpskSite.Models.ShootingClasses.WeaponGroupLabel(shootingClass.Weapon) + ": en klass per vapengrupp, en start per klass" : shootingClass.Description)">@(isNationalHost ? "Vapengrupp " + HpskSite.Models.ShootingClasses.WeaponGroupLabel(shootingClass.Weapon) : shootingClass.Name)</span>
 										}
 									</div>
 								}
@@ -1014,7 +1022,10 @@
 											<li class="ms-4"><i class="bi bi-flag"></i> Stafettavgift: <strong>@stafettRegistrationFeeStr kr</strong> <small class="text-muted">per lag</small></li>
 										}
 								}
-								<li><i class="bi bi-calendar-check"></i> Öppnar: @registrationOpenDate.ToString("d MMM yyyy", CultureInfo.GetCultureInfo("sv-SE"))</li>
+								@if (registrationOpenDate.Year > 1900)
+								{
+									<li><i class="bi bi-calendar-check"></i> Öppnar: @registrationOpenDate.ToString("d MMM yyyy", CultureInfo.GetCultureInfo("sv-SE"))</li>
+								}
 								<li><i class="bi bi-calendar-x"></i> Stänger: @registrationCloseDate.ToString("d MMM yyyy", CultureInfo.GetCultureInfo("sv-SE"))</li>
 							</ul>
 
@@ -1407,7 +1418,7 @@
 						{
 							@* Not active or no shooting classes configured *@
 							<p class="text-muted small mb-2">
-								<i class="bi bi-info-circle me-1"></i>Anmälan är inte tillgänglig just nu.
+								<i class="bi bi-info-circle me-1"></i>Anmälan är inte tillgänglig just nu: @(!isActive ? "tävlingen är inte aktiv." : (!hasShootingClasses && !isSpringskytte) ? "tävlingen har inga klasser angivna ännu. Kontakta arrangören." : "anmälan är stängd.")
 							</p>
 							<button class="btn btn-success w-100" disabled>
 								<i class="bi bi-person-plus me-1"></i>Anmäl
@@ -1433,7 +1444,21 @@
 							</button>
 						}
 
-						@* Unpaid invoices button — shown/hidden by JS *@
+						@* Hemortens: tävlingens kontrollanter (inloggade, utsedda av klubben) når kön Skjutkort att kontrollera härifrån, när som helst. *@
+							@if (isNationalHost && regMemberId > 0)
+							{
+								using (var chkDb = DbFactory.CreateDatabase())
+								{
+									if (HpskSite.Services.Competitions.NationalCardCheckerRows.IsChecker(chkDb, Model.Id, regMemberId))
+									{
+										<a class="btn btn-primary w-100 mt-2" id="natCheckerLink" href="/hemortens/kontroll?c=@Model.Id">
+											<i class="bi bi-clipboard-check me-1"></i>Kontrollera skjutkort
+										</a>
+									}
+								}
+							}
+
+							@* Unpaid invoices button — shown/hidden by JS *@
 						<div id="unpaidInvoicesButtonContainer" style="display:none;" class="mt-2">
 							<button type="button" class="btn btn-warning w-100" data-bs-toggle="modal" data-bs-target="#unpaidInvoicesModal">
 								<i class="bi bi-wallet2 me-1"></i>Betala anmälningsavgift
@@ -1885,7 +1910,8 @@
 			{ "LJuniorClasses", lJuniorClasses },
 			{ "LDamClasses", lDamClasses },
 			{ "MClasses", mClasses },
-			{ "AllowDualCClassRegistration", allowDualCClassRegistration }
+			{ "AllowDualCClassRegistration", allowDualCClassRegistration },
+			{ "NationalHost", compPost.NationalSeasonId > 0 }
 		})
 	}
 

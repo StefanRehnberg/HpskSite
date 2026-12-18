@@ -97,7 +97,11 @@ namespace HpskSite.Services.Competitions
 
         /// <summary>Värdtävlingens namn: den nationella tävlingens namn och klubben.</summary>
         public static string HostName(string nationalName, string clubName) =>
-            string.IsNullOrWhiteSpace(clubName) ? nationalName : $"{nationalName} – {clubName}";
+            string.IsNullOrWhiteSpace(clubName) ? nationalName : $"{nationalName} – {HpskSite.Helpers.ClubNameHelper.Shorten(clubName.Trim())}";
+
+        /// <summary>Tävlingens basnamn, kort: "Hemortens Precision 2027" (gren och år, aldrig årets fria namn).</summary>
+        public static string BaseName(NationalCompetitionInfo n) =>
+            $"Hemortens {(NationalDisciplines.ByKey(n.Discipline)?.Name ?? n.Discipline)} {n.SeasonYear}";
 
         /// <summary>
         /// Klubbens första värdtävling (tillfälle 1), som skapas om den saknas. Kastar <see cref="InvalidOperationException"/> med ett
@@ -139,13 +143,15 @@ namespace HpskSite.Services.Competitions
                 var from = national.PeriodStart.Value.Date;
                 var to = national.PeriodEnd.Value.Date;
                 var surchargeNow = Surcharge(nationalId, clubId);
-                var created = _competitions.Create(null, HostName(national.Name, clubName), c =>
+                var created = _competitions.Create(null, HostName(BaseName(national), clubName), c =>
                 {
                     c.IsVisible = true;
                     c.IsDraft = false;
                     c.ClubId = clubId;
                     c.CompetitionType = national.Discipline;
-                    c.CompetitionName = HostName(national.Name, clubName);
+                    c.CompetitionName = HostName(BaseName(national), clubName);
+                    c.RegistrationOpenDate = DateTime.Today;   // klubbens anmälan öppnar när tävlingen skapas; klubben ändrar själv
+                    c.Venue = clubName;   // Plats är obligatorisk: klubbens namn som förslag, klubben anger banan
                     c.CompetitionLevel = CompetitionLevel.Forening;
                     c.CompetitionDate = from;
                     c.CompetitionEndDate = to;
@@ -202,7 +208,7 @@ namespace HpskSite.Services.Competitions
 
             var from = national.PeriodStart.Value.Date;
             var to = national.PeriodEnd.Value.Date;
-            var name = OccasionName(national.Name, clubName, next);
+            var name = OccasionName(BaseName(national), clubName, next);
             var surchargeNow = Surcharge(nationalId, clubId);
             var created = _competitions.Create(null, name, c =>
             {
@@ -219,6 +225,8 @@ namespace HpskSite.Services.Competitions
                 c.NationalOccasionNo = next;
                 c.RegistrationCloseDate = NationalRegistrationClosing.DefaultClubCloseDate(national.RegistrationClosesAt);
                 c.RegistrationFee = NationalFeeRules.RegistrationFeeText(national.FeePerStart, surchargeNow);
+                c.RegistrationOpenDate = DateTime.Today;
+                c.Venue = mine.OrderBy(x => x.NationalOccasionNo).Select(x => x.Venue).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? clubName;   // som första tillfället; klubben anger banan
                 // Klubbens Swish följer med från första tillfället, så att klubben inte behöver skriva det en gång till.
                 c.SwishNumber = mine.OrderBy(x => x.NationalOccasionNo).Select(x => x.SwishNumber).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
                 NationalCompetitionRules.Normalize(c, from, to);

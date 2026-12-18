@@ -442,6 +442,18 @@ namespace HpskSite.Controllers
                     return RedirectToCurrentUmbracoPage();
                 }
 
+                // Klassmenyn avgör vilka klasser tävlingen erbjuder (Hemortens: rikstävlingens klasser, EN per vapengrupp, i de vapengrupper klubben valt för
+                // tillfället; ordinarie tävling: aldrig en Hemortens-klass). Servern avgör, inte dialogen: en manipulerad förfrågan ska inte kunna spara en
+                // klass tävlingen inte erbjuder.
+                var menuError = HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, selectedClassesList);
+                if (menuError != null)
+                {
+                    _logger.LogWarning("Anmälan nekad (klassmenyn) tävling {CompetitionId}: {Error} [{Classes}]", competitionId, menuError, string.Join(",", selectedClassesList));
+                    if (IsAjaxRequest()) return Json(new { success = false, message = menuError });
+                    TempData["Error"] = menuError;
+                    return RedirectToCurrentUmbracoPage();
+                }
+
                 // Parse start preferences (support both single preference and per-class preferences)
                 var startPreferencesDict = new Dictionary<string, string>();
                 if (!string.IsNullOrEmpty(startPreferencesJson))
@@ -480,7 +492,7 @@ namespace HpskSite.Controllers
                 // skjutlag twice. The client checks both first; this is the backstop.
                 if (dpConfig != null)
                 {
-                    string ClassName(string id) => HpskSite.Models.ShootingClasses.GetById(id)?.Name ?? id;
+                    string ClassName(string id) => HpskSite.Models.ShootingClasses.DisplayName(id);
 
                     var missingTeam = selectedClassesList
                         .Where(sc => !teamAssignments.TryGetValue(sc, out var t) || t <= 0)
@@ -2075,7 +2087,7 @@ namespace HpskSite.Controllers
                         var shootingClassesWithNames = shootingClasses.Select(sc => new
                         {
                             @class = sc.Class,
-                            className = ShootingClasses.GetById(sc.Class)?.Name ?? sc.Class,
+                            className = ShootingClasses.DisplayName(sc.Class),
                             startPreference = sc.StartPreference,
                             teamNumber = sc.TeamNumber,
                             joinMemberId = sc.JoinMemberId,
@@ -2262,7 +2274,7 @@ namespace HpskSite.Controllers
                         @class = sc.Class,
                         // ShootingClasses only knows the standard disciplines; Springskytte
                         // composite ids ("A-H 21") aren't there, so fall back to the raw id.
-                        className = ShootingClasses.GetById(sc.Class)?.Name ?? sc.Class
+                        className = ShootingClasses.DisplayName(sc.Class)
                     }).ToList();
 
                     return new

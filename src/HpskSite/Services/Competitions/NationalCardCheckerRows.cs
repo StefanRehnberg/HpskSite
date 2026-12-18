@@ -3,9 +3,10 @@ using NPoco;
 namespace HpskSite.Services.Competitions
 {
     /// <summary>
-    /// Rikstävlingens kontrollant (steg 4, skiva 2): EN medlem per värdtävling som får kontrollera skjutkorten. Stefans beslut 2026-12-17:
+    /// Rikstävlingens kontrollanter: en eller flera inloggade medlemmar per värdtävling som får kontrollera skjutkorten (Stefan 2026-12-19: kontrollanterna är
+    /// ofta på banan under tävlingen, men kan också räkna speglar senare; vilken som helst av dem kan kontrollera, när som helst). Beslut 2026-12-17:
     /// kontrollanten är inte skjutledaren/tävlingsledaren (på de analoga korten skriver båda under). Att skytten inte kontrollerar sitt
-    /// eget kort prövas per kort i <see cref="NationalCardRows.Decide"/>. Rena regler + SQL, prövbara utan webben.
+    /// eget kort prövas per kort i <see cref="NationalCardRows.Decide"/>. Ingen länk eller QR: kontrollen kräver inloggning. Rena regler + SQL, prövbara utan webben.
     /// </summary>
     public static class NationalCardCheckerRows
     {
@@ -18,16 +19,23 @@ namespace HpskSite.Services.Competitions
             return (true, null);
         }
 
-        /// <summary>Medlemmen som är vald till kontrollant, 0 = ingen vald.</summary>
-        public static int Get(IDatabase db, int hostCompetitionId) =>
-            db.ExecuteScalar<int?>("SELECT MemberId FROM dbo.NationalCardChecker WHERE HostCompetitionId = @0", hostCompetitionId) ?? 0;
+        /// <summary>Medlemmarna som är kontrollanter på tävlingen, i den ordning de lades till. Tom lista = ingen vald.</summary>
+        public static IReadOnlyList<int> List(IDatabase db, int hostCompetitionId) =>
+            db.Fetch<int>("SELECT MemberId FROM dbo.NationalCardChecker WHERE HostCompetitionId = @0 ORDER BY SetAt, MemberId", hostCompetitionId);
 
-        /// <summary>Väljer kontrollant (ersätter en tidigare). En sats, ingen läs-ändra-skriv.</summary>
-        public static void Set(IDatabase db, int hostCompetitionId, int memberId) => db.Execute(@"
-IF EXISTS (SELECT 1 FROM dbo.NationalCardChecker WITH (UPDLOCK, HOLDLOCK) WHERE HostCompetitionId = @0)
-    UPDATE dbo.NationalCardChecker SET MemberId = @1, SetAt = SYSDATETIME() WHERE HostCompetitionId = @0
-ELSE
+        /// <summary>Är <paramref name="memberId"/> en av tävlingens kontrollanter? 0/ingen inloggad = aldrig.</summary>
+        public static bool IsChecker(IDatabase db, int hostCompetitionId, int memberId) =>
+            hostCompetitionId > 0 && memberId > 0
+            && db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.NationalCardChecker WHERE HostCompetitionId = @0 AND MemberId = @1", hostCompetitionId, memberId) > 0;
+
+        /// <summary>Lägger till en kontrollant. Idempotent (en medlem kan bara vara kontrollant en gång per tävling).</summary>
+        public static void Add(IDatabase db, int hostCompetitionId, int memberId) => db.Execute(@"
+IF NOT EXISTS (SELECT 1 FROM dbo.NationalCardChecker WITH (UPDLOCK, HOLDLOCK) WHERE HostCompetitionId = @0 AND MemberId = @1)
     INSERT INTO dbo.NationalCardChecker (HostCompetitionId, MemberId) VALUES (@0, @1);", hostCompetitionId, memberId);
+
+        /// <summary>Tar bort en kontrollant. Redan fattade beslut står kvar med sin kontrollant; bara rätten att kontrollera fler kort försvinner.</summary>
+        public static void Remove(IDatabase db, int hostCompetitionId, int memberId) =>
+            db.Execute("DELETE FROM dbo.NationalCardChecker WHERE HostCompetitionId = @0 AND MemberId = @1", hostCompetitionId, memberId);
 
         public static void Clear(IDatabase db, int hostCompetitionId) =>
             db.Execute("DELETE FROM dbo.NationalCardChecker WHERE HostCompetitionId = @0", hostCompetitionId);

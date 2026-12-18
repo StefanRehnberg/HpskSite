@@ -1,3 +1,4 @@
+using HpskSite.Models;
 using HpskSite.Models.Competitions;
 
 namespace HpskSite.Services.Competitions
@@ -32,7 +33,8 @@ namespace HpskSite.Services.Competitions
             c.MedalTieRule = null;
             c.MergeConfig = null;
             c.AllowSelfReporting = true;
-            c.RangeId = 0;
+            // Skjutbanan (rangeId, vall, tider) är KLUBBENS: klubben kan dela upp Hemortens i flera tävlingar, och många klubbar har olika banor
+            // för olika vapengrupper (tillstånd gäller bana och vapen). Banan rörs därför inte här (Stefan 2026-12-19; var nollad i steg 3).
 
             if (c.NationalOccasionNo < 1) c.NationalOccasionNo = 1;
 
@@ -53,11 +55,42 @@ namespace HpskSite.Services.Competitions
             "confirmDateChange",
             "registrationCloseDate",  // klubbens egen sista anmälningsdag (aldrig efter förbundets), se NationalRegistrationClosing
             "swishNumber",            // klubbens eget Swish: skytten betalar klubben
+            "rangeId", "rangeSectionIds", "rangeStartTime", "rangeEndTime",   // skjutbana, vall och tider (klubbens)
+            "registrationOpenDate",   // när klubbens anmälan öppnar (förbundets stänger anmälan; öppnandet är klubbens)
+            WeaponGroupsKey,          // vilka vapengrupper just det här tillfället erbjuder (lagras som klasslista i ShootingClassIds)
             SurchargeKey              // klubbens påslag per start ovanpå förbundets avgift (ingen tävlingsegenskap, sparas på värdraden)
         };
 
         /// <summary>Formulärnyckeln för klubbens påslag. Tas bort ur fältpåsen före den vanliga sparningen och lagras på <c>NationalClubHost</c>.</summary>
         public const string SurchargeKey = "nationalSurcharge";
+
+        /// <summary>
+        /// Formulärnyckeln för vapengrupperna ("A_M,A,C" = enum-namnen, kommaseparerat). Ingen tävlingsegenskap: <see cref="ApplyWeaponGroups"/> översätter den till
+        /// <c>ShootingClassIds</c> (rikstävlingens klass-id) och tar bort nyckeln ur fältpåsen.
+        /// </summary>
+        public const string WeaponGroupsKey = "nationalWeaponGroups";
+
+        /// <summary>
+        /// Tar ut <see cref="WeaponGroupsKey"/> ur fältpåsen och sätter <c>shootingClassIds</c> till klasserna i de valda vapengrupperna. Svarar ett
+        /// felmeddelande (inga grupper valda eller okänd grupp), annars null. Utan nyckeln rörs inget.
+        /// </summary>
+        public static string? ApplyWeaponGroups(IDictionary<string, object> fields)
+        {
+            if (!fields.TryGetValue(WeaponGroupsKey, out var raw)) return null;
+            fields.Remove(WeaponGroupsKey);
+            var wanted = (raw?.ToString() ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            var groups = new List<WeaponClass>();
+            foreach (var w in wanted)
+            {
+                var g = HpskSite.Models.NationalClasses.PrecisionWeaponGroups.FirstOrDefault(x => x.ToString().Equals(w, StringComparison.OrdinalIgnoreCase));
+                if (g == default && !Enum.TryParse<WeaponClass>(w, true, out g)) return $"Okänd vapengrupp: {w}.";
+                if (!HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Contains(g)) return $"Vapengruppen {w} finns inte i Hemortens.";
+                if (!groups.Contains(g)) groups.Add(g);
+            }
+            if (groups.Count == 0) return "Välj minst en vapengrupp som tävlingen erbjuder.";
+            fields["shootingClassIds"] = CompetitionClassMenu.StoreForGroups(groups)!;
+            return null;
+        }
 
         /// <summary>Tar bort alla formulärfält som en värdtävling inte får ändra. Returnerar de borttagna nycklarna.</summary>
         public static IReadOnlyList<string> RestrictFormFields(IDictionary<string, object> fields)

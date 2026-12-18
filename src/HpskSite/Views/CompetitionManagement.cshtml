@@ -203,6 +203,9 @@
         // Get shooting class IDs
         // Det lagrade värdet (JSON-array eller äldre CSV), som den publicerade textsträngen gav.
         shootingClassIds = compPost.ShootingClassIds ?? "";
+        // Hemortens-värdtävling: rikstävlingens klasser i de vapengrupper tillfället erbjuder (tom lista = alla sju).
+        if (compPost.NationalSeasonId > 0)
+            shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.OfferedNational(compPost.ShootingClassIds).Select(c => c.Id));
 
         // Parse shooting class IDs - handle JSON array format
         if (!string.IsNullOrEmpty(shootingClassIds))
@@ -236,7 +239,7 @@
 
             foreach (var id in parsedShootingClassIds)
             {
-                var shootingClass = HpskSite.Models.ShootingClasses.GetById(id);
+                var shootingClass = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id);
                 if (shootingClass != null)
                 {
                     competitionShootingClasses.Add(shootingClass);
@@ -583,7 +586,7 @@
                     var availableShootingClasses = parsedShootingClassIds
                         .Select(id => new {
                             id,
-                            name = HpskSite.Models.ShootingClasses.GetById(id)?.Name ?? id
+                            name = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id)?.Name ?? id
                         })
                         .ToList();
                     var regViewData = new ViewDataDictionary(ViewData) { { "CompetitionId", competitionId } };
@@ -1055,7 +1058,8 @@ window.CompetitionConfig = {
             { "LJuniorClasses", lJuniorClasses },
             { "LDamClasses", lDamClasses },
             { "MClasses", mClasses },
-            { "AllowDualCClassRegistration", allowDualCClassRegistration }
+            { "AllowDualCClassRegistration", allowDualCClassRegistration },
+			{ "NationalHost", compPost.NationalSeasonId > 0 }
         })
     }
 

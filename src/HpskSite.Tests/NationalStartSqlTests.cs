@@ -84,9 +84,9 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalSeasonId);
             var occasion1 = NewHost(f, nat, club, 1);
             var occasion2 = NewHost(f, nat, club, 2);
             var foreign = NewHost(f, nat, otherClub, 1);
-            // Stefan 2026-12-19: en start = en skytt i en klass. X anmäler sig i C, C Vet Y (samma vapengrupp), A och AM = 4 starter × 100 kr.
-            Register(f, occasion1, Member, "RT_C_2", "RT_C_Vet_Y", "RT_A_2");
-            Register(f, occasion2, Member + 2, "RT_AM_1");
+            // Stefan 2026-12-19: en start = en skytt i EN klass per vapengrupp. Tre grupper (C, A, AM) plus en AP hos ett annat tillfalle = 4 starter.
+            Register(f, occasion1, Member, "RT_C_2", "RT_A_2", "RT_A_M_3");
+            Register(f, occasion2, Member + 2, "RT_A_P_1u");
             Register(f, occasion2, Member + 3, "RT_C_2");   // en avanmäld (inaktiv) anmälan räknas inte
             f.Db.Execute("UPDATE dbo.CompetitionRegistration SET IsActive = 0 WHERE CompetitionId = @0 AND MemberId = @1", occasion2, Member + 3);
             Register(f, foreign, Member + 1, "RT_C_2");
@@ -135,6 +135,9 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", clubId, nationalId, occasion);
         [Fact]
         public void Vardtavlingens_namn_bar_klubben()
         {
+            // Namnet bär den KORTADE klubben (ClubNameHelper): "Pistolskytteförening" blir "PSF".
+            Assert.Equal("Hemortens Precision 2027 – Halmstad Snöstorp PSF",
+                HpskSite.Services.Competitions.NationalHostService.HostName("Hemortens Precision 2027", "Halmstad Snöstorp Pistolskytteförening"));
             Assert.Equal("Rikstävlingen Precision 2027 – Haaplinge PK",
                 HpskSite.Services.Competitions.NationalHostService.HostName("Rikstävlingen Precision 2027", "Haaplinge PK"));
             Assert.Equal("Rikstävlingen Precision 2027", HpskSite.Services.Competitions.NationalHostService.HostName("Rikstävlingen Precision 2027", " "));

@@ -18,6 +18,9 @@
     // Id — show window.getShootingClassName(x). ShootingClassRegistryGuardTests fails the build on
     // a new hardcoded class literal. category: Open | Dam | VeteranYounger | VeteranOlder | Junior;
     // level: 1–3 or null (veteran/junior, and magnum, whose number is a weapon, not a level).
+    var nationalJson = System.Text.Json.JsonSerializer.Serialize(
+        NationalClasses.Precision.Select(c => new { id = c.Id, label = c.Label }),
+        new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     var classesJson = System.Text.Json.JsonSerializer.Serialize(
         ShootingClasses.All.Select(sc => new
         {
@@ -36,6 +39,8 @@
 }
 <script>
     window.HpskShootingClasses = @Html.Raw(classesJson);
+    // Rikstävlingens klasser, bara för visning (id → etikett). Aldrig i väljare: de hör inte hemma i window.HpskShootingClasses.
+    window.HpskNationalClasses = @Html.Raw(nationalJson);
     // The registry entry for a class given as Id or Name, or null.
     window.getShootingClass = function (shootingClassIdOrName) {
         if (!shootingClassIdOrName) return null;
@@ -118,6 +123,12 @@
         for (var i = 0; i < list.length; i++) {
             var sc = list[i];
             if (sc.id.toLowerCase() === lower || sc.name.toLowerCase() === lower) return sc.name;
+        }
+        // Hemortens (rikstävlingen): klasserna ligger medvetet UTANFÖR registret ovan. Id:t ("RT_C_Dam_2") visas som etikett ("C Dam Klass 2").
+        // Servern gör etiketten till id igen när den sparas (ShootingClasses.ToCanonicalName), så en etikett kan aldrig bli en lagrad klass.
+        var nat = window.HpskNationalClasses || [];
+        for (var j = 0; j < nat.length; j++) {
+            if (nat[j].id.toLowerCase() === lower || nat[j].label.toLowerCase() === lower) return nat[j].label;
         }
         return key;
     };

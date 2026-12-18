@@ -1,4 +1,4 @@
-@model (string T, int C)
+@model int
 @{
     Layout = null;
 }
@@ -29,13 +29,12 @@
     </div>
 
     <script>
-        const TOKEN = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.T));
-        const HOST = @Model.C;
+        const HOST = @Model;
         const content = document.getElementById('content');
 
         const esc = s => s == null ? '' : String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         const csrf = () => document.querySelector('input[name="__RequestVerificationToken"]').value;
-        const q = extra => { const p = new URLSearchParams(extra || {}); if (TOKEN) p.set('t', TOKEN); else p.set('c', HOST); return p.toString(); };
+        const q = extra => { const p = new URLSearchParams(extra || {}); p.set('c', HOST); return p.toString(); };
 
         async function api(path, opts) {
             try {
@@ -53,7 +52,7 @@
                 + (res.status === 403 ? '' : '<div class="d-grid"><button class="btn btn-primary" id="retry">Försök igen</button></div>');
             const b = document.getElementById('retry'); if (b) b.onclick = retry;
         }
-        const badge = c => c.state === 'Approved' ? '<span class="badge bg-success">Kontrollerat</span>'
+        const badge = c => c.state === 'Approved' ? '<span class="badge bg-success">Kontrollerat' + (c.decidedBy ? ' av ' + esc(c.decidedBy) : '') + '</span>'
             : c.state === 'Rejected' ? '<span class="badge bg-danger">Avvisat, ska rättas</span>'
             : '<span class="badge text-bg-secondary">Väntar på kontroll</span>';
 
@@ -101,7 +100,7 @@
             const decide = async (approve, reason) => {
                 content.querySelectorAll('button').forEach(b => b.disabled = true);
                 const body = new URLSearchParams({ memberId: c.memberId, cardClass: c.cardClass, approve: approve, reason: reason || '', hash: res.data.hash || '' });
-                if (TOKEN) body.set('t', TOKEN); else body.set('c', HOST);
+                body.set('c', HOST);
                 const r = await api('/hemortens/kontroll/beslut', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': csrf() }, body: body.toString() });
                 if (r.ok && r.data && r.data.success) return showList(approve ? card.name + ' är godkänd.' : card.name + ' är avvisad. Skjutledaren ser vad som ska rättas.');
                 showCard(c, r.data && r.data.message ? r.data.message : 'Beslutet kunde inte sparas. Försök igen.');

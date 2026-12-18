@@ -9,10 +9,11 @@ using Umbraco.Cms.Infrastructure.Scoping;
 namespace HpskSite.Controllers
 {
     /// <summary>
-    /// Kontrollantens kö "Skjutkort att kontrollera" (steg 4, skiva 3; wireframens tavla 6). Routad MVC-controller utan Umbraco-nod, som
-    /// <c>/marken/verifiera</c>. Två sätt in: länken/QR:en på telefonen (<c>?t=</c>, utan konto) eller inloggad som kontrollant (<c>?c=</c>).
-    /// <b>Bara värdtävlingens valda kontrollant får något här</b> (<see cref="NationalCardLinkService.Authorize"/>), och Godkänn/Avvisa går genom
-    /// <see cref="NationalCardRows.Decide"/> med kontrollantens id — så en skytt kan aldrig kontrollera sitt eget kort. Alla ändpunkter prövar på servern.
+    /// Kontrollanternas kö "Skjutkort att kontrollera" (steg 4, skiva 3; wireframens tavla 6). Routad MVC-controller utan Umbraco-nod, som
+    /// <c>/marken/verifiera</c>. <b>Bara inloggade kontrollanter för värdtävlingen får något här</b> (<see cref="NationalCardCheckerRows.IsChecker"/>): ingen länk,
+    /// ingen QR (Stefan 2026-12-19). Kontrollanterna är oftast på banan under tävlingen, men kan också räkna speglar senare, så kön är öppen för dem när
+    /// som helst och varje kort visar vem som kontrollerade det. Godkänn/Avvisa går genom <see cref="NationalCardRows.Decide"/> med kontrollantens id,
+    /// så en skytt kan aldrig kontrollera sitt eget kort. Alla ändpunkter prövar på servern.
     /// </summary>
     [Route("hemortens/kontroll")]
     public class NationalCardCheckController : Controller
@@ -20,14 +21,13 @@ namespace HpskSite.Controllers
         private readonly IScopeProvider _scopes;
         private readonly IMemberManager _memberManager;
         private readonly IMemberService _members;
-        private readonly NationalCardLinkService _links;
         private readonly AdminAuthorizationService _auth;
 
         private readonly ClubService _clubs;
 
-        public NationalCardCheckController(IScopeProvider scopes, IMemberManager memberManager, IMemberService members, NationalCardLinkService links, AdminAuthorizationService auth, ClubService clubs)
+        public NationalCardCheckController(IScopeProvider scopes, IMemberManager memberManager, IMemberService members, AdminAuthorizationService auth, ClubService clubs)
         {
-            _scopes = scopes; _memberManager = memberManager; _members = members; _links = links; _auth = auth; _clubs = clubs;
+            _scopes = scopes; _memberManager = memberManager; _members = members; _auth = auth; _clubs = clubs;
         }
 
         private async Task<int> CurrentMemberIdAsync()
@@ -36,51 +36,43 @@ namespace HpskSite.Controllers
             return m != null && int.TryParse(m.Id, out var id) ? id : 0;
         }
 
-        /// <summary>Vem arbetar, och för vilken värdtävling? Länken bär båda; annars den inloggade mot <paramref name="c"/>. Null = får inte.</summary>
-        private async Task<(int Host, int Member)?> ResolveAsync(string? t, int c)
+        /// <summary>Vem arbetar, och för vilken värdtävling? Den inloggade mot <paramref name="c"/>, om hen är en av tävlingens kontrollanter. Null = får inte.</summary>
+        private async Task<(int Host, int Member)?> ResolveAsync(int c)
         {
-            int host, member;
-            if (!string.IsNullOrWhiteSpace(t))
-            {
-                var parsed = _links.Parse(t);
-                if (parsed == null) return null;
-                (host, member) = parsed.Value;
-            }
-            else
-            {
-                host = c; member = await CurrentMemberIdAsync();
-                if (host <= 0 || member <= 0) return null;
-            }
+            var member = await CurrentMemberIdAsync();
+            if (c <= 0 || member <= 0) return null;
             using var scope = _scopes.CreateScope(autoComplete: true);
-            return NationalCardLinkService.Authorize(NationalCardCheckerRows.Get(scope.Database, host), member) ? (host, member) : null;
+            return NationalCardCheckerRows.IsChecker(scope.Database, c, member) ? (c, member) : null;
         }
 
         private string NameOf(int memberId) => _members.GetById(memberId)?.Name ?? $"Medlem #{memberId}";
 
+        private const string NotChecker = "Du är inte kontrollant för den här tävlingen, eller så är du inte inloggad.";
+
         [HttpGet("")]
         [HpskSite.Services.Security.PublicEndpoint("Skalet (en sida utan data); listan, kortet och beslutet prövar kontrollanten")]
-        public IActionResult Index(string? t, int c = 0) => View("~/Views/NationalCardCheck.cshtml", (t ?? "", c));
+        public IActionResult Index(int c = 0) => View("~/Views/NationalCardCheck.cshtml", c);
 
         /// <summary>Kön: ett kort per skytt och klass, med total, X och läge.</summary>
         [HttpGet("lista")]
-        [HpskSite.Services.Security.InCodeAuth("ResolveAsync: signerad länk eller inloggad == vald kontrollant")]
-        public async Task<IActionResult> List(string? t, int c = 0)
+        [HpskSite.Services.Security.InCodeAuth("ResolveAsync: inloggad == en av tävlingens kontrollanter")]
+        public async Task<IActionResult> List(int c = 0)
         {
-            var who = await ResolveAsync(t, c);
-            if (who == null) return StatusCode(403, new { success = false, message = "Länken gäller inte längre, eller så är du inte kontrollant för den här tävlingen." });
+            var who = await ResolveAsync(c);
+            if (who == null) return StatusCode(403, new { success = false, message = NotChecker });
             using var scope = _scopes.CreateScope(autoComplete: true);
             var year = RulesYearOf(scope.Database, who.Value.Host);
             var cards = NationalCardRows.Cards(scope.Database, who.Value.Host).Select(x => Row(x, year)).ToList();
-            return Json(new { success = true, cards });
+            return Json(new { success = true, cards, me = who.Value.Member });
         }
 
         /// <summary>Ett kort med serierna, för kontrollen.</summary>
         [HttpGet("kort")]
-        [HpskSite.Services.Security.InCodeAuth("ResolveAsync: signerad länk eller inloggad == vald kontrollant")]
-        public async Task<IActionResult> Card(string? t, int c, int memberId, string cardClass)
+        [HpskSite.Services.Security.InCodeAuth("ResolveAsync: inloggad == en av tävlingens kontrollanter")]
+        public async Task<IActionResult> Card(int c, int memberId, string cardClass)
         {
-            var who = await ResolveAsync(t, c);
-            if (who == null) return StatusCode(403, new { success = false, message = "Länken gäller inte längre, eller så är du inte kontrollant för den här tävlingen." });
+            var who = await ResolveAsync(c);
+            if (who == null) return StatusCode(403, new { success = false, message = NotChecker });
             using var scope = _scopes.CreateScope(autoComplete: true);
             var card = NationalCardRows.Cards(scope.Database, who.Value.Host)
                 .FirstOrDefault(x => x.MemberId == memberId && NationalCardRows.Norm(x.CardClass) == NationalCardRows.Norm(cardClass ?? ""));
@@ -97,36 +89,15 @@ namespace HpskSite.Controllers
         /// <summary>Godkänn eller avvisa (avvisa kräver orsak). Beslutet gäller kortets resultat just nu.</summary>
         [HttpPost("beslut")]
         [ValidateAntiForgeryToken]
-        [HpskSite.Services.Security.InCodeAuth("ResolveAsync: signerad länk eller inloggad == vald kontrollant")]
-        public async Task<IActionResult> Decide(string? t, int c, int memberId, string cardClass, bool approve, string? reason, string? hash = null)
+        [HpskSite.Services.Security.InCodeAuth("ResolveAsync: inloggad == en av tävlingens kontrollanter")]
+        public async Task<IActionResult> Decide(int c, int memberId, string cardClass, bool approve, string? reason, string? hash = null)
         {
-            var who = await ResolveAsync(t, c);
-            if (who == null) return StatusCode(403, new { success = false, message = "Länken gäller inte längre, eller så är du inte kontrollant för den här tävlingen." });
+            var who = await ResolveAsync(c);
+            if (who == null) return StatusCode(403, new { success = false, message = NotChecker });
             using var scope = _scopes.CreateScope();
             var r = NationalCardRows.Decide(scope.Database, who.Value.Host, memberId, cardClass ?? "", approve, who.Value.Member, NameOf(who.Value.Member), reason, hash);
             if (r.Ok) scope.Complete();
             return Json(new { success = r.Ok, message = r.Error });
-        }
-
-        /// <summary>Länken och QR:en till kontrollantens kö, för den som får redigera tävlingen (skjutledaren lämnar den vidare). Svarar ingen kontrollant vald → fel.</summary>
-        [HttpGet("lank")]
-        [HpskSite.Services.Security.InCodeAuth("CanEditCompetitionAsync (Saved)")]
-        public async Task<IActionResult> Link(int competitionId)
-        {
-            if (competitionId <= 0 || !await _auth.CanEditCompetitionAsync(competitionId, AdminAuthorizationService.CompetitionRead.Saved))
-                return StatusCode(403, new { success = false, message = "Åtkomst nekad." });
-            int checker;
-            using (var scope = _scopes.CreateScope(autoComplete: true))
-            {
-                if (!NationalCardCheckerRows.IsNationalHost(scope.Database, competitionId)) return Json(new { success = false, message = "Kontrollant finns bara på klubbens Hemortens-tävling." });
-                checker = NationalCardCheckerRows.Get(scope.Database, competitionId);
-            }
-            if (checker <= 0) return Json(new { success = false, message = "Välj en kontrollant först." });
-            var url = _links.Url(competitionId, checker, Request.PublicBase());
-            var gen = new QRCoder.QRCodeGenerator();
-            using var data = gen.CreateQrCode(url, QRCoder.QRCodeGenerator.ECCLevel.M);
-            var png = new QRCoder.PngByteQRCode(data).GetGraphic(8);
-            return Json(new { success = true, url, qr = "data:image/png;base64," + Convert.ToBase64String(png), name = NameOf(checker), days = (int)NationalCardLinkService.Lifetime.TotalDays });
         }
 
         /// <summary>
@@ -201,7 +172,10 @@ namespace HpskSite.Controllers
             total = c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)),
             xs = c.Series.Sum(s => NationalCardRows.XOf(s.Shots)),
             state = c.State.ToString(),
-            reason = c.Reason
+            reason = c.Reason,
+            // Vem som kontrollerade kortet (och när), så att kontrollanterna ser vad som är gjort när de arbetar vid olika tillfällen.
+            decidedBy = c.DecidedByName,
+            decidedAt = c.DecidedAt
         };
     }
 }

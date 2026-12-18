@@ -343,7 +343,8 @@ namespace HpskSite.Controllers
                     return Json(new { success = false, message = "Anmälan måste ha minst en klass." });
 
                 // Samma regel som anmälan — se ClassRegistrationRule.
-                var classRuleError = HpskSite.Models.ClassRegistrationRule.Conflict(
+                var classRuleError = (competition != null ? HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, newClasses.Select(c => c.Class)) : null)
+                    ?? HpskSite.Models.ClassRegistrationRule.Conflict(
                     newClasses.Select(c => c.Class),
                     competition?.AllowDualCClassRegistration ?? false);
                 if (classRuleError != null)
@@ -892,7 +893,8 @@ namespace HpskSite.Controllers
 
                 // Samma regel som anmälan — se ClassRegistrationRule. Bockrutorna i disken lät förut
                 // C2 och C Vet Y stå ihop oavsett tävlingens inställning.
-                var lateClassRuleError = HpskSite.Models.ClassRegistrationRule.Conflict(
+                var lateClassRuleError = HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, classEntries.Select(e => e.Class))
+                    ?? HpskSite.Models.ClassRegistrationRule.Conflict(
                     classEntries.Select(e => e.Class),
                     competition.AllowDualCClassRegistration);
                 if (lateClassRuleError != null)

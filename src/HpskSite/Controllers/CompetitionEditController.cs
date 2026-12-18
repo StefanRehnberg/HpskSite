@@ -236,7 +236,19 @@ namespace HpskSite.Controllers
                         }).ToArray()
                         : null,
                     // Avgiften: förbundets del (årets inställning) och klubbens påslag. Skytten betalar klubben summan.
-                    nationalFee = content.NationalSeasonId > 0 ? NationalFeeDto(content.NationalSeasonId, content.ClubId) : null
+                    nationalFee = content.NationalSeasonId > 0 ? NationalFeeDto(content.NationalSeasonId, content.ClubId) : null,
+                    // Vapengrupperna tillfället erbjuder (enum-namn) och alla sju att välja bland, i förbundets ordning.
+                    nationalWeaponGroups = content.NationalSeasonId > 0
+                        ? HpskSite.Services.Competitions.CompetitionClassMenu.OfferedGroups(content.ShootingClassIds).Select(w => w.ToString()).ToArray()
+                        : null,
+                    nationalWeaponGroupOptions = content.NationalSeasonId > 0
+                        ? HpskSite.Services.Competitions.CompetitionClassMenu.NationalGroups.Select(w => new
+                        {
+                            key = w.ToString(),
+                            label = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
+                            classes = HpskSite.Models.NationalClasses.ForWeapon(w).Count()
+                        }).ToArray()
+                        : null
                 };
 
                 Console.WriteLine($"Returning competition data for: {content.Name}");
@@ -464,6 +476,9 @@ namespace HpskSite.Controllers
                     // Formuläret får bara ändra det klubben äger (namn, datum, plats, beskrivning, ledning). Allt annat tas bort här,
                     // så en manipulerad förfrågan kan inte ändra reglerna, avgifter, klasser eller anmälan (Stefan 2026-12-17).
                     HpskSite.Services.Competitions.NationalCompetitionRules.RestrictFormFields(request.Fields);
+                    // Vapengrupperna tillfället erbjuder (klubben delar upp Hemortens i flera tävlingar): ersätts av klassidlistan i shootingClassIds.
+                    if (HpskSite.Services.Competitions.NationalCompetitionRules.ApplyWeaponGroups(request.Fields) is { } groupsError)
+                        return Ok(new { success = false, message = groupsError });
                     // Klubbens påslag är ingen tävlingsegenskap: prövas här, tas ur fältpåsen och sparas på värdraden efter den vanliga sparningen.
                     if (request.Fields.Remove(HpskSite.Services.Competitions.NationalCompetitionRules.SurchargeKey, out var surchargeRaw))
                     {

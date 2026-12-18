@@ -21,6 +21,14 @@
     var lDamClasses = ViewData["LDamClasses"] as List<ShootingClass> ?? new List<ShootingClass>();
     var mClasses = ViewData["MClasses"] as List<ShootingClass> ?? new List<ShootingClass>();
     var allowDualCClassRegistration = ViewData["AllowDualCClassRegistration"] != null && (bool)ViewData["AllowDualCClassRegistration"];
+    // Hemortens (rikstävlingen på hemortens banor): EN klass per vapengrupp, en start per klass, högst sju starter.
+    var nationalHost = ViewData["NationalHost"] is true;
+}
+@if (nationalHost)
+{
+    @* Startpreferens (klockslag) finns inte i en periodtävling. *@
+    <style>#registrationModal button[onclick^="openPreferenceModal"] { display: none; }</style>
+    <script>window.HPSK_NATIONAL_HOST = true;</script>
 }
 
 <!-- Registration Modal -->
@@ -105,6 +113,21 @@
 					</div>
 
 					<div id="classSelections">
+@if (nationalHost)
+{
+	<div class="alert alert-info py-1 px-2 mb-2" id="nationalClassIntro">
+		<small>
+			<i class="bi bi-info-circle"></i>
+			Välj <strong>en klass i varje vapengrupp</strong> du vill skjuta. Varje klass är en start, och du kan starta i högst en klass per vapengrupp.
+			Veteran-, dam- och juniorklasserna är klasser i sin vapengrupp: du väljer antingen dem eller en klass 1, 2 eller 3.
+			<a href="javascript:void(0)" onclick="document.getElementById('nationalClassIntroMore').classList.toggle('d-none')">Vilken klass?</a>
+		</small>
+		<div class="d-none small mt-1" id="nationalClassIntroMore">
+			Klass 1 delas efter märke (utan märke, brons, silver). Klass 2 är guldmärkesskytt. Klass 3 är riksmästarklassen. Märke och ålder avgörs
+			av förbundets regler, inte av pistol.nu. Osäker? Fråga din klubb.
+		</div>
+	</div>
+}
 						@* A Classes Group *@
 						@if (aClasses.Any())
 						{
@@ -323,7 +346,7 @@
 									<i class="bi bi-info-circle"></i>
 									@if (allowDualCClassRegistration)
 									{
-										<text>Du kan välja maximalt två C-klasser från olika kategorier.</text>
+										<text>@(nationalHost ? "Du kan välja endast en C-klass (en start per vapengrupp)." : "Du kan välja maximalt två C-klasser från olika kategorier.")</text>
 									}
 									else
 									{
@@ -338,7 +361,7 @@
 						{
 							<div class="mb-2">
 								<h6 class="text-warning border-bottom border-warning pb-1 mb-1">
-									<i class="bi bi-star"></i> C-klasser (Öppna)
+									<i class="bi bi-star"></i> @(nationalHost ? "C-klasser" : "C-klasser (Öppna)")
 								</h6>
 								@foreach (var shootingClass in cRegularClasses)
 								{

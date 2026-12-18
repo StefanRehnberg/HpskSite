@@ -201,9 +201,11 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                     @* Rikstävlingens värdtävling: klasserna styrs av rikstävlingen och visas bara. Fylls av hpskEditApplyNationalMode. *@
                     <div class="card mb-3 d-none" id="edit_nationalClassesCard">
                         <div class="card-body">
-                            <div class="fw-semibold mb-1">Skjutklasser</div>
-                            <div class="small text-muted mb-2">Klasserna styrs av Hemortens Banor och gäller alla klubbar. De kan inte ändras här.</div>
-                            <div id="edit_nationalClassesList" class="small"></div>
+                            <div class="fw-semibold mb-1">Vapengrupper i den här tävlingen</div>
+                            <div class="small text-muted mb-2">Klasserna är förbundets och gäller alla klubbar. Här väljer du vilka vapengrupper just den här tävlingen erbjuder. Dela upp Hemortens i flera tävlingar om ni har olika skjutbanor eller tillstånd för olika vapen: skytten väljer en klass i varje vapengrupp (en start per grupp).</div>
+                            <div id="edit_nationalGroupsList" class="d-flex flex-wrap gap-3"></div>
+                            <div id="edit_nationalGroupsHelp" class="form-text mt-1"></div>
+                            <details class="mt-2 small"><summary class="text-muted">Visa klasserna (förbundets indelning)</summary><div id="edit_nationalClassesList" class="mt-1"></div></details>
                         </div>
                     </div>
 
@@ -222,8 +224,8 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                         <input type="text" class="form-control" id="edit_venue" name="venue" value="@compVenue" required>
                     </div>
 
-                    @* Optional link to a shooting range in the Skjutbanedatabas — club list / search / map *@
-                    <div class="hpsk-nat-hide-item">
+                    @* Optional link to a shooting range in the Skjutbanedatabas — club list / search / map. Hemortens: klubbens egen bana per tävling. *@
+                    <div>
                     @await Html.PartialAsync("_CompetitionRangePicker", "edit_")
                     </div>
 
@@ -322,7 +324,7 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                     </div>
 
                     <div class="row">
-                        <div class="col-md-6 hpsk-nat-hide-item">
+                        <div class="col-md-6">
                             <div class="mb-3">
                                 <label for="edit_registrationOpenDate" class="form-label">Anmälan öppnar <span class="text-danger">*</span></label>
                                 <input type="text" class="form-control date-input" id="edit_registrationOpenDate" name="registrationOpenDate" value="@regOpenDateStr" required>
@@ -786,24 +788,23 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
 
                     @* Rikstävlingens värdtävling (steg 4): kontrollanten av skjutkorten. Visas bara när servern säger att tävlingen är en värd. *@
                     <div class="mb-3 d-none" id="edit_nationalCheckerRow">
-                        <label class="form-label">Kontrollant</label>
-                        <div>
-                            <button type="button" class="btn btn-outline-primary btn-sm" id="edit_nationalCheckerBtn" onclick="hpskEditPickNationalChecker()">
-                                <i class="bi bi-person-check"></i> Välj kontrollant
-                            </button>
+                        <button type="button" class="btn btn-link p-0 text-decoration-none fw-semibold d-flex align-items-center gap-1" id="edit_nationalCheckerToggle"
+                                data-bs-toggle="collapse" data-bs-target="#edit_nationalCheckerBody" aria-expanded="true" aria-controls="edit_nationalCheckerBody">
+                            <i class="bi bi-chevron-down"></i> <span id="edit_nationalCheckerTitle">Kontrollanter</span>
+                        </button>
+                        <div class="collapse show" id="edit_nationalCheckerBody">
+                            <div class="form-text mt-1">
+                                Kontrollanterna kontrollerar skjutkorten innan resultaten visas. De loggar in och kontrollerar på banan under tävlingen eller senare, när de räknar speglarna.
+                                En kontrollant får inte också vara skjutledare eller tävlingsledare, och kan inte kontrollera sitt eget kort. Ändringar sparas direkt.
+                            </div>
+                            <div id="edit_nationalCheckerList" class="mt-2 d-flex flex-wrap gap-2"></div>
+                            <div class="mt-2">
+                                <button type="button" class="btn btn-outline-primary btn-sm" id="edit_nationalCheckerBtn" onclick="hpskEditPickNationalChecker()">
+                                    <i class="bi bi-person-plus"></i> Lägg till kontrollant
+                                </button>
+                            </div>
+                            <div id="edit_nationalCheckerMsg" class="small text-danger mt-1" role="alert"></div>
                         </div>
-                        <div class="form-text">
-                            Kontrollerar skjutkorten innan resultaten visas. Får inte vara skjutledare eller tävlingsledare, och kan inte kontrollera sitt eget kort.
-                            Valet sparas direkt.
-                        </div>
-                        <div id="edit_nationalCheckerName" class="mt-2"></div>
-                        <div class="mt-2 d-none" id="edit_nationalCheckerLinkRow">
-                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="hpskEditShowNationalCheckerLink()">
-                                <i class="bi bi-qr-code"></i> Länk och QR till kontrollen
-                            </button>
-                            <div id="edit_nationalCheckerLink" class="mt-2"></div>
-                        </div>
-                        <div id="edit_nationalCheckerMsg" class="small text-danger mt-1" role="alert"></div>
                     </div>
 
                     @* Hemortens Banor: skytten betalar KLUBBEN. Förbundets avgift (årets inställning) kan klubben inte ändra, men klubben
@@ -1468,6 +1469,12 @@ function hpskEditApplyNationalMode(competition) {
             });
         });
     }
+    // Klubbens öppningsdag: valfri på en värdtävling (tom = anmälan är öppen nu; äldre rader saknar datum), obligatorisk på en vanlig tävling.
+    var openDateEl = document.getElementById('edit_registrationOpenDate');
+    if (openDateEl) {
+        if (isNational) { openDateEl.removeAttribute('required'); openDateEl.placeholder = 'Tom = öppen nu'; }
+        else { openDateEl.setAttribute('required', ''); openDateEl.placeholder = ''; }
+    }
     var natCloseHelp = document.getElementById('edit_natCloseHelp');
     if (natCloseHelp) natCloseHelp.classList.toggle('d-none', !isNational);
     var closeLbl = document.querySelector('label[for="edit_registrationCloseDate"]');
@@ -1501,6 +1508,24 @@ function hpskEditApplyNationalMode(competition) {
             list.appendChild(row);
         });
     }
+    // Vapengrupper just det här tillfället erbjuder: en ruta per grupp, alla ikryssade tills klubben väljer bort.
+    var groupsBox = document.getElementById('edit_nationalGroupsList');
+    if (groupsBox) {
+        groupsBox.innerHTML = '';
+        var opts = isNational && competition && competition.nationalWeaponGroupOptions ? competition.nationalWeaponGroupOptions : [];
+        var on = isNational && competition && competition.nationalWeaponGroups ? competition.nationalWeaponGroups : [];
+        window._hpskEditNatGroups = isNational && opts.length > 0;
+        opts.forEach(function (g) {
+            var wrap = document.createElement('div'); wrap.className = 'form-check';
+            var cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'form-check-input'; cb.value = g.key;
+            cb.id = 'edit_natGroup_' + g.key; cb.checked = on.indexOf(g.key) !== -1; cb.setAttribute('data-nat-group', g.key);
+            var lb = document.createElement('label'); lb.className = 'form-check-label'; lb.htmlFor = cb.id; lb.textContent = g.label;
+            lb.title = g.classes + ' klasser';
+            wrap.appendChild(cb); wrap.appendChild(lb); groupsBox.appendChild(wrap);
+        });
+        var help = document.getElementById('edit_nationalGroupsHelp');
+        if (help) help.textContent = opts.length ? 'Minst en vapengrupp måste vara vald. Redan anmälda skyttar påverkas inte.' : '';
+    }
     if (typeof window.hpskEditModalSyncSections === 'function') window.hpskEditModalSyncSections();
 }
 
@@ -1516,66 +1541,81 @@ function hpskEditNationalFeeSummary() {
 }
 document.addEventListener('input', function (e) { if (e.target && e.target.id === 'edit_nationalSurchargeInput') hpskEditNationalFeeSummary(); });
 
-var _hpskNationalChecker = { competitionId: 0, memberId: 0 };
-function hpskEditShowNationalChecker(name) {
-    var box = document.getElementById('edit_nationalCheckerName');
-    var btn = document.getElementById('edit_nationalCheckerBtn');
-    if (box) box.innerHTML = name ? '<span class="badge bg-info">' + escapeHtml(name) + '</span>' : '<small class="text-muted">Ingen kontrollant vald</small>';
-    if (btn) btn.innerHTML = '<i class="bi bi-person-check"></i> ' + (name ? 'Byt kontrollant' : 'Välj kontrollant');
-    var linkRow = document.getElementById('edit_nationalCheckerLinkRow');
-    if (linkRow) linkRow.classList.toggle('d-none', !name);
-    var linkBox = document.getElementById('edit_nationalCheckerLink'); if (linkBox) linkBox.innerHTML = '';   // en ny kontrollant = en ny länk
+// Kontrollanterna (flera). Listan är en vikbar rad; varje kontrollant är en bricka med ett kryss. Allt sparas direkt.
+var _hpskNationalChecker = { competitionId: 0, checkers: [] };
+function hpskEditShowNationalCheckers() {
+    var box = document.getElementById('edit_nationalCheckerList');
+    var title = document.getElementById('edit_nationalCheckerTitle');
+    var list = _hpskNationalChecker.checkers;
+    if (title) title.textContent = 'Kontrollanter (' + list.length + ')';
+    if (!box) return;
+    box.innerHTML = '';
+    if (list.length === 0) {
+        box.innerHTML = '<small class="text-muted">Ingen kontrollant vald. Resultaten visas inte förrän skjutkorten är kontrollerade.</small>';
+        return;
+    }
+    list.forEach(function (c) {
+        var b = document.createElement('span');
+        b.className = 'badge bg-info text-dark d-inline-flex align-items-center gap-1 py-2 px-2';
+        b.appendChild(document.createTextNode(c.name));
+        var x = document.createElement('button');
+        x.type = 'button'; x.className = 'btn-close btn-close-sm ms-1'; x.style.fontSize = '.6rem';
+        x.setAttribute('aria-label', 'Ta bort ' + c.name + ' som kontrollant');
+        x.onclick = function () { hpskEditRemoveNationalChecker(c.memberId); };
+        b.appendChild(x);
+        box.appendChild(b);
+    });
 }
-async function hpskEditShowNationalCheckerLink() {
-    var box = document.getElementById('edit_nationalCheckerLink');
-    var msg = document.getElementById('edit_nationalCheckerMsg');
-    if (msg) msg.textContent = '';
-    try {
-        var r = await fetch('/hemortens/kontroll/lank?competitionId=' + _hpskNationalChecker.competitionId, { credentials: 'same-origin' });
-        var d = await r.json();
-        if (!d.success) { if (msg) msg.textContent = d.message || 'Länken kunde inte hämtas.'; return; }
-        box.innerHTML = '<img src="' + d.qr + '" alt="QR till kontrollen" style="width:140px;height:140px">'
-            + '<div class="small mt-1"><input type="text" class="form-control form-control-sm" readonly value="' + escapeHtml(d.url) + '" onclick="this.select()"></div>'
-            + '<div class="form-text">Ge länken eller QR:en till ' + escapeHtml(d.name) + '. Den gäller i ' + d.days + ' dagar och bara för den som är kontrollant just nu.</div>';
-    } catch (e) { if (msg) msg.textContent = 'Länken kunde inte hämtas.'; }
+async function hpskEditPostChecker(action, memberId) {
+    var tokenEl = document.querySelector('input[name="__RequestVerificationToken"]');
+    var body = new URLSearchParams({ competitionId: _hpskNationalChecker.competitionId, memberId: memberId });
+    var r = await fetch('/umbraco/surface/NationalCardChecker/' + action, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': tokenEl ? tokenEl.value : '' },
+        body: body.toString()
+    });
+    return r.json();
 }
 async function hpskEditLoadNationalChecker(competitionId) {
     var row = document.getElementById('edit_nationalCheckerRow');
     if (!row) return;
     row.classList.add('d-none');
-    _hpskNationalChecker = { competitionId: 0, memberId: 0 };
+    _hpskNationalChecker = { competitionId: 0, checkers: [] };
     var msg = document.getElementById('edit_nationalCheckerMsg'); if (msg) msg.textContent = '';
     if (!competitionId) return;
     try {
         var r = await fetch('/umbraco/surface/NationalCardChecker/Get?competitionId=' + competitionId, { credentials: 'same-origin' });
         var d = await r.json();
         if (!d.success || !d.applicable) return;
-        _hpskNationalChecker = { competitionId: competitionId, memberId: d.memberId || 0 };
-        hpskEditShowNationalChecker(d.name || '');
+        _hpskNationalChecker = { competitionId: competitionId, checkers: d.checkers || [] };
+        hpskEditShowNationalCheckers();
         row.classList.remove('d-none');
     } catch (e) { /* fältet är ett tillägg: ett fel gör bara att raden inte visas */ }
 }
 function hpskEditPickNationalChecker() {
     openManagerSelectionModal(null, null, {
-        single: true, title: 'Välj kontrollant', current: _hpskNationalChecker.memberId,
+        single: true, title: 'Lägg till kontrollant', current: 0,
         onSave: async function (picked) {
             var msg = document.getElementById('edit_nationalCheckerMsg'); if (msg) msg.textContent = '';
-            if ((picked || 0) === _hpskNationalChecker.memberId) return;
-            var tokenEl = document.querySelector('input[name="__RequestVerificationToken"]');
-            var body = new URLSearchParams({ competitionId: _hpskNationalChecker.competitionId, memberId: picked || 0 });
+            if (!picked) return;
+            if (_hpskNationalChecker.checkers.some(function (c) { return c.memberId === picked; })) { if (msg) msg.textContent = 'Medlemmen är redan kontrollant.'; return; }
             try {
-                var r = await fetch('/umbraco/surface/NationalCardChecker/Set', {
-                    method: 'POST', credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': tokenEl ? tokenEl.value : '' },
-                    body: body.toString()
-                });
-                var d = await r.json();
+                var d = await hpskEditPostChecker('Add', picked);
                 if (!d.success) { if (msg) msg.textContent = d.message || 'Kontrollanten kunde inte sparas.'; return; }
-                _hpskNationalChecker.memberId = d.memberId || 0;
-                hpskEditShowNationalChecker(d.name || '');
+                _hpskNationalChecker.checkers.push({ memberId: d.memberId, name: d.name });
+                hpskEditShowNationalCheckers();
             } catch (e) { if (msg) msg.textContent = 'Kontrollanten kunde inte sparas.'; }
         }
     });
+}
+async function hpskEditRemoveNationalChecker(memberId) {
+    var msg = document.getElementById('edit_nationalCheckerMsg'); if (msg) msg.textContent = '';
+    try {
+        var d = await hpskEditPostChecker('Remove', memberId);
+        if (!d.success) { if (msg) msg.textContent = d.message || 'Kontrollanten kunde inte tas bort.'; return; }
+        _hpskNationalChecker.checkers = _hpskNationalChecker.checkers.filter(function (c) { return c.memberId !== memberId; });
+        hpskEditShowNationalCheckers();
+    } catch (e) { if (msg) msg.textContent = 'Kontrollanten kunde inte tas bort.'; }
 }
 
 // Medaljer och priser: läsraden under Mästerskap. Läser tillståndet från servern varje gång modalen fylls (ingen kopia av värdet),
@@ -1847,6 +1887,14 @@ function saveCompetition() {
     // Hemortens: klubbens påslag följer med bara för en värdtävling (servern prövar och sparar det på värdraden).
     if (window._hpskEditIsNational && window._hpskEditNatFee) {
         fields.nationalSurcharge = (document.getElementById('edit_nationalSurchargeInput').value || '').trim();
+    }
+    // Hemortens: ett tomt öppningsdatum (äldre rader) utelämnas så att sparningen inte kräver det; tomt = öppen nu.
+    if (window._hpskEditIsNational && !String(fields.registrationOpenDate || '').trim()) delete fields.registrationOpenDate;
+    // Hemortens: vapengrupperna tillfället erbjuder (servern översätter till klasslista och kräver minst en).
+    if (window._hpskEditIsNational && window._hpskEditNatGroups) {
+        var chosenGroups = [].slice.call(document.querySelectorAll('#edit_nationalGroupsList input[data-nat-group]:checked')).map(function (x) { return x.value; });
+        if (chosenGroups.length === 0) { showNotification('Välj minst en vapengrupp som tävlingen erbjuder.', 'error'); return; }
+        fields.nationalWeaponGroups = chosenGroups.join(',');
     }
 
     // FormData omits unchecked checkboxes, which means switching one OFF and

@@ -121,6 +121,18 @@ namespace HpskSite.Models
         public static NationalClass? GetById(string? id) =>
             string.IsNullOrWhiteSpace(id) ? null : Precision.FirstOrDefault(c => c.Id.Equals(id.Trim(), StringComparison.OrdinalIgnoreCase));
 
+        /// <summary>
+        /// Id ("RT_C_Dam_2") ELLER etikett ("C Dam Klass 2") → klassen, annars null. Etiketten är unik över alla grupper; <see cref="NationalClass.Name"/> är det inte
+        /// ("Klass 2" finns i sju grupper) och slås därför aldrig upp.
+        /// </summary>
+        public static NationalClass? FindByIdOrLabel(string? idOrLabel)
+        {
+            if (string.IsNullOrWhiteSpace(idOrLabel)) return null;
+            var key = idOrLabel.Trim();
+            return Precision.FirstOrDefault(c => c.Id.Equals(key, StringComparison.OrdinalIgnoreCase))
+                ?? Precision.FirstOrDefault(c => c.Label.Equals(key, StringComparison.OrdinalIgnoreCase));
+        }
+
         public static NationalClass? Find(WeaponClass weapon, NationalCategory category, NationalClassKind kind) =>
             Precision.FirstOrDefault(c => c.Weapon == weapon && c.Category == category && c.Kind == kind);
 

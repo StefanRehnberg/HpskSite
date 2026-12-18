@@ -887,7 +887,7 @@ namespace HpskSite.Controllers
                     static string NormalizeClassKey(string? cls)
                     {
                         if (string.IsNullOrEmpty(cls)) return "";
-                        return ShootingClasses.GetById(cls)?.Name ?? cls;
+                        return ShootingClasses.DisplayName(cls);
                     }
 
                     // Won standard medals at our OWN competitions (materialized ledger), keyed by

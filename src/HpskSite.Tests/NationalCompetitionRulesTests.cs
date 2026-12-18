@@ -52,7 +52,7 @@ namespace HpskSite.Tests
             Assert.Null(c.MedalTieRule);
             Assert.Null(c.MergeConfig);
             Assert.True(c.AllowSelfReporting);
-            Assert.Equal(0, c.RangeId);
+            Assert.Equal(9, c.RangeId);   // banan ar klubbens (Stefan 2026-12-19)
             Assert.Equal(new DateTime(2027, 3, 1, 10, 0, 0), c.CompetitionDate);
             Assert.Equal(new DateTime(2027, 5, 31), c.CompetitionEndDate);
         }
@@ -116,9 +116,9 @@ namespace HpskSite.Tests
                 ["allowTeams"] = true, ["mergeConfig"] = "x", ["swishNumber"] = "0701234567", ["competitionType"] = "Fält",
             };
             var removed = NationalCompetitionRules.RestrictFormFields(fields);
-            Assert.Equal(12, fields.Count);   // de elva förra + klubbens Swish
+            Assert.Equal(13, fields.Count);   // de elva forra + klubbens Swish + klubbens oppningsdatum
             Assert.True(fields.ContainsKey("swishNumber"));
-            Assert.Contains("registrationOpenDate", removed);
+            Assert.DoesNotContain("registrationOpenDate", removed);   // klubbens anmalan oppnar nar klubben valjer (2026-12-19)
             Assert.All(fields.Keys, k => Assert.Contains(k, NationalCompetitionRules.HostFormFields));
             Assert.Contains("registrationFee", removed);
             Assert.Contains("shootingClassIds", removed);
