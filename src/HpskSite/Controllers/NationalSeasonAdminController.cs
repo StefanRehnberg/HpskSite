@@ -161,8 +161,14 @@ namespace HpskSite.Controllers
             var s = NationalSeasonRows.Summary(scope.Database, Discipline, year);
             if (s == null) return Fail($"{year} finns inte.");
             // Ett öppet år kan inte tappa ett datum som anmälan hänger på.
-            if (s.Info.Status != NationalSeasonRules.Draft && NationalSeasonRules.MissingToOpen(ApplyInput(s.Info, input)).Count > 0)
-                return Fail("Ett öppnat år behöver period, när anmälan stänger, sista inmatning och när resultaten publiceras. Gå först tillbaka till utkast.");
+            // Bara det som TAS BORT stoppas: ett år som redan saknar ett datum (t.ex. äldre rader) ska ändå gå att döpa om eller få ett annat datum rättat.
+            if (s.Info.Status != NationalSeasonRules.Draft)
+            {
+                var before = NationalSeasonRules.MissingToOpen(s.Info);
+                var removed = NationalSeasonRules.MissingToOpen(ApplyInput(s.Info, input)).Except(before).ToList();
+                if (removed.Count > 0)
+                    return Fail("Ett öppnat år kan inte tappa " + string.Join(", ", removed) + ". Gå först tillbaka till utkast.");
+            }
             var ok = NationalSeasonRows.Update(scope.Database, s.Info.Id, cleanName, input);
             scope.Complete();
             return ok ? Json(new { success = true }) : Fail("Året kunde inte sparas.");
