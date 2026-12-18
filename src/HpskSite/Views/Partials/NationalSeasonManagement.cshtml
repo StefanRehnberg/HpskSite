@@ -38,6 +38,10 @@
                     <div class="col-6"><label class="form-label" for="nsPeriodEnd">Sista dag</label><input type="text" class="form-control" id="nsPeriodEnd" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD"></div>
                 </div>
                 <div id="nsEditDay" class="mb-2 d-none"><label class="form-label" for="nsDay" id="nsDayLabel">Dag</label><input type="text" class="form-control" id="nsDay" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD"><div class="form-text" id="nsDayHelp"></div></div>
+                <div id="nsEditFee" class="d-none">
+                    <div class="mb-2"><label class="form-label" for="nsFeeAmount">Avgift per start (kr)</label><input type="text" inputmode="numeric" class="form-control" id="nsFeeAmount" maxlength="5" autocomplete="off" placeholder="t.ex. 100"><div class="form-text">Skriv 0 om det inte kostar något. Lämna tomt för att inte visa någon avgift.</div></div>
+                    <div class="mb-2"><label class="form-label" for="nsFeeText">Hur avgiften betalas</label><input type="text" class="form-control" id="nsFeeText" maxlength="300" autocomplete="off" placeholder="t.ex. Betalas till klubben enligt anvisning"><div class="form-text">Visas på sidan bredvid avgiften. Avgiften betalas inte via pistol.nu.</div></div>
+                </div>
                 <div id="nsEditResult" class="mt-2" role="status"></div>
             </div>
             <div class="modal-footer">
@@ -117,11 +121,12 @@
         { key: 'period', label: 'Period' },
         { key: 'registrationClosesOn', label: 'Anmälan stänger', day: true, help: 'Sista anmälningsdag. Anmälan är öppen hela den dagen.' },
         { key: 'lastEntryOn', label: 'Sista inmatning', day: true, help: 'Sista dag då resultat kan matas in. Gäller hela dagen.' },
-        { key: 'publishOn', label: 'Resultaten publiceras', day: true, help: 'Listan visas för alla från och med den här dagen.' }
+        { key: 'publishOn', label: 'Resultaten publiceras', day: true, help: 'Listan visas för alla från och med den här dagen.' },
+        { key: 'fee', label: 'Avgift per start · text' }
     ];
-    const TEXT_OF = { period: 'periodText', registrationClosesOn: 'registrationClosesText', lastEntryOn: 'lastEntryText', publishOn: 'publishText' };
+    const TEXT_OF = { period: 'periodText', registrationClosesOn: 'registrationClosesText', lastEntryOn: 'lastEntryText', publishOn: 'publishText', fee: 'feeLineText' };
     const valueOf = (s, r) => r.key === 'name' ? esc(s.name)
-        : (s[TEXT_OF[r.key]] ? esc(s[TEXT_OF[r.key]]) : '<span class="text-muted">Ej satt</span>');
+        : (s[TEXT_OF[r.key]] ? esc(s[TEXT_OF[r.key]]) : '<span class="text-muted">' + (r.key === 'fee' ? 'Ej angiven' : 'Ej satt') + '</span>');
 
     const rowMenu = items => '<div class="dropdown"><button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config=\'{"strategy":"fixed"}\'><i class="bi bi-sliders"></i> Åtgärder</button>'
         + '<ul class="dropdown-menu dropdown-menu-end">' + items + '</ul></div>';
@@ -200,6 +205,8 @@
             $('nsEditName').classList.toggle('d-none', key !== 'name');
             $('nsEditPeriod').classList.toggle('d-none', key !== 'period');
             $('nsEditDay').classList.toggle('d-none', !row.day);
+            $('nsEditFee').classList.toggle('d-none', key !== 'fee');
+            $('nsFeeAmount').value = s.feePerStart == null ? '' : s.feePerStart; $('nsFeeText').value = s.feeText || '';
             $('nsName').value = s.name || '';
             setDate($('nsPeriodStart'), s.periodStart); setDate($('nsPeriodEnd'), s.periodEnd);
             if (row.day) { $('nsDayLabel').textContent = row.label; $('nsDayHelp').textContent = row.help; setDate($('nsDay'), s[key]); }
@@ -213,8 +220,10 @@
         if (fields.some(id => lostText($(id)))) { res.className = 'mt-2 alert alert-warning py-2'; res.textContent = UNREADABLE; return; }
         // Alla fem sparas vid varje ändring — det modalen inte visar skickas med som det är.
         const body = { year: year, name: s.name, periodStart: s.periodStart || '', periodEnd: s.periodEnd || '',
-            registrationClosesOn: s.registrationClosesOn || '', lastEntryOn: s.lastEntryOn || '', publishOn: s.publishOn || '' };
+            registrationClosesOn: s.registrationClosesOn || '', lastEntryOn: s.lastEntryOn || '', publishOn: s.publishOn || '',
+            feePerStart: s.feePerStart == null ? '' : String(s.feePerStart), feeText: s.feeText || '' };
         if (key === 'name') body.name = $('nsName').value;
+        else if (key === 'fee') { body.feePerStart = $('nsFeeAmount').value; body.feeText = $('nsFeeText').value; }
         else if (key === 'period') { body.periodStart = $('nsPeriodStart').value; body.periodEnd = $('nsPeriodEnd').value; }
         else body[key] = $('nsDay').value;
         post('SaveNationalSeason', body).then(r => {

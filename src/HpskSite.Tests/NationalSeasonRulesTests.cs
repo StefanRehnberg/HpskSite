@@ -82,6 +82,29 @@ namespace HpskSite.Tests
             Assert.DoesNotContain("Rikst", NationalSeasonRules.DefaultName(2028));
         }
 
+        [Fact]
+        public void Avgiften_prövas_och_visas_som_en_rad()
+        {
+            Assert.Null(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = 100, FeeText = "Betalas till klubben enligt anvisning" }));
+            Assert.Null(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = 0 }));
+            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = -1 }));
+            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = NationalSeasonRules.MaxFee + 1 }));
+            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = 100, FeeText = new string('x', NationalSeasonRules.MaxFeeText + 1) }));
+            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeeText = "Text utan belopp" }));   // en text utan belopp skulle aldrig visas
+            Assert.Equal("Avgift 100 kr per start", NationalSeasonRules.FeeLine(100));
+            Assert.Equal("Ingen avgift", NationalSeasonRules.FeeLine(0));
+            Assert.Null(NationalSeasonRules.FeeLine(null));
+        }
+
+        [Fact]
+        public void Kopian_tar_med_avgiften_utan_att_flytta_den()
+        {
+            var from = Season(); from.FeePerStart = 100; from.FeeText = "Enligt anvisning";
+            var c = NationalSeasonRules.CopyDates(from, 2028);
+            Assert.Equal(100, c.FeePerStart);
+            Assert.Equal("Enligt anvisning", c.FeeText);
+        }
+
         // ── SQL ──
 
         private const string Disc = "ZZProv";
@@ -105,6 +128,24 @@ namespace HpskSite.Tests
             Assert.Equal(new DateTime(2099, 4, 15, 23, 59, 59), s.Info.RegistrationClosesAt);   // hela dagen
             Assert.Equal(new DateTime(2099, 6, 7), s.Info.PublishAt);                              // från dagens början
             Assert.Equal(0, s.Entries);
+        }
+
+        [SqlFact]
+        public void Avgiften_sparas_och_tom_text_blir_NULL()
+        {
+            using var f = new SiteSqlFixture();
+            var id = NationalSeasonRows.Create(f.Db, Disc, 2096, "Prov", new NationalSeasonInput { FeePerStart = 100, FeeText = "  Enligt anvisning  " });
+            var n = NationalSeasonRows.Summary(f.Db, Disc, 2096)!.Info;
+            Assert.Equal(100, n.FeePerStart);
+            Assert.Equal("Enligt anvisning", n.FeeText);        // trimmad
+
+            Assert.True(NationalSeasonRows.Update(f.Db, id, "Prov", new NationalSeasonInput { FeePerStart = 0, FeeText = "   " }));
+            n = NationalSeasonRows.Summary(f.Db, Disc, 2096)!.Info;
+            Assert.Equal(0, n.FeePerStart);                      // 0 kr = gratis, inte "ingen avgift angiven"
+            Assert.Null(n.FeeText);
+
+            Assert.True(NationalSeasonRows.Update(f.Db, id, "Prov", new NationalSeasonInput()));
+            Assert.Null(NationalSeasonRows.Summary(f.Db, Disc, 2096)!.Info.FeePerStart);
         }
 
         [SqlFact]

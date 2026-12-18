@@ -59,6 +59,8 @@ namespace HpskSite.Controllers
                 registrationClosesOn = Iso(n.RegistrationClosesAt), lastEntryOn = Iso(n.LastEntryAt), publishOn = Iso(n.PublishAt),
                 periodText = n.PeriodStart is DateTime a && n.PeriodEnd is DateTime b ? $"{a.ToString("d MMM", Sv).Replace(".", "")} – {Long(b)}" : null,
                 registrationClosesText = Long(n.RegistrationClosesAt), lastEntryText = Long(n.LastEntryAt), publishText = Long(n.PublishAt),
+                feePerStart = n.FeePerStart, feeText = n.FeeText,
+                feeLineText = n.FeePerStart == null ? null : NationalSeasonRules.FeeLine(n.FeePerStart) + (string.IsNullOrWhiteSpace(n.FeeText) ? "" : " · " + n.FeeText),
                 entries = s.Entries, hostsClaimed = s.HostsClaimed, hostsWithCompetition = s.HostsWithCompetition,
                 previousYear,
                 // Bara de lägesbyten som just nu går att göra, med skälet när något inte går (visas som hjälptext, aldrig tyst).
@@ -132,16 +134,22 @@ namespace HpskSite.Controllers
         [ValidateAntiForgeryToken]
         [InCodeAuth("sajtadmin: IsCurrentUserAdminAsync")]
         public async Task<IActionResult> SaveNationalSeason(int year, string? name, string? periodStart, string? periodEnd,
-            string? registrationClosesOn, string? lastEntryOn, string? publishOn)
+            string? registrationClosesOn, string? lastEntryOn, string? publishOn, string? feePerStart = null, string? feeText = null)
         {
             if (!await _auth.IsCurrentUserAdminAsync()) return Fail("Bara sajtadministratören ställer in Hemortens.");
             // Ett ifyllt datum som inte går att läsa vägras — annars blir det tyst inget datum.
             foreach (var (label, raw) in new[] { ("Periodens början", periodStart), ("Periodens slut", periodEnd), ("Anmälan stänger", registrationClosesOn), ("Sista inmatning", lastEntryOn), ("Resultaten publiceras", publishOn) })
                 if (!string.IsNullOrWhiteSpace(raw) && Day(raw) == null) return Fail($"{label}: datumet går inte att läsa (skriv ÅÅÅÅ-MM-DD).");
+            int? fee = null;
+            if (!string.IsNullOrWhiteSpace(feePerStart))
+            {
+                if (!int.TryParse(feePerStart.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var f)) return Fail("Avgiften ska vara ett helt antal kronor (siffror, utan mellanslag).");
+                fee = f;
+            }
             var input = new NationalSeasonInput
             {
                 PeriodStart = Day(periodStart), PeriodEnd = Day(periodEnd), RegistrationClosesOn = Day(registrationClosesOn),
-                LastEntryOn = Day(lastEntryOn), PublishOn = Day(publishOn)
+                LastEntryOn = Day(lastEntryOn), PublishOn = Day(publishOn), FeePerStart = fee, FeeText = feeText
             };
             var why = NationalSeasonRules.Validate(input);
             if (why != null) return Fail(why);
@@ -164,7 +172,8 @@ namespace HpskSite.Controllers
         {
             Id = n.Id, SeasonYear = n.SeasonYear, Status = n.Status, IsArchived = n.IsArchived, PublishedAt = n.PublishedAt,
             PeriodStart = i.PeriodStart, PeriodEnd = i.PeriodEnd,
-            RegistrationClosesAt = i.RegistrationClosesOn, LastEntryAt = i.LastEntryOn, PublishAt = i.PublishOn
+            RegistrationClosesAt = i.RegistrationClosesOn, LastEntryAt = i.LastEntryOn, PublishAt = i.PublishOn,
+            FeePerStart = i.FeePerStart, FeeText = i.FeeText
         };
 
         [HttpPost]

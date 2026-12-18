@@ -18,6 +18,10 @@ namespace HpskSite.Services.Competitions
         public DateTime? PublishAt { get; set; }
         public DateTime? PublishedAt { get; set; }
         public bool IsArchived { get; set; }
+        /// <summary>Avgift per start i hela kronor (årsinställning). Null = ingen avgift angiven. Betalas inte via pistol.nu.</summary>
+        public int? FeePerStart { get; set; }
+        /// <summary>Hur avgiften betalas, fri text (årsinställning).</summary>
+        public string? FeeText { get; set; }
     }
 
     /// <summary>
@@ -27,17 +31,17 @@ namespace HpskSite.Services.Competitions
     public static class NationalHostRows
     {
         public static NationalCompetitionInfo? GetCompetition(IDatabase db, int id) => db.FirstOrDefault<NationalCompetitionInfo>(@"
-SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
+SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived, FeePerStart, FeeText
 FROM dbo.NationalCompetition WHERE Id = @0", id);
 
         /// <summary>Årets nationella tävling i en gren (adressen <c>/hemortens/{år}/</c>).</summary>
         public static NationalCompetitionInfo? FindBySeason(IDatabase db, string discipline, int seasonYear) => db.FirstOrDefault<NationalCompetitionInfo>(@"
-SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
+SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived, FeePerStart, FeeText
 FROM dbo.NationalCompetition WHERE Discipline = @0 AND SeasonYear = @1", discipline, seasonYear);
 
         /// <summary>Rikstävlingar som besökaren får se (inte utkast, inte arkiverade) och vars period möter [from, to].</summary>
         public static IReadOnlyList<NationalCompetitionInfo> ForCalendar(IDatabase db, DateTime from, DateTime to) => db.Fetch<NationalCompetitionInfo>(@"
-SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
+SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived, FeePerStart, FeeText
 FROM dbo.NationalCompetition
 WHERE Status <> 'Draft' AND IsArchived = 0 AND PeriodStart IS NOT NULL AND PeriodEnd IS NOT NULL
   AND PeriodStart < @1 AND PeriodEnd >= @0
@@ -48,7 +52,7 @@ ORDER BY PeriodStart, Id", from, to.AddDays(1));
         /// och sökningen i alla år visar dem som EN rad som leder till <c>/hemortens/{år}/</c> (Stefans beslut 2026-12-17). Perioden får saknas.
         /// </summary>
         public static IReadOnlyList<NationalCompetitionInfo> Listed(IDatabase db, DateTime endedAfter) => db.Fetch<NationalCompetitionInfo>(@"
-SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived
+SELECT Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived, FeePerStart, FeeText
 FROM dbo.NationalCompetition
 WHERE Status <> 'Draft' AND IsArchived = 0 AND (PeriodEnd IS NULL OR PeriodEnd >= @0)
 ORDER BY PeriodStart DESC, Id DESC", endedAfter < SqlMin ? SqlMin : endedAfter);
