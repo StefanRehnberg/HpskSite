@@ -47,8 +47,8 @@ namespace HpskSite.Services.Competitions
             if (fee == 0) return "Ingen avgift.";
             var s = Math.Max(0, surcharge ?? 0);
             return s == 0
-                ? $"Du betalar {fee} kr per start till klubben (förbundets avgift)."
-                : $"Du betalar {fee} kr per start till klubben: förbundets avgift {feePerStart} kr + klubbens påslag {s} kr.";
+                ? $"Du betalar {fee} kr per start (förbundets avgift)."
+                : $"Du betalar {fee} kr per start: förbundets {feePerStart} kr + klubben {s} kr.";
         }
     }
 }

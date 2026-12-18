@@ -55,11 +55,10 @@ namespace HpskSite.Tests
         [Fact]
         public void Beskedet_till_skytten_haller_forbundets_del_och_klubbens_paslag_isar()
         {
-            Assert.Equal("Du betalar 100 kr per start till klubben (förbundets avgift).", NationalFeeRules.ShooterSummary(100, 0));
+            Assert.Equal("Du betalar 100 kr per start (förbundets avgift).", NationalFeeRules.ShooterSummary(100, 0));
             var withSurcharge = NationalFeeRules.ShooterSummary(100, 30)!;
             Assert.Contains("130 kr", withSurcharge);
-            Assert.Contains("förbundets avgift 100 kr", withSurcharge);
-            Assert.Contains("klubbens påslag 30 kr", withSurcharge);
+            Assert.Equal("Du betalar 130 kr per start: förbundets 100 kr + klubben 30 kr.", withSurcharge);
             Assert.Equal("Ingen avgift.", NationalFeeRules.ShooterSummary(0, 0));
             Assert.Null(NationalFeeRules.ShooterSummary(null, 30));
         }
