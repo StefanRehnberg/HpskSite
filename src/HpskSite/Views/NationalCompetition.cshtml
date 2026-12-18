@@ -16,7 +16,7 @@
         ? $"{n.PeriodStart.Value.ToString("d MMMM", sv)} – {n.PeriodEnd.Value.ToString("d MMMM yyyy", sv)}"
         : "";
     var feeLine = HpskSite.Services.Competitions.NationalSeasonRules.FeeLine(n.FeePerStart);
-    var feeLines = (n.FeeText ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+    var teamFeeLine = HpskSite.Services.Competitions.NationalSeasonRules.TeamFeeLine(n.FeePerTeam);
     ViewBag.MetaDescription = $"{n.Name}, {m.Discipline.Name}: skjut på din klubbs vanliga bana under perioden {period}. Anmäl dig och se regler och klasser.";
 }
 
@@ -94,7 +94,7 @@
     </section>
 
     <div class="row g-3 mb-3">
-        @if (feeLine != null || feeLines.Count > 0)
+        @if (feeLine != null || teamFeeLine != null)
         {
             <div class="col-md-7">
                 <section class="sm-section h-100 mb-0" id="avgifter">
@@ -104,9 +104,9 @@
                         {
                             <li>@feeLine</li>
                         }
-                        @foreach (var l in feeLines)
+                        @if (teamFeeLine != null)
                         {
-                            <li>@l</li>
+                            <li>@teamFeeLine</li>
                         }
                     </ul>
                     <p class="text-muted small mb-1">Du betalar din klubb vid anmälan. Klubben betalar sedan förbundet för klubbens starter. Pistol.nu tar inte emot betalning åt förbundet.</p>
@@ -114,7 +114,7 @@
                 </section>
             </div>
         }
-        <div class="@(feeLine != null || feeLines.Count > 0 ? "col-md-5" : "col-12")">
+        <div class="@(feeLine != null || teamFeeLine != null ?"col-md-5" : "col-12")">
             <section class="sm-section h-100 mb-0" id="anmalda">
                 <h2>Anmälda</h2>
                 <p class="mb-1"><strong id="natShooters">@m.Shooters</strong> skyttar · <strong id="natClubs">@m.Clubs</strong> klubbar</p>

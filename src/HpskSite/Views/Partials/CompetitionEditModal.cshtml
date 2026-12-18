@@ -1488,10 +1488,9 @@ function hpskEditApplyNationalMode(competition) {
         feeBox.classList.toggle('d-none', !nf);
         window._hpskEditNatFee = nf || null;
         if (nf) {
-            var lines = (nf.feeLines || []).map(function (l) { return escapeHtml(l); });
             document.getElementById('edit_nationalFeeBase').innerHTML = nf.feePerStart == null
                 ? 'Förbundets avgift är inte angiven för året ännu. Skytten betalar då ingen avgift till klubben via anmälan.'
-                : 'Förbundets avgift: <strong>' + nf.feePerStart + ' kr per start</strong>' + (lines.length ? '<ul class="mb-0 mt-1">' + lines.map(function (l) { return '<li>' + l + '</li>'; }).join('') + '</ul>' : '');
+                : 'Förbundets avgift: <strong>' + nf.feePerStart + ' kr per individuell start</strong>' + (nf.feePerTeam != null ? ', <strong>' + nf.feePerTeam + ' kr per lagstart</strong>' : '');
             document.getElementById('edit_nationalSurchargeInput').value = nf.surcharge > 0 ? nf.surcharge : '';
             hpskEditNationalFeeSummary();
         }
@@ -1536,8 +1535,8 @@ function hpskEditNationalFeeSummary() {
     var s = parseInt(inp.value, 10); if (!(s > 0)) s = 0;
     if (nf.feePerStart == null) { out.textContent = ''; return; }
     out.textContent = s === 0
-        ? 'Skytten betalar ' + nf.feePerStart + ' kr per start till klubben (förbundets avgift).'
-        : 'Skytten betalar ' + (nf.feePerStart + s) + ' kr per start till klubben: förbundets avgift ' + nf.feePerStart + ' kr + klubbens påslag ' + s + ' kr.';
+        ? (nf.feePerStart === 0 ? 'Ingen avgift.' : 'Du betalar ' + nf.feePerStart + ' kr per start (förbundets avgift).')
+        : 'Du betalar ' + (nf.feePerStart + s) + ' kr per start: förbundets ' + nf.feePerStart + ' kr + klubben ' + s + ' kr.';
 }
 document.addEventListener('input', function (e) { if (e.target && e.target.id === 'edit_nationalSurchargeInput') hpskEditNationalFeeSummary(); });
 

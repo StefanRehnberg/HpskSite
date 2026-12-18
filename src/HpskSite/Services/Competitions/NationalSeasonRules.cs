@@ -8,9 +8,10 @@ namespace HpskSite.Services.Competitions
         public DateTime? RegistrationClosesOn { get; set; }
         public DateTime? LastEntryOn { get; set; }
         public DateTime? PublishOn { get; set; }
-        /// <summary>Avgift per start i hela kronor, tom = ingen avgift angiven.</summary>
+        /// <summary>Avgift för en individuell start i hela kronor, tom = ingen avgift angiven.</summary>
         public int? FeePerStart { get; set; }
-        public string? FeeText { get; set; }
+        /// <summary>Avgift för en lagstart (ett föranmält lag) i hela kronor, tom = ingen avgift angiven.</summary>
+        public int? FeePerTeam { get; set; }
     }
 
     /// <summary>
@@ -36,22 +37,24 @@ namespace HpskSite.Services.Competitions
             if (i.PublishOn is DateTime p && i.PeriodStart is DateTime ps2 && p.Date <= ps2.Date)
                 return "Resultaten kan inte publiceras förrän perioden har börjat.";
             if (i.FeePerStart is int fee && (fee < 0 || fee > MaxFee))
-                return $"Avgiften ska vara mellan 0 och {MaxFee} kr.";
-            if ((i.FeeText?.Trim().Length ?? 0) > MaxFeeText)
-                return $"Texten om avgiften är för lång (högst {MaxFeeText} tecken).";
-            if (i.FeePerStart == null && !string.IsNullOrWhiteSpace(i.FeeText))
-                return "Texten om avgiften behöver också ett belopp. Skriv 0 om tävlingen är gratis.";
+                return $"Avgiften för en individuell start ska vara mellan 0 och {MaxFee} kr.";
+            if (i.FeePerTeam is int team && (team < 0 || team > MaxFee))
+                return $"Avgiften för en lagstart ska vara mellan 0 och {MaxFee} kr.";
             return null;
         }
 
-        public const int MaxFee = 10000, MaxFeeText = 1000;
+        public const int MaxFee = 10000;
 
         /// <summary>
-        /// Avgiften som en rad på sidan, eller null när ingen är angiven. 0 kr = "ingen avgift". Texten (hur den betalas) följer med.
-        /// Betalas inte via pistol.nu, så sidan säger det aldrig själv — texten är sajtadmins.
+        /// Avgiften för en individuell start som en rad på sidan, eller null när ingen är angiven. 0 kr = "ingen avgift".
+        /// Betalas inte via pistol.nu, så sidan säger aldrig hur den betalas.
         /// </summary>
         public static string? FeeLine(int? feePerStart) =>
-            feePerStart is int f ? (f == 0 ? "Ingen avgift" : $"Avgift {f} kr per start") : null;
+            feePerStart is int f ? (f == 0 ? "Ingen avgift" : $"Individuell start: {f} kr") : null;
+
+        /// <summary>Avgiften för en lagstart som en rad på sidan, eller null när ingen är angiven.</summary>
+        public static string? TeamFeeLine(int? feePerTeam) =>
+            feePerTeam is int f ? (f == 0 ? "Lagstart: ingen avgift" : $"Lagstart: {f} kr") : null;
 
         /// <summary>Vad som fattas innan anmälan kan öppnas (tom lista = klart).</summary>
         public static IReadOnlyList<string> MissingToOpen(NationalCompetitionInfo n)
@@ -116,7 +119,7 @@ namespace HpskSite.Services.Competitions
             {
                 PeriodStart = Shift(from.PeriodStart), PeriodEnd = Shift(from.PeriodEnd),
                 RegistrationClosesOn = Shift(from.RegistrationClosesAt), LastEntryOn = Shift(from.LastEntryAt), PublishOn = Shift(from.PublishAt),
-                FeePerStart = from.FeePerStart, FeeText = from.FeeText
+                FeePerStart = from.FeePerStart, FeePerTeam = from.FeePerTeam
             };
         }
 

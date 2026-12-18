@@ -62,12 +62,5 @@ namespace HpskSite.Tests
             Assert.Equal("Ingen avgift.", NationalFeeRules.ShooterSummary(0, 0));
             Assert.Null(NationalFeeRules.ShooterSummary(null, 30));
         }
-
-        [Fact]
-        public void Avgiftstexten_blir_rader()
-        {
-            Assert.Equal(new[] { "Per start: 100 kr", "Per lag: 70 kr" }, NationalFeeRules.FeeLines("Per start: 100 kr\r\n\r\n Per lag: 70 kr \n"));
-            Assert.Empty(NationalFeeRules.FeeLines(null));
-        }
     }
 }

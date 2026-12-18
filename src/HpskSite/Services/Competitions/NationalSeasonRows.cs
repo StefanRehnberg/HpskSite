@@ -19,7 +19,7 @@ namespace HpskSite.Services.Competitions
     /// </summary>
     public static class NationalSeasonRows
     {
-        private const string Cols = "Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived, FeePerStart, FeeText";
+        private const string Cols = "Id, Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, PublishedAt, IsArchived, FeePerStart, FeePerTeam";
 
         public static IReadOnlyList<int> Years(IDatabase db, string discipline) =>
             db.Fetch<int>("SELECT SeasonYear FROM dbo.NationalCompetition WHERE Discipline = @0 AND IsArchived = 0 ORDER BY SeasonYear DESC", discipline);
@@ -46,29 +46,26 @@ IF EXISTS (SELECT 1 FROM dbo.NationalCompetition WITH (UPDLOCK, HOLDLOCK) WHERE 
     SELECT 0;
 ELSE
 BEGIN
-    INSERT INTO dbo.NationalCompetition (Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, FeePerStart, FeeText)
+    INSERT INTO dbo.NationalCompetition (Discipline, SeasonYear, RulesYear, Name, Status, PeriodStart, PeriodEnd, RegistrationClosesAt, LastEntryAt, PublishAt, FeePerStart, FeePerTeam)
     VALUES (@0, @1, @1, @2, N'Draft', @3, @4, @5, @6, @7, @8, @9);
     SELECT CAST(SCOPE_IDENTITY() AS int);
 END",
                 discipline, year, name, i.PeriodStart?.Date, i.PeriodEnd?.Date,
                 i.RegistrationClosesOn is DateTime r ? NationalSeasonRules.EndOfDay(r) : (DateTime?)null,
                 i.LastEntryOn is DateTime l ? NationalSeasonRules.EndOfDay(l) : (DateTime?)null,
-                i.PublishOn?.Date, i.FeePerStart, CleanText(i.FeeText));
+                i.PublishOn?.Date, i.FeePerStart, i.FeePerTeam);
         }
 
         /// <summary>Skriver alla fem inställningarna (ett tomt fält töms) och namnet. Svarar om raden fanns.</summary>
         public static bool Update(IDatabase db, int id, string name, NationalSeasonInput i) =>
             db.Execute(@"
 UPDATE dbo.NationalCompetition
-SET Name = @1, PeriodStart = @2, PeriodEnd = @3, RegistrationClosesAt = @4, LastEntryAt = @5, PublishAt = @6, FeePerStart = @7, FeeText = @8
+SET Name = @1, PeriodStart = @2, PeriodEnd = @3, RegistrationClosesAt = @4, LastEntryAt = @5, PublishAt = @6, FeePerStart = @7, FeePerTeam = @8
 WHERE Id = @0 AND IsArchived = 0",
                 id, name, i.PeriodStart?.Date, i.PeriodEnd?.Date,
                 i.RegistrationClosesOn is DateTime r ? NationalSeasonRules.EndOfDay(r) : (DateTime?)null,
                 i.LastEntryOn is DateTime l ? NationalSeasonRules.EndOfDay(l) : (DateTime?)null,
-                i.PublishOn?.Date, i.FeePerStart, CleanText(i.FeeText)) == 1;
-
-        /// <summary>Tom text lagras som NULL (en rad utan text och en med tomt är samma sak).</summary>
-        private static string? CleanText(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+                i.PublishOn?.Date, i.FeePerStart, i.FeePerTeam) == 1;
 
         /// <summary>Byter läge bara om raden fortfarande har läget <paramref name="from"/>. Svarar om bytet gick igenom.</summary>
         public static bool SetStatus(IDatabase db, int id, string from, string to) =>

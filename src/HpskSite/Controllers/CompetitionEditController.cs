@@ -272,7 +272,7 @@ namespace HpskSite.Controllers
             return new
             {
                 feePerStart = n.FeePerStart,
-                feeLines = HpskSite.Services.Competitions.NationalFeeRules.FeeLines(n.FeeText),
+                feePerTeam = n.FeePerTeam,
                 surcharge,
                 maxSurcharge = HpskSite.Services.Competitions.NationalFeeRules.MaxSurcharge,
                 summary = HpskSite.Services.Competitions.NationalFeeRules.ShooterSummary(n.FeePerStart, surcharge)

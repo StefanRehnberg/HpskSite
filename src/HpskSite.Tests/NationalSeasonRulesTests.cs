@@ -95,24 +95,28 @@ namespace HpskSite.Tests
         [Fact]
         public void Avgiften_prövas_och_visas_som_en_rad()
         {
-            Assert.Null(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = 100, FeeText = "Betalas till klubben enligt anvisning" }));
-            Assert.Null(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = 0 }));
+            Assert.Null(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = 100, FeePerTeam = 70 }));
+            Assert.Null(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = 0, FeePerTeam = 0 }));
+            Assert.Null(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerTeam = 70 }));   // lagavgiften står för sig själv
             Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = -1 }));
             Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = NationalSeasonRules.MaxFee + 1 }));
-            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerStart = 100, FeeText = new string('x', NationalSeasonRules.MaxFeeText + 1) }));
-            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeeText = "Text utan belopp" }));   // en text utan belopp skulle aldrig visas
-            Assert.Equal("Avgift 100 kr per start", NationalSeasonRules.FeeLine(100));
+            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerTeam = -1 }));
+            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { FeePerTeam = NationalSeasonRules.MaxFee + 1 }));
+            Assert.Equal("Individuell start: 100 kr", NationalSeasonRules.FeeLine(100));
             Assert.Equal("Ingen avgift", NationalSeasonRules.FeeLine(0));
             Assert.Null(NationalSeasonRules.FeeLine(null));
+            Assert.Equal("Lagstart: 70 kr", NationalSeasonRules.TeamFeeLine(70));
+            Assert.Equal("Lagstart: ingen avgift", NationalSeasonRules.TeamFeeLine(0));
+            Assert.Null(NationalSeasonRules.TeamFeeLine(null));
         }
 
         [Fact]
         public void Kopian_tar_med_avgiften_utan_att_flytta_den()
         {
-            var from = Season(); from.FeePerStart = 100; from.FeeText = "Enligt anvisning";
+            var from = Season(); from.FeePerStart = 100; from.FeePerTeam = 70;
             var c = NationalSeasonRules.CopyDates(from, 2028);
             Assert.Equal(100, c.FeePerStart);
-            Assert.Equal("Enligt anvisning", c.FeeText);
+            Assert.Equal(70, c.FeePerTeam);
         }
 
         // ── SQL ──
@@ -141,21 +145,23 @@ namespace HpskSite.Tests
         }
 
         [SqlFact]
-        public void Avgiften_sparas_och_tom_text_blir_NULL()
+        public void Avgifterna_sparas_och_tomt_blir_NULL()
         {
             using var f = new SiteSqlFixture();
-            var id = NationalSeasonRows.Create(f.Db, Disc, 2096, "Prov", new NationalSeasonInput { FeePerStart = 100, FeeText = "  Enligt anvisning  " });
+            var id = NationalSeasonRows.Create(f.Db, Disc, 2096, "Prov", new NationalSeasonInput { FeePerStart = 100, FeePerTeam = 70 });
             var n = NationalSeasonRows.Summary(f.Db, Disc, 2096)!.Info;
             Assert.Equal(100, n.FeePerStart);
-            Assert.Equal("Enligt anvisning", n.FeeText);        // trimmad
+            Assert.Equal(70, n.FeePerTeam);
 
-            Assert.True(NationalSeasonRows.Update(f.Db, id, "Prov", new NationalSeasonInput { FeePerStart = 0, FeeText = "   " }));
+            Assert.True(NationalSeasonRows.Update(f.Db, id, "Prov", new NationalSeasonInput { FeePerStart = 0, FeePerTeam = 0 }));
             n = NationalSeasonRows.Summary(f.Db, Disc, 2096)!.Info;
             Assert.Equal(0, n.FeePerStart);                      // 0 kr = gratis, inte "ingen avgift angiven"
-            Assert.Null(n.FeeText);
+            Assert.Equal(0, n.FeePerTeam);
 
             Assert.True(NationalSeasonRows.Update(f.Db, id, "Prov", new NationalSeasonInput()));
-            Assert.Null(NationalSeasonRows.Summary(f.Db, Disc, 2096)!.Info.FeePerStart);
+            n = NationalSeasonRows.Summary(f.Db, Disc, 2096)!.Info;
+            Assert.Null(n.FeePerStart);
+            Assert.Null(n.FeePerTeam);
         }
 
         [SqlFact]

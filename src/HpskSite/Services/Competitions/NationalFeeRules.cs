@@ -34,11 +34,6 @@ namespace HpskSite.Services.Competitions
             return v;
         }
 
-        /// <summary>Avgiftstexten som rader (en rad per avgift), tomma rader borta.</summary>
-        public static IReadOnlyList<string> FeeLines(string? feeText) =>
-            (feeText ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToList();
-
         /// <summary>Skyttens besked om vad som betalas till klubben, eller null utan avgift: "Du betalar 130 kr per start till klubben (förbundets avgift 100 kr + klubbens påslag 30 kr)."</summary>
         public static string? ShooterSummary(int? feePerStart, int? surcharge)
         {

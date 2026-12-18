@@ -61,10 +61,10 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
             </div>
             <div class="modal-body">
-                <div class="mb-2"><label class="form-label" for="nsFeeAmount">Förbundets avgift per start (kr)</label><input type="text" inputmode="numeric" class="form-control" id="nsFeeAmount" maxlength="5" autocomplete="off" placeholder="t.ex. 100">
-                    <div class="form-text">En start är en klass. Beloppet läggs automatiskt på alla klubbars Hemortens-tävlingar och visas på sidan som "Avgift 100 kr per start", så du behöver inte skriva det igen nedan. Klubben kan lägga på ett eget belopp ovanpå. Skriv 0 om det inte kostar något. Tomt = ingen avgift angiven.</div></div>
-                <div class="mb-2"><label class="form-label" for="nsFeeText">Övrig avgiftsinformation, en rad per avgift (valfritt)</label><textarea class="form-control" id="nsFeeText" rows="5" maxlength="1000" placeholder="t.ex. Per föranmält lag: 70 kr&#10;Lägre klasser-laget: gratis"></textarea>
-                    <div class="form-text">Det här är för sådant som inte är avgiften per start, till exempel lagavgiften. Raderna visas som en lista under Avgifter på Hemortens-sidan, under beloppet per start. Skytten betalar sin klubb och klubben betalar förbundet; ingen betalning till förbundet sker via pistol.nu.</div></div>
+                <div class="mb-2"><label class="form-label" for="nsFeeAmount">Avgift för individuell start (kr)</label><input type="text" inputmode="numeric" class="form-control" id="nsFeeAmount" maxlength="5" autocomplete="off" placeholder="t.ex. 100">
+                    <div class="form-text">En start är en skytt i en klass. Beloppet läggs automatiskt på alla klubbars Hemortens-tävlingar. Klubben kan lägga på ett eget belopp ovanpå. Skriv 0 om det inte kostar något. Tomt = ingen avgift angiven.</div></div>
+                <div class="mb-2"><label class="form-label" for="nsFeeTeam">Avgift för lagstart (kr)</label><input type="text" inputmode="numeric" class="form-control" id="nsFeeTeam" maxlength="5" autocomplete="off" placeholder="t.ex. 70">
+                    <div class="form-text">En lagstart är ett föranmält lag. Skriv 0 om det inte kostar något. Tomt = ingen avgift angiven. Skytten betalar sin klubb och klubben betalar förbundet; ingen betalning till förbundet sker via pistol.nu.</div></div>
                 <div id="nsFeeResult" class="mt-2" role="status"></div>
             </div>
             <div class="modal-footer">
@@ -192,8 +192,7 @@
             + '<li><a class="dropdown-item" href="' + esc(s.address) + '" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-2"></i>Öppna sidan</a></li>';
 
         const badgeCls = s.status === 'Open' ? 'success' : s.status === 'Draft' ? 'secondary' : 'info';
-        const fees = (s.feeText || '').trim();
-        const amount = s.feePerStart == null ? unset('Ej angiven') : (s.feePerStart === 0 ? 'Ingen avgift' : esc(s.feePerStart) + ' kr');
+        const kr = v => v == null ? unset('Ej angiven') : (v === 0 ? 'Ingen avgift' : esc(v) + ' kr');
         let html = '<div id="nsProps">'
             + row('name', 'Namn', esc(s.name))
             + row('address', 'Adress', '<code class="text-break">' + esc(s.address) + '</code>')
@@ -202,8 +201,8 @@
             + row('registrationClosesOn', 'Förbundets sista anmälningsdag', s.registrationClosesText ? esc(s.registrationClosesText) : unset('Ej satt'))
             + row('lastEntryOn', 'Sista inmatning', s.lastEntryText ? esc(s.lastEntryText) : unset('Ej satt'))
             + row('publishOn', 'Resultaten publiceras', s.publishText ? esc(s.publishText) : unset('Ej satt'))
-            + row('fee', 'Avgifter', fees ? nl2br(fees) : unset('Ej angivna'))
-            + row('feeAmount', 'Belopp per start', amount)
+            + row('feeAmount', 'Avgift för individuell start', kr(s.feePerStart))
+            + row('feeTeam', 'Avgift för lagstart', kr(s.feePerTeam))
             + row('mirrors', 'Speglar som ska skickas in', s.rulesReady
                 ? 'Enligt ' + esc(s.rulesYear) + ' års regler <span class="text-muted small">(poänggränser per klass, se <a href="' + esc(s.address) + 'regler/#speglar" target="_blank" rel="noopener">Regler &amp; klasser</a>)</span>'
                 : unset('Reglerna för ' + esc(s.rulesYear) + ' är inte inlagda i sajten än'))
@@ -259,7 +258,7 @@
         const s = data.season;
         return Object.assign({ year: year, discipline: discipline, name: s.name, periodStart: s.periodStart || '', periodEnd: s.periodEnd || '',
             registrationClosesOn: s.registrationClosesOn || '', lastEntryOn: s.lastEntryOn || '', publishOn: s.publishOn || '',
-            feePerStart: s.feePerStart == null ? '' : String(s.feePerStart), feeText: s.feeText || '' }, over);
+            feePerStart: s.feePerStart == null ? '' : String(s.feePerStart), feePerTeam: s.feePerTeam == null ? '' : String(s.feePerTeam) }, over);
     }
     function openEdit() {
         const s = data.season;
@@ -286,13 +285,13 @@
     function openFee() {
         const s = data.season;
         $('nsFeeTitle').textContent = 'Ändra avgifterna · ' + gren() + ' ' + year;
-        $('nsFeeAmount').value = s.feePerStart == null ? '' : s.feePerStart; $('nsFeeText').value = s.feeText || '';
+        $('nsFeeAmount').value = s.feePerStart == null ? '' : s.feePerStart; $('nsFeeTeam').value = s.feePerTeam == null ? '' : s.feePerTeam;
         $('nsFeeResult').innerHTML = '';
         bootstrap.Modal.getOrCreateInstance($('nsFeeModal')).show();
     }
     $('nsFeeSave').addEventListener('click', () => {
         const res = $('nsFeeResult');
-        post('SaveNationalSeason', bodyWith({ feePerStart: $('nsFeeAmount').value, feeText: $('nsFeeText').value })).then(r => {
+        post('SaveNationalSeason', bodyWith({ feePerStart: $('nsFeeAmount').value, feePerTeam: $('nsFeeTeam').value })).then(r => {
             if (!r.success) { alertIn(res, r.message || 'Kunde inte sparas.'); return; }
             bootstrap.Modal.getOrCreateInstance($('nsFeeModal')).hide();
             load();
