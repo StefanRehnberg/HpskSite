@@ -359,6 +359,31 @@ namespace HpskSite.Controllers
             return Json(new { published = true, preview, updated, groups, mine, rows = rowsOut, total, more });
         }
 
+        /// <summary>
+        /// Resultatexporten (Excel, CSV, JSON, XML) av den nationella listan. Sajtadmin tills vi vet vem förbundet vill att det ska vara:
+        /// filerna bär pistolkortsnummer, som inte är publikt. Exporterar bara kontrollerade kort (samma lista som sidan visar), även som förhandsvisning.
+        /// </summary>
+        [HttpGet("{gren}/resultat/export")]
+        [HpskSite.Services.Security.InCodeAuth("Sajtadmin; filerna bär pistolkortsnummer")]
+        public async Task<IActionResult> ExportResults(int year, string gren, string? format = null)
+        {
+            if (!Resolve(year, gren, out var d, out var national, out _, out var early) || national == null) return early ?? NotFound();
+            if (!await _auth.IsCurrentUserAdminAsync()) return Forbid();
+            var exporter = HpskSite.Services.Competitions.Export.ResultExporters.Find(format);
+            if (exporter == null) return BadRequest("Okänt format. Välj xlsx, csv, json eller xml.");
+
+            var rules = HpskSite.Models.NationalRules.For(national.RulesYear > 0 ? national.RulesYear : national.SeasonYear);
+            List<NationalListRow> rows;
+            using (var scope = _scopes.CreateScope(autoComplete: true)) rows = NationalListRows.Load(scope.Database, national.Id, rules?.Series ?? 6).ToList();
+            var ids = rows.Select(r => r.MemberId).Distinct().ToList();
+            var members = ids.Chunk(1000).SelectMany(c => _memberService.GetAllMembers(c)).ToList();
+            var names = members.ToDictionary(m => m.Id, m => m.Name ?? "");
+            var shooterIds = members.ToDictionary(m => m.Id, m => m.GetValue<string>("shooterIdNumber") ?? "");
+            var model = HpskSite.Services.Competitions.Export.ResultExportBuilder.Build(national.Id, national.Name, national.SeasonYear, d.Name, DateTime.Now,
+                rows, names, shooterIds, id => _clubs.GetClubNameById(id) ?? "");
+            return File(exporter.Render(model), exporter.ContentType, HpskSite.Services.Competitions.Export.ResultExporters.FileName(model, exporter));
+        }
+
         private sealed record CachedTeams(NationalTeamTables Tables, DateTime At);
 
         /// <summary>

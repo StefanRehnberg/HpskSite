@@ -250,7 +250,7 @@ namespace HpskSite.Controllers
         public async Task<IActionResult> RegisterForCompetition(int competitionId,
             string selectedClasses = "", string startPreference = "Inget", int? targetMemberId = null,
             string startPreferencesJson = "", bool isSubCompetition = false,
-            string teamAssignmentsJson = "", int? representingClubId = null, bool? clubPays = null, string joinWithJson = "")
+            string teamAssignmentsJson = "", int? representingClubId = null, bool? clubPays = null, string joinWithJson = "", string shooterIdNumber = "")
         {
             try
             {
@@ -409,6 +409,31 @@ namespace HpskSite.Controllers
                 }
 
                 var memberName = targetMember.Name;
+
+                // VALIDATION: Hemortens kräver skyttens pistolkortsnummer. Saknas det frågar anmälan efter det (needsShooterIdNumber) och sparar det
+                // på profilen — men bara åt skytten själv; någon som anmäler en annan kan inte skriva in det åt hen.
+                if (competition.NationalSeasonId > 0 && string.IsNullOrWhiteSpace(targetMember.GetValue<string>("shooterIdNumber")))
+                {
+                    var typed = (shooterIdNumber ?? "").Trim();
+                    string? problem = null;
+                    if (typed.Length == 0)
+                        problem = targetMember.Id == currentMemberData.Id
+                            ? "Förbundet kräver pistolkortsnummer. Skriv in ditt pistolkortsnummer för att anmäla dig."
+                            : $"{memberName} saknar pistolkortsnummer, som förbundet kräver. Be hen lägga in det på sin profil.";
+                    else if (targetMember.Id != currentMemberData.Id)
+                        problem = $"{memberName} saknar pistolkortsnummer, som förbundet kräver. Be hen lägga in det på sin profil.";
+                    else if (typed.Length < 3 || typed.Length > 30 || !typed.All(ch => char.IsLetterOrDigit(ch) || ch == '-' || ch == ' '))
+                        problem = "Pistolkortsnumret ser inte rätt ut. Skriv det som det står på kortet.";
+                    if (problem != null)
+                    {
+                        if (IsAjaxRequest())
+                            return Json(new { success = false, needsShooterIdNumber = targetMember.Id == currentMemberData.Id, message = problem });
+                        TempData["Error"] = problem;
+                        return RedirectToCurrentUmbracoPage();
+                    }
+                    targetMember.SetValue("shooterIdNumber", typed);
+                    _memberService.Save(targetMember);
+                }
 
                 // Which club does this shooter compete FOR? Defaults to their primary club; a
                 // shooter who belongs to several clubs may pick another of theirs (Eva is primary

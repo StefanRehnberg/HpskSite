@@ -786,6 +786,19 @@ async function submitRegistrationForm() {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '<i class="bi bi-person-plus"></i> Anmäl';
             }
+            if (result.needsShooterIdNumber) {
+                // Hemortens: pistolkortsnummer saknas. Fältet visas i dialogen i stället för en ruta.
+                const row = document.getElementById('shooterIdRow');
+                const help = document.getElementById('shooterIdHelp');
+                const input = document.getElementById('shooterIdInput');
+                if (row && input) {
+                    row.classList.remove('d-none');
+                    if (help) help.textContent = result.message;
+                    input.classList.add('is-invalid');
+                    input.focus();
+                    return;
+                }
+            }
             alert('Fel vid anmälan: ' + result.message);
         }
     } catch (error) {
@@ -839,6 +852,13 @@ async function submitAllClassesRegistration(classIds, startPreferencesMap) {
     const representingSel = document.getElementById('representingClubSelect');
     if (representingRow && !representingRow.classList.contains('d-none') && representingSel?.value) {
         formData.append('representingClubId', representingSel.value);
+    }
+
+    // Hemortens: pistolkortsnummer, bara när fältet visats (servern bad om det).
+    const shooterIdRow = document.getElementById('shooterIdRow');
+    const shooterIdInput = document.getElementById('shooterIdInput');
+    if (shooterIdRow && !shooterIdRow.classList.contains('d-none') && shooterIdInput?.value.trim()) {
+        formData.append('shooterIdNumber', shooterIdInput.value.trim());
     }
 
     const response = await fetch('/umbraco/surface/Competition/RegisterForCompetition', {
