@@ -349,6 +349,9 @@
     // Registration info computed server-side for performance
     var regRole = "member";
     var regMemberId = 0;
+    // Har den inloggade redan pistolkortsnummer / personnummer på profilen? Då frågar anmälan inte om dem (RegistrationIdentityPolicy).
+    var myHasShooterId = false;
+    var myHasPersonNumber = false;
     var regMemberEmail = "";
     int? regClubId = null;
     var regClubName = "";
@@ -367,6 +370,8 @@
         if (memberData != null)
         {
             regMemberId = memberData.Id;
+            myHasShooterId = !string.IsNullOrWhiteSpace(memberData.GetValue<string>("shooterIdNumber"));
+            myHasPersonNumber = !string.IsNullOrWhiteSpace(memberData.GetValue<string>("personNumber"));
             regMemberEmail = memberData.Email ?? "";
             var primaryClubIdStr = memberData.GetValue<string>("primaryClubId");
             if (!string.IsNullOrEmpty(primaryClubIdStr) && int.TryParse(primaryClubIdStr, out int primaryClubId))
@@ -1911,6 +1916,10 @@
 			{ "AllClubsJson", allClubsJson },
 			{ "HasSwish", !string.IsNullOrWhiteSpace(compPost.SwishNumber) && decimal.TryParse(registrationFee, out var _springFee) && _springFee > 0 },
 			{ "RegistrationFee", decimal.TryParse(registrationFee, out var _springFeeVal) ? _springFeeVal : 0m },
+			{ "ShooterIdPolicy", HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(compPost.ShooterIdPolicy, compPost.NationalSeasonId > 0) },
+			{ "PersonNumberPolicy", HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(compPost.PersonNumberPolicy, compPost.NationalSeasonId > 0) },
+			{ "MyHasShooterId", myHasShooterId },
+			{ "MyHasPersonNumber", myHasPersonNumber },
 			{ "SubCompetitionName", compPost.SubCompetitionName ?? "" }
 		})
 	}
@@ -1939,6 +1948,10 @@
 			{ "LDamClasses", lDamClasses },
 			{ "MClasses", mClasses },
 			{ "AllowDualCClassRegistration", allowDualCClassRegistration },
+			{ "ShooterIdPolicy", HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(compPost.ShooterIdPolicy, compPost.NationalSeasonId > 0) },
+			{ "PersonNumberPolicy", HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(compPost.PersonNumberPolicy, compPost.NationalSeasonId > 0) },
+			{ "MyHasShooterId", myHasShooterId },
+			{ "MyHasPersonNumber", myHasPersonNumber },
 			{ "NationalHost", compPost.NationalSeasonId > 0 }
 		})
 	}

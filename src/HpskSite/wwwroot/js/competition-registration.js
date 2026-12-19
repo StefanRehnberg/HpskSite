@@ -23,6 +23,19 @@ let currentClubId = null;
 let availableClubs = [];
 let selectedTargetMemberId = null;
 
+// Pistolkortsnummer och personnummer fylls i av skytten själv och sparas på hens profil. Anmäler en administratör någon annan döljs
+// raderna (servern ber i stället skytten lägga in det själv om tävlingen kräver det).
+function syncIdentityRows() {
+    const self = !selectedTargetMemberId || selectedTargetMemberId == currentMemberId;
+    ['shooterIdRow', 'personNumberRow'].forEach(id => {
+        const row = document.getElementById(id);
+        if (!row) return;
+        if (!self) { row.classList.add('d-none'); return; }
+        // Tillbaka till skytten själv: visa raden igen om tävlingen frågar och sidan sa att värdet saknas (data-show-initially).
+        if (row.dataset.showInitially === '1') row.classList.remove('d-none');
+    });
+}
+
 // Duplicate Registration Prevention - Global Variables
 let existingRegistrations = [];
 let weaponClassConflicts = {}; // Map of weapon class → existing registration details
@@ -786,15 +799,19 @@ async function submitRegistrationForm() {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '<i class="bi bi-person-plus"></i> Anmäl';
             }
-            if (result.needsShooterIdNumber) {
-                // Hemortens: pistolkortsnummer saknas. Fältet visas i dialogen i stället för en ruta.
-                const row = document.getElementById('shooterIdRow');
-                const help = document.getElementById('shooterIdHelp');
-                const input = document.getElementById('shooterIdInput');
+            // Pistolkortsnummer / personnummer krävs eller är felskrivet: fältet visas (eller markeras) i dialogen i stället för en ruta.
+            const identityField = result.needsShooterIdNumber
+                ? ['shooterIdRow', 'shooterIdHelp', 'shooterIdInput']
+                : (result.needsPersonNumber ? ['personNumberRow', 'personNumberHelp', 'personNumberInput'] : null);
+            if (identityField) {
+                const row = document.getElementById(identityField[0]);
+                const help = document.getElementById(identityField[1]);
+                const input = document.getElementById(identityField[2]);
                 if (row && input) {
                     row.classList.remove('d-none');
                     if (help) help.textContent = result.message;
                     input.classList.add('is-invalid');
+                    input.addEventListener('input', () => input.classList.remove('is-invalid'), { once: true });
                     input.focus();
                     return;
                 }
@@ -854,12 +871,16 @@ async function submitAllClassesRegistration(classIds, startPreferencesMap) {
         formData.append('representingClubId', representingSel.value);
     }
 
-    // Hemortens: pistolkortsnummer, bara när fältet visats (servern bad om det).
-    const shooterIdRow = document.getElementById('shooterIdRow');
-    const shooterIdInput = document.getElementById('shooterIdInput');
-    if (shooterIdRow && !shooterIdRow.classList.contains('d-none') && shooterIdInput?.value.trim()) {
-        formData.append('shooterIdNumber', shooterIdInput.value.trim());
-    }
+    // Pistolkortsnummer och personnummer, bara när fältet visats och det är skytten själv som anmäler (tävlingens val off/ask/require;
+    // servern prövar och sparar på skyttens profil, och ber om fältet om det krävs).
+    const identitySelf = !selectedTargetMemberId || selectedTargetMemberId == currentMemberId;
+    [['shooterIdRow', 'shooterIdInput', 'shooterIdNumber'], ['personNumberRow', 'personNumberInput', 'personNumber']].forEach(([rowId, inputId, field]) => {
+        const row = document.getElementById(rowId);
+        const input = document.getElementById(inputId);
+        if (identitySelf && row && !row.classList.contains('d-none') && input?.value.trim()) {
+            formData.append(field, input.value.trim());
+        }
+    });
 
     const response = await fetch('/umbraco/surface/Competition/RegisterForCompetition', {
         method: 'POST',
@@ -1391,7 +1412,7 @@ async function setupRegistrationTargetUI(userInfo) {
                 // Pre-select current user
                 if (userInfo.memberId) {
                     memberSelect.value = userInfo.memberId;
-                    selectedTargetMemberId = userInfo.memberId;
+                    selectedTargetMemberId = userInfo.memberId; syncIdentityRows();
                     loadRepresentingClubs(userInfo.memberId);
                     updateRegistrationButton();
                     showSelectedMemberInfo({
@@ -1413,7 +1434,7 @@ async function setupRegistrationTargetUI(userInfo) {
         memberSelect.disabled = true;
 
         // Pre-select current user
-        selectedTargetMemberId = userInfo.memberId;
+        selectedTargetMemberId = userInfo.memberId; syncIdentityRows();
         loadRepresentingClubs(userInfo.memberId);
         updateRegistrationButton();
 
@@ -1536,7 +1557,7 @@ function handleClubSelection() {
     document.getElementById('onBehalfOfMemberId').value = '';
 
     // Clear selected member ID and update button state
-    selectedTargetMemberId = null;
+    selectedTargetMemberId = null; syncIdentityRows();
     // Byte av klubb betyder byte av person: förra skyttens anmälningar, brickor och
     // klassmarkeringar får inte följa med.
     clearExistingRegistrationState();
@@ -1584,7 +1605,7 @@ async function handleMemberSelection() {
     if (!selectedMemberId) {
         hideSelectedMemberInfo();
         document.getElementById('onBehalfOfMemberId').value = '';
-        selectedTargetMemberId = null;
+        selectedTargetMemberId = null; syncIdentityRows();
         // Ingen skytt vald = inget att visa brickor för. Utan detta stod förra skyttens
         // "Redan anmäld i…" kvar över ett tomt formulär.
         clearExistingRegistrationState();
@@ -1604,20 +1625,20 @@ async function handleMemberSelection() {
         if (data.success) {
             showSelectedMemberInfo(data.member);
             document.getElementById('onBehalfOfMemberId').value = selectedMemberId;
-            selectedTargetMemberId = selectedMemberId;
+            selectedTargetMemberId = selectedMemberId; syncIdentityRows();
             loadRepresentingClubs(selectedMemberId);
             updateRegistrationButton(); // Update button state when member selected
 
             // Query existing registrations for the selected member
             await queryExistingRegistrations();
         } else {
-            selectedTargetMemberId = null;
+            selectedTargetMemberId = null; syncIdentityRows();
             updateRegistrationButton(); // Update button state on error
             showRegistrationTargetError('Failed to load member details');
         }
     } catch (error) {
         console.error('Error loading member details:', error);
-        selectedTargetMemberId = null;
+        selectedTargetMemberId = null; syncIdentityRows();
         updateRegistrationButton(); // Update button state on error
         showRegistrationTargetError('Error loading member details');
     }
@@ -2755,7 +2776,7 @@ async function quickCreateMember() {
 
             // Set as registration target and trigger member selection flow
             document.getElementById('onBehalfOfMemberId').value = data.memberId;
-            selectedTargetMemberId = data.memberId;
+            selectedTargetMemberId = data.memberId; syncIdentityRows();
             handleMemberSelection();
 
             // Clear form and collapse after delay

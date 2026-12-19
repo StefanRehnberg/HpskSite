@@ -250,7 +250,7 @@ namespace HpskSite.Controllers
         public async Task<IActionResult> RegisterForCompetition(int competitionId,
             string selectedClasses = "", string startPreference = "Inget", int? targetMemberId = null,
             string startPreferencesJson = "", bool isSubCompetition = false,
-            string teamAssignmentsJson = "", int? representingClubId = null, bool? clubPays = null, string joinWithJson = "", string shooterIdNumber = "")
+            string teamAssignmentsJson = "", int? representingClubId = null, bool? clubPays = null, string joinWithJson = "", string shooterIdNumber = "", string personNumber = "")
         {
             try
             {
@@ -410,29 +410,60 @@ namespace HpskSite.Controllers
 
                 var memberName = targetMember.Name;
 
-                // VALIDATION: Hemortens kräver skyttens pistolkortsnummer. Saknas det frågar anmälan efter det (needsShooterIdNumber) och sparar det
-                // på profilen — men bara åt skytten själv; någon som anmäler en annan kan inte skriva in det åt hen.
-                if (competition.NationalSeasonId > 0 && string.IsNullOrWhiteSpace(targetMember.GetValue<string>("shooterIdNumber")))
+                // VALIDATION: vad anmälan frågar efter om skytten (pistolkortsnummer, personnummer) styrs av tävlingen per fält: off / ask / require
+                // (RegistrationIdentityPolicy; Hemortens frågar som förval, andra tävlingar inte). Det som redan står på profilen frågas aldrig om.
+                // Ett värde sparas på profilen bara åt skytten själv; någon som anmäler en annan kan inte skriva in det åt hen.
                 {
-                    var typed = (shooterIdNumber ?? "").Trim();
-                    string? problem = null;
-                    if (typed.Length == 0)
-                        problem = targetMember.Id == currentMemberData.Id
-                            ? "Förbundet kräver pistolkortsnummer. Skriv in ditt pistolkortsnummer för att anmäla dig."
-                            : $"{memberName} saknar pistolkortsnummer, som förbundet kräver. Be hen lägga in det på sin profil.";
-                    else if (targetMember.Id != currentMemberData.Id)
-                        problem = $"{memberName} saknar pistolkortsnummer, som förbundet kräver. Be hen lägga in det på sin profil.";
-                    else if (typed.Length < 3 || typed.Length > 30 || !typed.All(ch => char.IsLetterOrDigit(ch) || ch == '-' || ch == ' '))
-                        problem = "Pistolkortsnumret ser inte rätt ut. Skriv det som det står på kortet.";
-                    if (problem != null)
+                    var isSelf = targetMember.Id == currentMemberData.Id;
+                    var isHost = competition.NationalSeasonId > 0;
+                    var today = DateTime.Now;
+                    var checks = new[]
                     {
-                        if (IsAjaxRequest())
-                            return Json(new { success = false, needsShooterIdNumber = targetMember.Id == currentMemberData.Id, message = problem });
-                        TempData["Error"] = problem;
-                        return RedirectToCurrentUmbracoPage();
+                        (Alias: "shooterIdNumber", Name: "pistolkortsnummer", Policy: HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(competition.ShooterIdPolicy, isHost),
+                            Typed: shooterIdNumber, Normalize: (Func<string, string?>)(raw => HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.NormalizeShooterId(raw)),
+                            Invalid: "Pistolkortsnumret ser inte rätt ut. Skriv det som det står på kortet."),
+                        (Alias: "personNumber", Name: "personnummer", Policy: HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(competition.PersonNumberPolicy, isHost),
+                            Typed: personNumber, Normalize: (Func<string, string?>)(raw => HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.NormalizePersonNumber(raw, today)),
+                            Invalid: "Personnumret ser inte rätt ut. Skriv det som ÅÅÅÅMMDD-NNNN."),
+                    };
+                    var toSave = new List<(string Alias, string Value)>();
+                    foreach (var chk in checks)
+                    {
+                        var d = HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Evaluate(
+                            chk.Policy, !string.IsNullOrWhiteSpace(targetMember.GetValue<string>(chk.Alias)), isSelf, chk.Typed, chk.Normalize);
+                        string? problem = d.Outcome switch
+                        {
+                            HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.NeedsFromSelf =>
+                                $"Arrangören kräver ditt {chk.Name} för anmälan. Skriv in det för att anmäla dig.",
+                            HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.NeedsFromOther =>
+                                $"{memberName} saknar {chk.Name}, som arrangören kräver. Be hen lägga in det på sin profil.",
+                            HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.Invalid => chk.Invalid,
+                            _ => null,
+                        };
+                        if (problem != null)
+                        {
+                            // needsShooterIdNumber / needsPersonNumber: klienten visar då det fältet i dialogen i stället för en ruta.
+                            var showField = d.Outcome != HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.NeedsFromOther;
+                            if (IsAjaxRequest())
+                                return Json(new
+                                {
+                                    success = false,
+                                    needsShooterIdNumber = showField && chk.Alias == "shooterIdNumber",
+                                    needsPersonNumber = showField && chk.Alias == "personNumber",
+                                    message = problem
+                                });
+                            TempData["Error"] = problem;
+                            return RedirectToCurrentUmbracoPage();
+                        }
+                        if (d.Outcome == HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.Save && d.Save != null)
+                            toSave.Add((chk.Alias, d.Save));
                     }
-                    targetMember.SetValue("shooterIdNumber", typed);
-                    _memberService.Save(targetMember);
+                    // Sparas först när BÅDA fälten är godkända, så en felaktig rad inte lämnar den andra halvsparad.
+                    if (toSave.Count > 0)
+                    {
+                        foreach (var (alias, value) in toSave) targetMember.SetValue(alias, value);
+                        _memberService.Save(targetMember);
+                    }
                 }
 
                 // Which club does this shooter compete FOR? Defaults to their primary club; a

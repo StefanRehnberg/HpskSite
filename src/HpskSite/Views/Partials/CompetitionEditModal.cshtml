@@ -407,6 +407,8 @@ console.log('CompetitionEditModal.cshtml is being loaded and executed');
                         </div>
                     </div>
 
+                    @await Html.PartialAsync("_RegistrationIdentitySetting", "edit_")
+
                     @await Html.PartialAsync("_ClubPaysFeeSetting", "edit_")
                     </div>
 

@@ -192,6 +192,12 @@ namespace HpskSite.Models.Competitions
         /// <summary>Hur en oavgjord medaljplats avgörs (se <c>MedalTieRules</c>): null = särskjutning (dagens beteende), "shared", "series".</summary>
         public string? MedalTieRule { get; set; }
 
+        /// <summary>Frågar anmälan efter skyttens pistolkortsnummer? <c>off</c> / <c>ask</c> / <c>require</c> (se <c>RegistrationIdentityPolicy</c>); null = tävlingens förval (Hemortens: ask, annars off).</summary>
+        public string? ShooterIdPolicy { get; set; }
+
+        /// <summary>Frågar anmälan efter skyttens personnummer? Samma värden som <see cref="ShooterIdPolicy"/>. Sparas på medlemmen, aldrig på tävlingen.</summary>
+        public string? PersonNumberPolicy { get; set; }
+
         /// <summary>
         /// Mästerskapets vapengrupper (kommalista, kanonisk, se <c>ChampionshipWeaponGroups.Canonicalize</c>); null = alla grupper
         /// (dagens beteende). Fält först. Effekten finns bara via <c>ChampionshipRule</c>.

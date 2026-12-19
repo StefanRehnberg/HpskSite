@@ -875,6 +875,9 @@ namespace HpskSite.Controllers
                     juniorRegistrationFee = competition.JuniorRegistrationFee ?? "0",
                     subCompetitionFee = competition.SubCompetitionFee ?? "0",
                     subCompetitionFeeMode = competition.SubCompetitionFeeMode ?? "perClass",
+                    // Det som GÄLLER (lagrat, annars förvalet): rutorna visar alltid ett faktiskt val.
+                    shooterIdPolicy = HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(competition.ShooterIdPolicy, competition.NationalSeasonId > 0),
+                    personNumberPolicy = HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(competition.PersonNumberPolicy, competition.NationalSeasonId > 0),
                     competitionDirector = competition.CompetitionDirector ?? "",
                     contactEmail = competition.ContactEmail ?? "",
                     contactPhone = competition.ContactPhone ?? "",

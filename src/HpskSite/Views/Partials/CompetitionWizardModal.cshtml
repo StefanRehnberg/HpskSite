@@ -496,6 +496,8 @@
                             <small class="form-text text-muted">0 för ingen stafettavgift</small>
                         </div>
 
+                        @await Html.PartialAsync("_RegistrationIdentitySetting", "wizard_")
+
                         @await Html.PartialAsync("_ClubPaysFeeSetting", "wizard_")
 
                         <hr class="my-3">

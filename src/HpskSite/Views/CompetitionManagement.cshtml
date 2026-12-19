@@ -1059,6 +1059,8 @@ window.CompetitionConfig = {
             { "LDamClasses", lDamClasses },
             { "MClasses", mClasses },
             { "AllowDualCClassRegistration", allowDualCClassRegistration },
+			{ "ShooterIdPolicy", HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(compPost.ShooterIdPolicy, compPost.NationalSeasonId > 0) },
+			{ "PersonNumberPolicy", HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(compPost.PersonNumberPolicy, compPost.NationalSeasonId > 0) },
 			{ "NationalHost", compPost.NationalSeasonId > 0 }
         })
     }

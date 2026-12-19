@@ -52,6 +52,10 @@ namespace HpskSite.Services.Registrations
             foreach (var c in new[] { "MedalGroupingMode", "MedalPlaces", "MedalTieRule" })
                 if (db.ExecuteScalar<int>("SELECT CASE WHEN COL_LENGTH('dbo.Competition', @0) IS NULL THEN 0 ELSE 1 END", c) == 0)
                     missing.Add("Competition." + c + " (add-competition-medal-rules.sql)");
+            // Vad anmälan frågar efter om skytten (add-competition-registration-identity.sql): Create/kopiering skriver ALLA fält.
+            foreach (var c in new[] { "ShooterIdPolicy", "PersonNumberPolicy" })
+                if (db.ExecuteScalar<int>("SELECT CASE WHEN COL_LENGTH('dbo.Competition', @0) IS NULL THEN 0 ELSE 1 END", c) == 0)
+                    missing.Add("Competition." + c + " (add-competition-registration-identity.sql)");
             // Tävlingens banor på skjutbanan (add-competition-range-sections.sql): Create/kopiering skriver ALLA fält.
             if (db.ExecuteScalar<int>("SELECT CASE WHEN COL_LENGTH('dbo.Competition', 'RangeSectionIds') IS NULL THEN 0 ELSE 1 END") == 0)
                 missing.Add("Competition.RangeSectionIds (add-competition-range-sections.sql)");

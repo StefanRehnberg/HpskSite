@@ -98,6 +98,11 @@ namespace HpskSite.CompetitionTypes.Common
                 help: "0 eller tomt = automatiskt (kvalseriernas antal)"),
             new("allowStafett", "Tillåt stafettanmälan", FieldControl.Checkbox, "Anmälansinformation", 9),
             new("stafettRegistrationFee", "Stafettavgift", FieldControl.Number, "Anmälansinformation", 10),
+            // Vad anmälan frågar efter om skytten. Markupen ägs av Partials/_RegistrationIdentitySetting (en gemensam i alla tre dialoger).
+            new("shooterIdPolicy", "Pistolkortsnummer", FieldControl.Select, "Anmälansinformation", 11,
+                note: "off | ask | require. Partials/_RegistrationIdentitySetting. Tomt = förval (Hemortens ask, annars off)."),
+            new("personNumberPolicy", "Personnummer", FieldControl.Select, "Anmälansinformation", 12,
+                note: "off | ask | require. Partials/_RegistrationIdentitySetting. Sparas på medlemmen, aldrig på tävlingen."),
 
             // ── Konfiguration ───────────────────────────────────────────────────
             // ⚠ INTE required i HTML-mening: det dolda faltet bar inget required-attribut.

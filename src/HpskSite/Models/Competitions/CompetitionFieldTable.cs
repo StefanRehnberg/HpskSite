@@ -140,6 +140,9 @@ namespace HpskSite.Models.Competitions
             F("medalGroupingMode", D, CompetitionFieldShape.Text, c => c.MedalGroupingMode, (c, v) => c.MedalGroupingMode = HpskSite.CompetitionTypes.Common.MedalGroupingModes.Normalize((string?)v)),   // NVARCHAR(20) NULL
             F("medalPlaces", D, CompetitionFieldShape.Int, c => c.MedalPlaces, (c, v) => c.MedalPlaces = Math.Clamp((int)v!, 0, 3)),   // CHECK 0..3 i databasen
             F("medalTieRule", D, CompetitionFieldShape.Text, c => c.MedalTieRule, (c, v) => c.MedalTieRule = HpskSite.CompetitionTypes.Common.MedalTieRules.Normalize((string?)v)),   // NVARCHAR(20) NULL
+            // Vad anmälan frågar efter om skytten (off/ask/require; null = förval). Kolumnerna har CHECK-villkor: ett okänt värde blir "förval".
+            F("shooterIdPolicy", D, CompetitionFieldShape.Text, c => c.ShooterIdPolicy, (c, v) => c.ShooterIdPolicy = HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Normalize((string?)v)),   // NVARCHAR(10) NULL
+            F("personNumberPolicy", D, CompetitionFieldShape.Text, c => c.PersonNumberPolicy, (c, v) => c.PersonNumberPolicy = HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Normalize((string?)v)),   // NVARCHAR(10) NULL
             F("hideOutOfCompetitionInPlace", D, CompetitionFieldShape.Bool, c => c.HideOutOfCompetitionInPlace, (c, v) => c.HideOutOfCompetitionInPlace = (bool)v!),
             F("showLiveResults", D, CompetitionFieldShape.Bool, c => c.ShowLiveResults, (c, v) => c.ShowLiveResults = (bool)v!),
             F("scoringMode", D, CompetitionFieldShape.Choice, c => c.ScoringMode, (c, v) => c.ScoringMode = (string?)v),

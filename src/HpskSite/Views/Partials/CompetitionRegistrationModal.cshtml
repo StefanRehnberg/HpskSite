@@ -23,6 +23,11 @@
     var allowDualCClassRegistration = ViewData["AllowDualCClassRegistration"] != null && (bool)ViewData["AllowDualCClassRegistration"];
     // Hemortens (rikstävlingen på hemortens banor): EN klass per vapengrupp, en start per klass, högst sju starter.
     var nationalHost = ViewData["NationalHost"] is true;
+    // Vad anmälan frågar efter om skytten (off/ask/require). Raden visas direkt bara när tävlingen frågar och den inloggade saknar värdet.
+    var shooterIdPolicy = ViewData["ShooterIdPolicy"] as string ?? "off";
+    var personNumberPolicy = ViewData["PersonNumberPolicy"] as string ?? "off";
+    var showShooterId = shooterIdPolicy != "off" && ViewData["MyHasShooterId"] is false;
+    var showPersonNumber = personNumberPolicy != "off" && ViewData["MyHasPersonNumber"] is false;
 }
 @if (nationalHost)
 {
@@ -76,12 +81,21 @@
 							</div>
 						</div>
 
-						@* Hemortens: förbundet kräver pistolkortsnummer. Visas bara när servern svarar att skytten saknar ett (competition-registration.js). *@
-						<div class="row g-2 mt-1 d-none" id="shooterIdRow">
+						@* Pistolkortsnummer och personnummer: arrangören väljer per tävling off / ask / require (RegistrationIdentityPolicy).
+						   Raden visas direkt när tävlingen frågar och skytten saknar värdet på sin profil; servern är ändå avgörande och
+						   ber om fältet (needsShooterIdNumber / needsPersonNumber) om det krävs och skickats tomt (competition-registration.js). *@
+						<div class="row g-2 mt-1 @(showShooterId ? "" : "d-none")" id="shooterIdRow" data-policy="@shooterIdPolicy" data-show-initially="@(showShooterId ? "1" : "0")">
 							<div class="col-12">
-								<label for="shooterIdInput" class="form-label mb-1 small">Pistolkortsnummer:</label>
-								<input type="text" class="form-control form-control-sm" id="shooterIdInput" maxlength="30" autocomplete="off">
-								<div class="form-text small" id="shooterIdHelp">Förbundet kräver pistolkortsnummer för anmälan till Hemortens. Det sparas på din profil.</div>
+								<label for="shooterIdInput" class="form-label mb-1 small">Pistolkortsnummer@(shooterIdPolicy == "require" ? "" : " (valfritt)"):</label>
+								<input type="text" class="form-control form-control-sm" id="shooterIdInput" maxlength="30" autocomplete="off"@(shooterIdPolicy == "require" ? " required" : "")>
+								<div class="form-text small" id="shooterIdHelp">@(shooterIdPolicy == "require" ? "Arrangören kräver ditt pistolkortsnummer." : "Lämna tomt om du inte har fått kortet ännu.") Det sparas på din profil.</div>
+							</div>
+						</div>
+						<div class="row g-2 mt-1 @(showPersonNumber ? "" : "d-none")" id="personNumberRow" data-policy="@personNumberPolicy" data-show-initially="@(showPersonNumber ? "1" : "0")">
+							<div class="col-12">
+								<label for="personNumberInput" class="form-label mb-1 small">Personnummer@(personNumberPolicy == "require" ? "" : " (valfritt)"):</label>
+								<input type="text" class="form-control form-control-sm" id="personNumberInput" maxlength="13" inputmode="numeric" autocomplete="off" placeholder="ÅÅÅÅMMDD-NNNN"@(personNumberPolicy == "require" ? " required" : "")>
+								<div class="form-text small" id="personNumberHelp">@(nationalHost ? "Förbundet vill ha personnumret på skjutkortet." : (personNumberPolicy == "require" ? "Arrangören kräver ditt personnummer." : "Arrangören frågar efter ditt personnummer.")) Det sparas på din profil och visas bara för arrangören.</div>
 							</div>
 						</div>
 
