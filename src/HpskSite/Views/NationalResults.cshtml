@@ -16,6 +16,15 @@
 <style>
     @@media print { .nat-noprint { display: none !important; } }
     #natResTable tr[data-mine="1"] { --bs-table-bg: var(--bs-success-bg-subtle); --bs-table-color: var(--bs-body-color); }
+    @@media print { #natResTabs { display: none !important; } #natTabInd, #natTabTeam { display: block !important; opacity: 1 !important; } }
+    /* Telefon: varje lag ett kort (samma stil som individuellt) i stället för en trång tabell */
+    @@media (max-width: 767.98px) {
+        .nat-teamtable thead { display: none; }
+        .nat-teamtable, .nat-teamtable tbody { display: block; }
+        .nat-teamtable tr { display: block; border: 1px solid var(--bs-border-color); border-radius: .5rem; margin-bottom: .5rem; padding: .5rem .75rem; }
+        .nat-teamtable td { display: flex; justify-content: space-between; gap: .75rem; border: 0; padding: .15rem 0; text-align: right !important; }
+        .nat-teamtable td::before { content: attr(data-label); color: var(--bs-secondary-color); font-size: .85em; text-align: left; flex: none; }
+    }
 </style>
 
 <div class="container sm-page my-4" data-results-url="@(baseUrl)resultat/data" id="natResPage">
@@ -35,6 +44,12 @@
     <section class="sm-section" id="resultat">
         <div id="natResMsg" class="text-muted" role="status">Laddar …</div>
         <div id="natResPreview" class="alert alert-info d-none" role="status">Förhandsvisning för administratör. Listan är inte publicerad.</div>
+        <ul class="nav nav-tabs nat-noprint mb-3 d-none" id="natResTabs" role="tablist">
+            <li class="nav-item" role="presentation"><button class="nav-link active" id="natTabIndBtn" data-bs-toggle="tab" data-bs-target="#natTabInd" type="button" role="tab"><i class="bi bi-person me-1"></i>Individuellt</button></li>
+            <li class="nav-item" role="presentation"><button class="nav-link" id="natTabTeamBtn" data-bs-toggle="tab" data-bs-target="#natTabTeam" type="button" role="tab"><i class="bi bi-people me-1"></i>Lagresultat</button></li>
+        </ul>
+        <div class="tab-content">
+        <div class="tab-pane fade show active" id="natTabInd" role="tabpanel">
         <div id="natResMine" class="card mb-3 d-none"><div class="card-body py-2"><div class="fw-semibold mb-1">Din placering</div><div id="natResMineList" class="small"></div></div></div>
         <div id="natResControls" class="d-none">
             <div class="row g-2 mb-3 nat-noprint">
@@ -59,6 +74,18 @@
             </div>
             <div id="natResCount" class="small text-muted mb-2"></div>
             <button type="button" id="natResMore" class="btn btn-outline-secondary d-none nat-noprint">Visa fler</button>
+        </div>
+        </div>
+        @* Lagresultat (steg 5, tavla 11): en tabell per lagtävling. Hämtas första gången fliken visas. *@
+        <div class="tab-pane fade" id="natTabTeam" role="tabpanel">
+            <div id="natTeamMsg" class="text-muted" role="status">Laddar …</div>
+            <div id="natTeamTables"></div>
+            <p class="small text-muted mt-3 d-none" id="natTeamNote">
+                Lagets resultat är summan av skyttarnas poäng och innertior, räknat ur godkända skjutkort. Lika poäng: flest innertior, därefter sista serien bakåt och bästa individuella resultat; är lagen lika på allt delar de placering.
+                En reserv ersätter en ordinarie som saknar godkänt resultat. Lag C – Dam är föreningens tre bästa damer i vapengrupp C (en dam i föreningens Lag C ingår inte) och Lägre klasser en skytt i klass 1B och två i klass 1U.
+                Lag som inte är kompletta visas utan placering.
+            </p>
+        </div>
         </div>
     </section>
 </div>
@@ -105,6 +132,51 @@
             $('natResMore').classList.toggle('d-none', !d.more);
         }).catch(function () { $('natResCount').textContent = 'Listan kunde inte hämtas. Försök igen.'; });
     }
+    // ---- Lagresultat ----
+    var teamsLoaded = false;
+    function el(tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+    function memberLine(m) {
+        var d = el('div', null, 'nat-tm' + (m.counted ? '' : ' text-muted'));
+        var detail = m.status === 'approved' ? '(' + m.total + ', ' + m.xs + ' X)' : m.status === 'pending' ? '(Väntar på kontroll)' : '(Inget resultat)';
+        d.appendChild(document.createTextNode(m.name + ' '));
+        if (m.isSpare) d.appendChild(el('span', 'Reserv', 'badge bg-secondary me-1'));
+        d.appendChild(document.createTextNode(detail));
+        return d;
+    }
+    function renderTeams(d) {
+        var host = $('natTeamTables'); host.innerHTML = '';
+        (d.tables || []).forEach(function (t) {
+            var rows = t.rows || [];
+            var h = el('h2', t.label + ' ', 'h6 mt-4 mb-2'); h.appendChild(el('span', '(' + rows.length + (rows.length === 1 ? ' lag)' : ' lag)'), 'text-muted fw-normal'));
+            host.appendChild(h);
+            if (!rows.length) { host.appendChild(el('p', t.named ? 'Inga lag anmälda.' : 'Inga lag än.', 'text-muted small')); return; }
+            var wrap = el('div', null, 'table-responsive'); var tb = el('table', null, 'table table-sm align-middle mb-2 nat-teamtable');
+            var head = el('tr'); ['Plats'].concat(t.named ? ['Lag'] : []).concat(['Förening', 'Medlemmar', 'Poäng', 'X']).forEach(function (c, i, a) { head.appendChild(el('th', c, i >= a.length - 2 ? 'text-end' : '')); });
+            var thead = el('thead'); thead.appendChild(head); tb.appendChild(thead);
+            var body = el('tbody');
+            rows.forEach(function (r) {
+                var tr = el('tr', null, r.complete ? '' : 'text-muted');
+                function td(label, content, cls) { var c = el('td', null, cls); c.setAttribute('data-label', label); if (content instanceof Node) c.appendChild(content); else c.textContent = content; tr.appendChild(c); return c; }
+                td('Plats', r.complete ? String(r.place) : '–');
+                if (t.named) td('Lag', r.teamName || '', 'fw-semibold');
+                td('Förening', r.clubName);
+                var mc = el('div'); r.members.forEach(function (m) { mc.appendChild(memberLine(m)); }); td('Medlemmar', mc);
+                td('Poäng', r.complete ? String(r.total) : '–', 'text-end');
+                td('X', r.complete ? String(r.xs) : '', 'text-end');
+                body.appendChild(tr);
+            });
+            tb.appendChild(body); wrap.appendChild(tb); host.appendChild(wrap);
+        });
+        $('natTeamNote').classList.remove('d-none');
+    }
+    function loadTeams() {
+        if (teamsLoaded) return; teamsLoaded = true;
+        fetch(url.replace(/resultat\/data$/, 'resultat/lag'), { credentials: 'same-origin' })
+            .then(function (r) { if (!r.ok) throw new Error('status ' + r.status); return r.json(); })
+            .then(function (d) { $('natTeamMsg').textContent = ''; renderTeams(d); })
+            .catch(function () { teamsLoaded = false; $('natTeamMsg').textContent = 'Lagresultaten kunde inte hämtas. Försök igen.'; });
+    }
+    $('natTabTeamBtn').addEventListener('shown.bs.tab', loadTeams);
     $('natResPrint').addEventListener('click', function () { window.print(); });
     $('natResShare').addEventListener('click', function () {
         var link = location.origin + location.pathname, note = $('natResShareMsg');
@@ -118,6 +190,7 @@
             return;
         }
         msg('');
+        $('natResTabs').classList.remove('d-none');
         if (d.updated) $('natResUpdated').textContent = 'Uppdaterad ' + d.updated + '.';
         state.groups = d.groups || [];
         $('natResPreview').classList.toggle('d-none', !d.preview);

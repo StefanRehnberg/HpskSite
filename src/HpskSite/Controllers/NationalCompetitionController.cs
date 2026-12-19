@@ -359,6 +359,63 @@ namespace HpskSite.Controllers
             return Json(new { published = true, preview, updated, groups, mine, rows = rowsOut, total, more });
         }
 
+        private sealed record CachedTeams(NationalTeamTables Tables, DateTime At);
+
+        /// <summary>
+        /// Lagresultaten (steg 5, tavla 11): en tabell per lagtävling (Lag A, B, C, Lag C – Dam, Lägre klasser). Publik först när <c>PublishAt</c> passerat, som den nationella
+        /// listan (sajtadmin ser en förhandsvisning). Lagets resultat räknas ur skyttarnas godkända kort (<see cref="NationalTeamResults"/>); ofullständiga lag visas utan placering.
+        /// Vi rapporterar, vi bedömer inget: listan är inofficiell.
+        /// </summary>
+        [HttpGet("{gren}/resultat/lag")]
+        [HpskSite.Services.Security.PublicEndpoint("Publika lagresultat; visas bara efter PublishAt (sajtadmin ser förhandsvisning)")]
+        public async Task<IActionResult> TeamResults(int year, string gren)
+        {
+            if (!Resolve(year, gren, out _, out var national, out _, out var early) || national == null) return early ?? NotFound();
+            var published = NationalListRows.IsPublished(national.PublishAt, DateTime.Now);
+            var preview = false;
+            if (!published)
+            {
+                if (!await _auth.IsCurrentUserAdminAsync())
+                    return Json(new { published = false, publishAt = national.PublishAt?.ToString("yyyy-MM-dd") });
+                preview = true;
+            }
+
+            var rules = HpskSite.Models.NationalRules.For(national.RulesYear > 0 ? national.RulesYear : national.SeasonYear);
+            var cached = _caches.RuntimeCache.GetCacheItem($"national-teams_{national.Id}", () =>
+            {
+                using var scope = _scopes.CreateScope(autoComplete: true);
+                var list = NationalListRows.Load(scope.Database, national.Id, rules?.Series ?? 6);
+                return new CachedTeams(NationalTeamResultRows.Load(scope.Database, national.Id, list), DateTime.Now);
+            }, TimeSpan.FromSeconds(60));
+            if (cached == null) return Json(new { published = true, preview, tables = Array.Empty<object>() });
+
+            var allMembers = cached.Tables.Named.Values.Concat(new[] { cached.Tables.Dam, cached.Tables.Lower })
+                .SelectMany(t => t).SelectMany(t => t.Members).Select(m => m.MemberId).Distinct().ToList();
+            var names = allMembers.Chunk(1000).SelectMany(ids => _memberService.GetAllMembers(ids)).ToDictionary(m => m.Id, m => m.Name ?? "");
+            string Club(int id) => id > 0 ? HpskSite.Helpers.ClubNameHelper.Shorten(_clubs.GetClubNameById(id) ?? $"Klubb {id}") : "";
+
+            object Row(NationalTeamResult t, NationalTeamKind? kind) => new
+            {
+                place = t.Place, teamName = kind == null ? null : NationalTeamRules.TeamName(Club(t.ClubId), kind), clubName = Club(t.ClubId),
+                complete = t.Complete, total = t.Total, xs = t.Xs,
+                members = t.Members.Select(m => new
+                {
+                    name = names.GetValueOrDefault(m.MemberId, ""), isSpare = m.IsSpare, counted = m.Counted,
+                    status = m.Status.ToString().ToLowerInvariant(), total = m.Total, xs = m.Xs
+                })
+            };
+
+            var tables = new List<object>();
+            foreach (var kind in NationalTeamRules.Kinds.Where(k => k.Named))
+            {
+                var rows = cached.Tables.Named.GetValueOrDefault(kind.Key) ?? Array.Empty<NationalTeamResult>();
+                tables.Add(new { key = kind.Key, label = kind.Label, named = true, rows = rows.Select(r => Row(r, kind)).ToList() });
+            }
+            tables.Add(new { key = "CDam", label = "Lag C – Dam", named = false, rows = cached.Tables.Dam.Select(r => Row(r, null)).ToList() });
+            tables.Add(new { key = "Lagre", label = "Lägre klasser", named = false, rows = cached.Tables.Lower.Select(r => Row(r, null)).ToList() });
+            return Json(new { published = true, preview, updated = cached.At.ToString("d MMMM HH:mm", new System.Globalization.CultureInfo("sv-SE")), tables });
+        }
+
         private async Task<int> CurrentMemberIdAsync()
         {
             var current = await _members.GetCurrentMemberAsync();
