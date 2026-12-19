@@ -30,7 +30,8 @@ namespace HpskSite.Services.Competitions
         public static int? PayableToFederation(int starts, int? feePerStart, int teams, int? feePerTeam)
         {
             var individual = PayableToFederation(starts, feePerStart);
-            int? team = feePerTeam is int t ? Math.Max(0, teams) * t : null;
+            // Lagdelen finns bara när klubben har anmält lag: en lagavgift utan lag ger ingen skuld (annars skulle "Att betala" visas som 0 kr).
+            int? team = feePerTeam is int t && teams > 0 ? teams * t : null;
             return individual == null && team == null ? null : (individual ?? 0) + (team ?? 0);
         }
 

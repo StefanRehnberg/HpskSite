@@ -42,6 +42,7 @@ namespace HpskSite.Tests
             Assert.Equal(4100, NationalFeeRules.PayableToFederation(41, 100, 3, null)); // lagavgift saknas: lagen bidrar inte
             Assert.Equal(210, NationalFeeRules.PayableToFederation(41, null, 3, 70));   // individuell avgift saknas
             Assert.Null(NationalFeeRules.PayableToFederation(41, null, 3, null));
+            Assert.Null(NationalFeeRules.PayableToFederation(41, null, 0, 70));         // bara lagavgift satt och inga lag: ingen skuld att visa
         }
 
         [Theory]
