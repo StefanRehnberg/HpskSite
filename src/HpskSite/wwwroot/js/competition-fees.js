@@ -91,7 +91,9 @@ window.HpskFees = (function () {
     // ═════════════════════════════════ BETALAREN ══════════════════════════════════════════
 
     /** Betalningsuppgifterna för EN avgiftsrad: Swish-QR, bankgiro, referens, "Jag har betalat". */
-    async function renderPaymentBlock(el, competitionId, paymentId, onChange) {
+    // desk = arrangörens egen vy (Anmälningar → Hantera betalning): samma uppgifter, men texten riktas till arrangören, och "Jag har betalat"
+    // visas inte (det är skyttens knapp; arrangören tar emot betalningen med "Ta emot betalning").
+    async function renderPaymentBlock(el, competitionId, paymentId, onChange, desk) {
         el.innerHTML = '<div class="text-body-secondary small">Hämtar betalningsuppgifter…</div>';
         const d = await get('GetPaymentDetails', { competitionId, paymentId });
         if (!d.success) { el.innerHTML = '<div class="text-danger small">' + esc(d.message) + '</div>'; return; }
@@ -104,7 +106,9 @@ window.HpskFees = (function () {
             + '<div class="text-end small"><div class="text-body-secondary">Meddelande / referens</div><div class="fw-semibold font-monospace" data-reference>' + esc(p.reference) + '</div></div>'
             + '</div>';
         if (claimed) {
-            html += '<div class="alert alert-info mt-3 mb-0 py-2 small">Du har anmält att du betalat. Kvittot kommer när arrangören tagit emot betalningen.</div>';
+            html += desk
+                ? '<div class="alert alert-info mt-3 mb-0 py-2 small">Betalaren har anmält att betalningen är gjord. Kontrollera att pengarna kommit in och tryck <strong>Ta emot betalning</strong>, så utfärdas kvittot.</div>'
+                : '<div class="alert alert-info mt-3 mb-0 py-2 small">Du har anmält att du betalat. Kvittot kommer när arrangören tagit emot betalningen.</div>';
         } else {
             // Varje betalmetod är ett eget, tydligt märkt kort. Finns bara EN metod tar den hela bredden i en smal kolumn (annars
             // blir halva raden tom och det ser ut som att en QR-kod saknas); finns båda läggs de bredvid varandra när det finns plats.
@@ -134,7 +138,7 @@ window.HpskFees = (function () {
             html += '</div>'
                 + '<div class="small text-body-secondary mt-2">Skriv referensen exakt — det är så arrangören ser vilken anmälan betalningen gäller.</div>'
                 + '<div class="d-flex gap-2 flex-wrap mt-3">'
-                + '<button type="button" class="btn btn-primary btn-sm hf-claim">Jag har betalat</button>'
+                + (desk ? '' : '<button type="button" class="btn btn-primary btn-sm hf-claim">Jag har betalat</button>')
                 + '<button type="button" class="btn btn-outline-secondary btn-sm hf-mail">Mejla uppgifterna</button>'
                 + '</div><div class="hf-msg"></div>';
         }
@@ -198,7 +202,7 @@ window.HpskFees = (function () {
 
         d.registrations.forEach(r => {
             const regEl = el.querySelector('[data-registration-id="' + r.registrationId + '"]');
-            (r.toPay || []).forEach(p => renderPaymentBlock(regEl.querySelector('[data-pay="' + p.id + '"]'), competitionId, p.id, rerender));
+            (r.toPay || []).forEach(p => renderPaymentBlock(regEl.querySelector('[data-pay="' + p.id + '"]'), competitionId, p.id, rerender, opts.desk));
             const cb = regEl.querySelector('.hf-clubpays');
             if (cb) cb.addEventListener('change', async () => {
                 cb.disabled = true;
@@ -218,7 +222,7 @@ window.HpskFees = (function () {
     }
 
     /** Lagets avgift: betala direkt, eller "faktureras klubben" när arrangören tillåtit lag. */
-    async function renderTeamPay(el, competitionId, teamId) {
+    async function renderTeamPay(el, competitionId, teamId, desk) {
         el.innerHTML = '<div class="text-body-secondary small">Hämtar lagavgiften…</div>';
         const d = await get('GetTeamFee', { competitionId, teamId });
         if (!d.success) { el.innerHTML = '<div class="text-danger small">' + esc(d.message) + '</div>'; return d; }
@@ -228,7 +232,7 @@ window.HpskFees = (function () {
         if (later > 0) h += '<div class="small">Lagavgiften, ' + kr(later) + ', faktureras klubben av arrangören. Ni behöver inte betala nu.</div>';
         (d.toPay || []).forEach(p => { h += '<div class="hf-payblock" data-pay="' + p.id + '"></div>'; });
         el.innerHTML = h;
-        (d.toPay || []).forEach(p => renderPaymentBlock(el.querySelector('[data-pay="' + p.id + '"]'), competitionId, p.id, () => renderTeamPay(el, competitionId, teamId)));
+        (d.toPay || []).forEach(p => renderPaymentBlock(el.querySelector('[data-pay="' + p.id + '"]'), competitionId, p.id, () => renderTeamPay(el, competitionId, teamId, desk), desk));
         return d;
     }
 
@@ -472,8 +476,8 @@ window.HpskFees = (function () {
             '<button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Stäng</button>'
             + '<button type="button" class="btn btn-success hf-receive-now">Ta emot betalning</button>', 'modal-lg');
         const box = m.body.querySelector('.hf-item');
-        if (itemType === 'team-fee') renderTeamPay(box, competitionId, itemId);
-        else renderPayStep(box, { competitionId, memberId, onChange: () => { if (onDone) onDone(); } });
+        if (itemType === 'team-fee') renderTeamPay(box, competitionId, itemId, true);
+        else renderPayStep(box, { competitionId, memberId, desk: true, onChange: () => { if (onDone) onDone(); } });
         m.el.querySelector('.hf-receive-now').addEventListener('click', () => {
             m.hide();
             openReceivePayment(competitionId, itemType, itemId, onDone);
