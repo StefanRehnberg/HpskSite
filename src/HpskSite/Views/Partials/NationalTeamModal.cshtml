@@ -180,7 +180,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const d = await get(`${API}/GetTeams?nationalId=${nationalId}`);
             if (!d.success) { box.innerHTML = `<div class="text-danger small">${esc(d.message || 'Kunde inte hämta lag.')}</div>`; return; }
             kinds = d.kinds; teams = d.teams; closedText = d.closedText; feePerTeam = d.feePerTeam;
-            $('ntFeeLine').textContent = feePerTeam > 0 ? `Lagavgift: ${feePerTeam} kr per lag, betalas till klubben som betalar förbundet.` : '';
+            $('ntFeeLine').textContent = feePerTeam > 0 ? `Lagavgift: ${feePerTeam} kr per lag. Klubben betalar den till förbundet tillsammans med skyttarnas anmälningar.` : '';
             const closed = $('ntClosed');
             closed.classList.toggle('d-none', !closedText);
             closed.textContent = closedText || '';

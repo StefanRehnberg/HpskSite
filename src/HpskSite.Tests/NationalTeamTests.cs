@@ -108,7 +108,7 @@ namespace HpskSite.Tests
         [Fact]
         public void Lagavgiften_och_antalet_lagstarter()
         {
-            Assert.Equal("Lagavgiften är 70 kr och betalas till klubben, som betalar förbundet.", NationalTeamRules.FeeSentence(70));
+            Assert.Equal("Lagavgiften är 70 kr. Klubben betalar den till förbundet tillsammans med skyttarnas anmälningar (se Att betala till förbundet).", NationalTeamRules.FeeSentence(70));
             Assert.Null(NationalTeamRules.FeeSentence(null));
             Assert.Null(NationalTeamRules.FeeSentence(0));
             Assert.Equal(3, NationalTeamRules.FeeUnits(new[] { "A", "C", "CDam" }));   // damlaget är en lagstart

@@ -78,7 +78,7 @@ namespace HpskSite.Services.Competitions
 
         /// <summary>Texten om lagavgiften efter att ett lag skapats ("Lagavgiften är 70 kr …"), eller null när ingen avgift är angiven. Avgiften betalas inte via pistol.nu.</summary>
         public static string? FeeSentence(int? feePerTeam) =>
-            feePerTeam is int fee && fee > 0 ? $"Lagavgiften är {fee} kr och betalas till klubben, som betalar förbundet." : null;
+            feePerTeam is int fee && fee > 0 ? $"Lagavgiften är {fee} kr. Klubben betalar den till förbundet tillsammans med skyttarnas anmälningar (se Att betala till förbundet)." : null;
 
         /// <summary>Vad en skytt kan ha i vapengruppen: en vald skyttes start i lagets vapengrupp, kortets läge och eventuellt ett lag hen redan ingår i.</summary>
         public sealed record Candidate(int MemberId, bool EnteredForClub, bool HasStartInGroup, string? BlockedBy);
