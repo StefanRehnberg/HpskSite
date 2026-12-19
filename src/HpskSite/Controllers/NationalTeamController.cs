@@ -23,11 +23,15 @@ namespace HpskSite.Controllers
         public string TeamKind { get; set; } = "";
         public int[]? MemberIds { get; set; }
         public int[]? SpareIds { get; set; }
+        /// <summary>Lagets eget namn. Tomt = det härledda namnet ("Förening Lag A").</summary>
+        public string? TeamName { get; set; }
     }
 
     public class NationalUpdateTeamRequest
     {
         public int TeamId { get; set; }
+        /// <summary>Lagets eget namn. Tomt = det härledda namnet. Skickas alltid med och gäller som det är.</summary>
+        public string? TeamName { get; set; }
         public int[]? MemberIds { get; set; }
         public int[]? SpareIds { get; set; }
     }
@@ -123,7 +127,8 @@ namespace HpskSite.Controllers
                     rows.Add(new
                     {
                         id = t.Id, teamKind = kind.Key, kindLabel = kind.Label, clubId = t.ClubId, clubName = ClubName(t.ClubId),
-                        teamName = NationalTeamRules.TeamName(ClubName(t.ClubId), kind), named = kind.Named,
+                        teamName = NationalTeamRules.DisplayName(ClubName(t.ClubId), kind, t.TeamName), defaultName = NationalTeamRules.TeamName(ClubName(t.ClubId), kind),
+                        customName = NationalTeamRules.NormalizeName(t.TeamName), named = kind.Named,
                         count = ms.Count, maxTotal = kind.MaxTotal, missing = NationalTeamRules.Missing(kind, ordinary),
                         canManage = await CanManageClub(t.ClubId, primary),
                         members = ms.Select(m => new { memberId = m.MemberId, name = names.GetValueOrDefault(m.MemberId, ""), isSpare = m.IsSpare })
@@ -178,7 +183,7 @@ namespace HpskSite.Controllers
                     inTeams = inTeams.Where(t => t.MemberId == id && teamsById.ContainsKey(t.TeamId)).Select(t =>
                     {
                         var team = teamsById[t.TeamId]; var kind = NationalTeamRules.Kind(t.TeamKind);
-                        return new { teamId = t.TeamId, weaponGroup = kind?.WeaponGroup ?? "", teamName = kind == null ? "" : NationalTeamRules.TeamName(ClubName(team.ClubId), kind) };
+                        return new { teamId = t.TeamId, weaponGroup = kind?.WeaponGroup ?? "", teamName = kind == null ? "" : NationalTeamRules.DisplayName(ClubName(team.ClubId), kind, team.TeamName) };
                     })
                 }).OrderBy(s => s.name, StringComparer.CurrentCultureIgnoreCase).ToList();
                 return Json(new { success = true, shooters });
@@ -191,6 +196,15 @@ namespace HpskSite.Controllers
         }
 
         // ── Skriva ─────────────────────────────────────────────────────────────────────────────────────
+
+        /// <summary>Prövar lagets namn mot föreningens övriga lag i rikstävlingen (utom <paramref name="exceptTeamId"/>). Svarar ett meddelande, eller null.</summary>
+        private string? CheckName(Umbraco.Cms.Infrastructure.Scoping.IScope scope, int nationalId, int clubId, NationalTeamKind kind, string? customName, int exceptTeamId)
+        {
+            var club = ClubName(clubId);
+            var others = NationalTeamRows.Teams(scope.Database, nationalId, clubId).Where(t => t.Id != exceptTeamId)
+                .Select(t => NationalTeamRules.Kind(t.TeamKind) is { } k ? NationalTeamRules.DisplayName(club, k, t.TeamName) : "");
+            return NationalTeamRules.NameError(customName, NationalTeamRules.DisplayName(club, kind, customName), others);
+        }
 
         /// <summary>Prövar uppställningen mot databasen: skyttarnas anmälan för föreningen, start i vapengruppen och lag de redan ingår i (utom <paramref name="exceptTeamId"/>).</summary>
         private string? CheckRoster(Umbraco.Cms.Infrastructure.Scoping.IScope scope, int nationalId, int clubId, NationalTeamKind kind,
@@ -209,7 +223,7 @@ namespace HpskSite.Controllers
                     if (t.TeamId == exceptTeamId || !teams.TryGetValue(t.TeamId, out var other)) continue;
                     var otherKind = NationalTeamRules.Kind(t.TeamKind);
                     if (otherKind != null && otherKind.WeaponGroup == kind.WeaponGroup)
-                        blocked = $"{names.GetValueOrDefault(id, "Skytten")} ingår redan i {NationalTeamRules.TeamName(ClubName(other.ClubId), otherKind)}. En skytt kan bara ingå i ett lag per vapengrupp.";
+                        blocked = $"{names.GetValueOrDefault(id, "Skytten")} ingår redan i {NationalTeamRules.DisplayName(ClubName(other.ClubId), otherKind, other.TeamName)}. En skytt kan bara ingå i ett lag per vapengrupp.";
                 }
                 candidates[id] = new NationalTeamRules.Candidate(id, mine.Count > 0, mine.Any(s => s.WeaponGroup == kind.WeaponGroup), blocked);
             }
@@ -239,11 +253,15 @@ namespace HpskSite.Controllers
 
                 var error = CheckRoster(scope, n.Id, request.ClubId, kind, memberIds, spareIds, 0);
                 if (error != null) return Fail(error);
-                var id = NationalTeamRows.Create(scope.Database, n.Id, request.ClubId, kind.Key, memberIds, spareIds);
+                var custom = kind.Named ? NationalTeamRules.NormalizeName(request.TeamName) : null;
+                var nameError = CheckName(scope, n.Id, request.ClubId, kind, custom, 0);
+                if (nameError != null) return Fail(nameError);
+                var id = NationalTeamRows.Create(scope.Database, n.Id, request.ClubId, kind.Key, memberIds, spareIds, custom);
                 if (id == 0) return Fail($"{ClubName(request.ClubId)} har redan ett {kind.Label}. Ändra det laget i stället.");
+                if (id < 0) return Fail($"Föreningen har redan ett lag som heter \"{custom}\". Välj ett annat namn.");
                 scope.Complete();
 
-                var name = NationalTeamRules.TeamName(ClubName(request.ClubId), kind);
+                var name = NationalTeamRules.DisplayName(ClubName(request.ClubId), kind, custom);
                 var fee = NationalTeamRules.FeeSentence(n.FeePerTeam);
                 return Json(new { success = true, teamId = id, message = $"{name} har skapats." + (fee == null ? "" : " " + fee) });
             }
@@ -278,9 +296,13 @@ namespace HpskSite.Controllers
                 var spareIds = (request.SpareIds ?? Array.Empty<int>()).Distinct().ToList();
                 var error = CheckRoster(scope, team.NationalId, team.ClubId, kind, memberIds, spareIds, team.Id);
                 if (error != null) return Fail(error);
+                var custom = NationalTeamRules.NormalizeName(request.TeamName);
+                var nameError = CheckName(scope, team.NationalId, team.ClubId, kind, custom, team.Id);
+                if (nameError != null) return Fail(nameError);
+                if (!NationalTeamRows.Rename(scope.Database, team.Id, custom)) return Fail($"Föreningen har redan ett lag som heter \"{custom}\". Välj ett annat namn.");
                 NationalTeamRows.ReplaceMembers(scope.Database, team.Id, memberIds, spareIds);
                 scope.Complete();
-                return Json(new { success = true, message = $"{NationalTeamRules.TeamName(ClubName(team.ClubId), kind)} har uppdaterats." });
+                return Json(new { success = true, message = $"{NationalTeamRules.DisplayName(ClubName(team.ClubId), kind, custom)} har uppdaterats." });
             }
             catch (Exception ex)
             {
@@ -310,7 +332,7 @@ namespace HpskSite.Controllers
 
                 NationalTeamRows.Delete(scope.Database, team.Id);
                 scope.Complete();
-                var name = kind == null ? "Laget" : NationalTeamRules.TeamName(ClubName(team.ClubId), kind);
+                var name = kind == null ? "Laget" : NationalTeamRules.DisplayName(ClubName(team.ClubId), kind, team.TeamName);
                 return Json(new { success = true, message = kind is { Named: false } ? $"Anmälan av {name} har tagits bort." : $"{name} har tagits bort." });
             }
             catch (Exception ex)

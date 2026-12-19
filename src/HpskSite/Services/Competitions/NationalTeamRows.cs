@@ -14,6 +14,8 @@ namespace HpskSite.Services.Competitions
             public int NationalId { get; set; }
             public int ClubId { get; set; }
             public string TeamKind { get; set; } = "";
+            /// <summary>Lagets eget namn. Null = det härledda namnet (<see cref="NationalTeamRules.TeamName"/>).</summary>
+            public string? TeamName { get; set; }
             public DateTime CreatedAt { get; set; }
         }
 
@@ -39,12 +41,25 @@ namespace HpskSite.Services.Competitions
 
         /// <summary>Föreningens lag i rikstävlingen (alla klubbar när <paramref name="clubId"/> är 0), i lagtävlingarnas ordning och sedan klubb.</summary>
         public static IReadOnlyList<TeamRow> Teams(IDatabase db, int nationalId, int clubId = 0) => db.Fetch<TeamRow>(@"
-SELECT Id, NationalId, ClubId, TeamKind, CreatedAt FROM dbo.NationalTeam
+SELECT Id, NationalId, ClubId, TeamKind, TeamName, CreatedAt FROM dbo.NationalTeam
 WHERE NationalId = @0 AND (@1 = 0 OR ClubId = @1)
 ORDER BY CASE TeamKind WHEN N'A' THEN 1 WHEN N'B' THEN 2 WHEN N'C' THEN 3 ELSE 4 END, ClubId, Id", nationalId, clubId);
 
         public static TeamRow? Get(IDatabase db, int teamId) =>
-            db.FirstOrDefault<TeamRow>("SELECT Id, NationalId, ClubId, TeamKind, CreatedAt FROM dbo.NationalTeam WHERE Id = @0", teamId);
+            db.FirstOrDefault<TeamRow>("SELECT Id, NationalId, ClubId, TeamKind, TeamName, CreatedAt FROM dbo.NationalTeam WHERE Id = @0", teamId);
+
+        /// <summary>Lagets egna namn (bara de som har ett) i en rikstävling, per lag-id. Används av resultatsidan.</summary>
+        public static IReadOnlyDictionary<int, string> CustomNames(IDatabase db, int nationalId) =>
+            db.Fetch<TeamRow>("SELECT Id, NationalId, ClubId, TeamKind, TeamName, CreatedAt FROM dbo.NationalTeam WHERE NationalId = @0 AND TeamName IS NOT NULL", nationalId)
+              .ToDictionary(t => t.Id, t => t.TeamName!);
+
+        /// <summary>Ändrar lagets namn (null = tillbaka till det härledda). Svarar false när något annat lag i föreningen redan har namnet (unikt index, prövat under lås).</summary>
+        public static bool Rename(IDatabase db, int teamId, string? name)
+        {
+            db.Execute("SELECT 1 FROM dbo.NationalTeam WITH (UPDLOCK, HOLDLOCK) WHERE Id = @0", teamId);
+            try { db.Execute("UPDATE dbo.NationalTeam SET TeamName = @1 WHERE Id = @0", teamId, name); return true; }
+            catch (Exception ex) when (ex.Message.Contains("UX_NationalTeam_Club_Name", StringComparison.Ordinal)) { return false; }
+        }
 
         public static IReadOnlyList<MemberRow> Members(IDatabase db, IReadOnlyCollection<int> teamIds)
         {
@@ -56,14 +71,19 @@ ORDER BY CASE TeamKind WHEN N'A' THEN 1 WHEN N'B' THEN 2 WHEN N'C' THEN 3 ELSE 4
         /// Skapar föreningens lag i lagtävlingen. Svarar lagets id, eller 0 när föreningen redan har ett lag i den lagtävlingen (unik nyckel, prövad under lås).
         /// Skyttarna läggs in i ordning: ordinarie först, reserverna sist i anmäld ordning.
         /// </summary>
-        public static int Create(IDatabase db, int nationalId, int clubId, string kindKey, IReadOnlyList<int> orderedMemberIds, IReadOnlyCollection<int> spareIds)
+        public static int Create(IDatabase db, int nationalId, int clubId, string kindKey, IReadOnlyList<int> orderedMemberIds, IReadOnlyCollection<int> spareIds, string? teamName = null)
         {
             var exists = db.ExecuteScalar<int>(
                 "SELECT COUNT(*) FROM dbo.NationalTeam WITH (UPDLOCK, HOLDLOCK) WHERE NationalId = @0 AND ClubId = @1 AND TeamKind = @2", nationalId, clubId, kindKey);
             if (exists > 0) return 0;
-            var id = db.ExecuteScalar<int>(@"
-INSERT INTO dbo.NationalTeam (NationalId, ClubId, TeamKind) VALUES (@0, @1, @2);
-SELECT CAST(SCOPE_IDENTITY() AS int);", nationalId, clubId, kindKey);
+            int id;
+            try
+            {
+                id = db.ExecuteScalar<int>(@"
+INSERT INTO dbo.NationalTeam (NationalId, ClubId, TeamKind, TeamName) VALUES (@0, @1, @2, @3);
+SELECT CAST(SCOPE_IDENTITY() AS int);", nationalId, clubId, kindKey, teamName);
+            }
+            catch (Exception ex) when (ex.Message.Contains("UX_NationalTeam_Club_Name", StringComparison.Ordinal)) { return -1; }
             WriteMembers(db, id, orderedMemberIds, spareIds);
             return id;
         }

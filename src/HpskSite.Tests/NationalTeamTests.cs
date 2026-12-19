@@ -11,6 +11,25 @@ namespace HpskSite.Tests
         private static NationalTeamKind A => NationalTeamRules.Kind("A")!;
 
         [Fact]
+        public void Eget_namn_ersatter_det_harledda_och_tomt_ger_forslaget()
+        {
+            Assert.Equal("Skarpa", NationalTeamRules.DisplayName("Haaplinge PK", A, "  Skarpa "));
+            Assert.Equal("Haaplinge PK Lag A", NationalTeamRules.DisplayName("Haaplinge PK", A, "   "));
+            Assert.Equal("Haaplinge PK Lag A", NationalTeamRules.DisplayName("Haaplinge PK", A, null));
+            Assert.Equal("Skarpa Skyttar", NationalTeamRules.NormalizeName("Skarpa   Skyttar"));
+        }
+
+        [Fact]
+        public void Namnet_far_inte_finnas_tva_ganger_i_foreningen_oavsett_versaler()
+        {
+            Assert.Null(NationalTeamRules.NameError("Skarpa", "Skarpa", new[] { "Haaplinge PK Lag B" }));
+            Assert.NotNull(NationalTeamRules.NameError("skarpa", "skarpa", new[] { "Skarpa" }));
+            // Ett eget namn kan inte heta som ett annat lags härledda namn.
+            Assert.NotNull(NationalTeamRules.NameError("Haaplinge PK Lag B", "Haaplinge PK Lag B", new[] { "Haaplinge PK Lag B" }));
+            Assert.NotNull(NationalTeamRules.NameError(new string('x', 61), new string('x', 61), Array.Empty<string>()));
+        }
+
+        [Fact]
         public void Fyra_lagtavlingar_i_ordning_och_damlaget_namnges_inte()
         {
             Assert.Equal(new[] { "A", "B", "C", "CDam" }, NationalTeamRules.Kinds.Select(k => k.Key));

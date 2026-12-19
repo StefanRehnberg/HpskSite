@@ -33,6 +33,33 @@ namespace HpskSite.Services.Competitions
         /// <summary>Lagets namn härleds ur föreningen och lagtävlingen ("Haaplinge PK Lag A"); det finns inget lagnamnsfält. Damlaget heter "Haaplinge PK Lag C – Dam".</summary>
         public static string TeamName(string clubName, NationalTeamKind kind) => $"{(clubName ?? "").Trim()} {kind.Label}".Trim();
 
+        public const int MaxNameLength = 60;
+
+        /// <summary>Lagets namn som det visas: det egna namnet när ett är angivet, annars det härledda ("Haaplinge PK Lag A").</summary>
+        public static string DisplayName(string clubName, NationalTeamKind kind, string? customName) =>
+            NormalizeName(customName) ?? TeamName(clubName, kind);
+
+        /// <summary>Trimmar och slår ihop blanksteg. Tomt blir null (= använd det härledda namnet).</summary>
+        public static string? NormalizeName(string? name)
+        {
+            var t = string.Join(' ', (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            return t.Length == 0 ? null : t;
+        }
+
+        /// <summary>
+        /// Prövar ett namn: högst <see cref="MaxNameLength"/> tecken, och inget annat lag i föreningen (i samma rikstävling) heter detsamma.
+        /// Jämförelsen ser inte på stora och små bokstäver och gäller det namn lagen visas med, så ett eget namn kan inte heta som ett annat lags härledda namn.
+        /// <paramref name="others"/> = föreningens övriga lag (utom det som ändras) med sitt visade namn. Svarar ett meddelande, eller null.
+        /// </summary>
+        public static string? NameError(string? customName, string shownName, IEnumerable<string> others)
+        {
+            var custom = NormalizeName(customName);
+            if (custom != null && custom.Length > MaxNameLength) return $"Lagnamnet får vara högst {MaxNameLength} tecken.";
+            if (others.Any(o => string.Equals(NormalizeName(o), shownName, StringComparison.CurrentCultureIgnoreCase)))
+                return $"Föreningen har redan ett lag som heter \"{shownName}\". Välj ett annat namn.";
+            return null;
+        }
+
         /// <summary>
         /// Texten när lag inte längre får anmälas, annars null. Lagen anmäls till förbundet före förbundets sista anmälningsdag
         /// (<c>RegistrationClosesAt</c>, 2026: 15 april); dagen gäller hela dagen. Utan satt dag, eller medan året inte är öppet för anmälan, är den öppen

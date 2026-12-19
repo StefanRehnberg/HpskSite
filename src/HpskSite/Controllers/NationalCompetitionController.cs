@@ -384,7 +384,7 @@ namespace HpskSite.Controllers
             return File(exporter.Render(model), exporter.ContentType, HpskSite.Services.Competitions.Export.ResultExporters.FileName(model, exporter));
         }
 
-        private sealed record CachedTeams(NationalTeamTables Tables, DateTime At);
+        private sealed record CachedTeams(NationalTeamTables Tables, DateTime At, IReadOnlyDictionary<int, string> CustomNames);
 
         /// <summary>
         /// Lagresultaten (steg 5, tavla 11): en tabell per lagtävling (Lag A, B, C, Lag C – Dam, Lägre klasser). Publik först när <c>PublishAt</c> passerat, som den nationella
@@ -410,7 +410,7 @@ namespace HpskSite.Controllers
             {
                 using var scope = _scopes.CreateScope(autoComplete: true);
                 var list = NationalListRows.Load(scope.Database, national.Id, rules?.Series ?? 6);
-                return new CachedTeams(NationalTeamResultRows.Load(scope.Database, national.Id, list), DateTime.Now);
+                return new CachedTeams(NationalTeamResultRows.Load(scope.Database, national.Id, list), DateTime.Now, NationalTeamRows.CustomNames(scope.Database, national.Id));
             }, TimeSpan.FromSeconds(60));
             if (cached == null) return Json(new { published = true, preview, tables = Array.Empty<object>() });
 
@@ -421,7 +421,7 @@ namespace HpskSite.Controllers
 
             object Row(NationalTeamResult t, NationalTeamKind? kind) => new
             {
-                place = t.Place, teamName = kind == null ? null : NationalTeamRules.TeamName(Club(t.ClubId), kind), clubName = Club(t.ClubId),
+                place = t.Place, teamName = kind == null ? null : NationalTeamRules.DisplayName(Club(t.ClubId), kind, cached.CustomNames.GetValueOrDefault(t.TeamId)), clubName = Club(t.ClubId),
                 complete = t.Complete, total = t.Total, xs = t.Xs,
                 members = t.Members.Select(m => new
                 {

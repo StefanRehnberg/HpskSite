@@ -79,6 +79,11 @@
                     <select class="form-select" id="ntKind"><option value="">Välj lagtävling...</option></select>
                     <div class="form-text" id="ntKindInfo"></div>
                 </div>
+                <div id="ntNameArea" class="mb-3" style="display:none;">
+                    <label for="ntName" class="form-label">Lagets namn</label>
+                    <input type="text" class="form-control" id="ntName" maxlength="60" autocomplete="off">
+                    <div class="form-text">Förslaget går att ändra. Två lag från samma förening kan inte heta lika.</div>
+                </div>
                 <div id="ntShooterArea" style="display:none;">
                     <label class="form-label">Anmälda skyttar från vald förening</label>
                     <div id="ntShooterHost"></div>
@@ -106,6 +111,11 @@
             <div class="modal-body">
                 <input type="hidden" id="ntEditTeamId">
                 <div class="mb-2"><span class="form-label">Lagtävling: <strong id="ntEditKindLabel"></strong></span> <span class="form-text ms-2" id="ntEditKindInfo"></span></div>
+                <div class="mb-3">
+                    <label for="ntEditName" class="form-label">Lagets namn</label>
+                    <input type="text" class="form-control" id="ntEditName" maxlength="60" autocomplete="off">
+                    <div class="form-text">Töm fältet för att använda förslaget. Två lag från samma förening kan inte heta lika.</div>
+                </div>
                 <div id="ntEditShooterHost"></div>
                 <div class="form-text mt-1" id="ntEditCountInfo"></div>
                 <div id="ntEditError" class="alert alert-danger d-none mt-3"></div>
@@ -284,6 +294,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     createEl.addEventListener('show.bs.modal', async () => {
         sel.create.members.clear(); sel.create.spares.clear(); shooters = [];
+        nameTouched = false; $('ntName').value = '';
         $('ntCreateError').classList.add('d-none');
         $('ntShooterArea').style.display = 'none'; $('ntDamInfo').classList.add('d-none'); $('ntKindInfo').textContent = '';
         initDropdowns();
@@ -313,6 +324,17 @@ document.addEventListener('DOMContentLoaded', function () {
         : c === 'pending' ? '<span class="badge bg-warning text-dark">Väntar</span>'
         : '<span class="badge bg-secondary">Ej skjutit</span>';
 
+    // Lagets namn: förslaget "Förening Lag X" fylls i och följer val av förening och lagtävling tills användaren skrivit något eget.
+    let nameTouched = false;
+    $('ntName').addEventListener('input', () => { nameTouched = $('ntName').value.trim() !== ''; });
+    function syncCreateName(kind) {
+        const show = !!(kind && kind.named && clubSel.value);
+        $('ntNameArea').style.display = show ? 'block' : 'none';
+        if (!show || nameTouched) return;
+        const o = clubSel.selectedOptions[0];
+        $('ntName').value = o ? `${o.textContent} ${kind.label}` : '';
+    }
+
     // mode = 'create' | 'edit'. Värden ur valet av lagtävling; en skytt som redan ingår i ett annat lag i vapengruppen kan inte väljas.
     function renderShooters(mode) {
         const isEdit = mode === 'edit';
@@ -325,6 +347,7 @@ document.addEventListener('DOMContentLoaded', function () {
             info.textContent = kind ? (kind.named ? `${kind.coreMembers} ordinarie + upp till ${kind.maxSpares} reserver, alla i vapengrupp ${kind.weaponGroup}.` : '') : '';
             dam.classList.toggle('d-none', !(kind && !kind.named));
             area.style.display = kind && kind.named && clubSel.value ? 'block' : 'none';
+            syncCreateName(kind);
             if (!kind || !kind.named) { updateCount(mode); return; }
         }
         const rows = shooters.map(sh => ({ sh, start: sh.starts.find(x => x.weaponGroup === kind.weaponGroup) })).filter(r => r.start);
@@ -390,7 +413,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const s = sel.create;
         const btn = $('ntCreateBtn'); btn.disabled = true;
         try {
-            const d = await post(`${API}/CreateTeam`, { nationalId, clubId: club, teamKind: kind.key, memberIds: [...s.members], spareIds: [...s.spares] });
+            const d = await post(`${API}/CreateTeam`, { nationalId, clubId: club, teamKind: kind.key, teamName: kind.named && nameTouched ? $('ntName').value.trim() : '', memberIds: [...s.members], spareIds: [...s.spares] });
             if (!d.success) { showError('ntCreateError', d.message || 'Kunde inte skapa laget.'); return; }
             bs(createEl).hide();
             showListMessage(d.message, true);
@@ -409,6 +432,7 @@ document.addEventListener('DOMContentLoaded', function () {
         $('ntEditKindLabel').textContent = k.label;
         $('ntEditKindInfo').textContent = `(${k.coreMembers} ordinarie + upp till ${k.maxSpares} reserver)`;
         $('ntEditError').classList.add('d-none');
+        $('ntEditName').value = t.teamName; $('ntEditName').placeholder = t.defaultName;
         sel.edit.members = new Set(t.members.map(m => m.memberId));
         sel.edit.spares = new Set(t.members.filter(m => m.isSpare).map(m => m.memberId));
         bs(main).hide();
@@ -418,13 +442,15 @@ document.addEventListener('DOMContentLoaded', function () {
         shooters = d.success ? d.shooters : [];
         renderShooters('edit');
     }
+    // Samma som förslaget (eller tomt) betyder "inget eget namn".
+    function ntEditNameValue() { const v = $('ntEditName').value.trim(); return v === editTeam.defaultName ? '' : v; }
     function closeEdit() { bs(editEl).hide(); setTimeout(() => bs(main).show(), 200); }
     $('ntEditClose').addEventListener('click', closeEdit);
     $('ntEditCancel').addEventListener('click', closeEdit);
     $('ntEditSave').addEventListener('click', async () => {
         const btn = $('ntEditSave'); btn.disabled = true; $('ntEditError').classList.add('d-none');
         try {
-            const d = await post(`${API}/UpdateTeam`, { teamId: parseInt($('ntEditTeamId').value), memberIds: [...sel.edit.members], spareIds: [...sel.edit.spares] });
+            const d = await post(`${API}/UpdateTeam`, { teamId: parseInt($('ntEditTeamId').value), teamName: ntEditNameValue(), memberIds: [...sel.edit.members], spareIds: [...sel.edit.spares] });
             if (!d.success) { showError('ntEditError', d.message || 'Kunde inte spara.'); return; }
             closeEdit();
             setTimeout(() => showListMessage(d.message, true), 300);
