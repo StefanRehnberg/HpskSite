@@ -21,7 +21,8 @@ namespace HpskSite.Tests
             Assert.Contains("Anmälan är öppen", open.Meta);
             Assert.Contains("2027", open.Meta);
             Assert.Contains("Anmälan är stängd", NationalHostRows.ListingLine(Info("Open", new DateTime(2027, 1, 1)), new DateTime(2027, 2, 1)).Meta);
-            Assert.Contains("Slutresultatet är publicerat", NationalHostRows.ListingLine(Info("Published"), new DateTime(2027, 5, 15)).Meta);
+            Assert.Contains("Resultaten är publicerade", NationalHostRows.ListingLine(Info("Open", new DateTime(2027, 4, 1)), new DateTime(2027, 5, 1)).Meta);   // dagen efter periodens sista dag
+            Assert.DoesNotContain("Resultaten är publicerade", NationalHostRows.ListingLine(Info("Open", new DateTime(2027, 4, 1)), new DateTime(2027, 4, 30)).Meta);
         }
 
         [SqlFact]

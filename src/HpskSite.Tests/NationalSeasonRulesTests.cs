@@ -56,13 +56,12 @@ namespace HpskSite.Tests
         {
             var now = new DateTime(2027, 7, 1);
             Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Open"), "Closed", false, now));       // Stängd sätts inte för hand: anmälan stänger av sig själv
-            Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Draft"), "Published", false, now));   // öppna först
-            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Open"), "Published", false, now));       // publicera direkt, inget datum styr
-            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Open"), "Published", false, new DateTime(2027, 1, 1)));
-            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Closed"), "Published", false, now));     // en äldre rad med läget Stängd
-            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Published"), "Open", false, now));       // ta tillbaka publiceringen
-            Assert.True(NationalListRows.IsPublished("Published"));
-            Assert.False(NationalListRows.IsPublished("Open"));
+            var why = NationalSeasonRules.CanChangeStatus(Season("Open"), "Published", false, now);              // publiceras av sig själv, inte för hand
+            Assert.NotNull(why);
+            Assert.Contains("av sig själva", why);
+            Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Draft"), "Published", false, now));
+            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Published"), "Open", false, now));          // en äldre rad kan öppnas igen
+            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Closed"), "Open", false, now));
             Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Open"), "Draft", false, now));
             Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Open"), "Draft", true, now));         // anmälda finns
             Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Open"), "Open", false, now));         // samma läge

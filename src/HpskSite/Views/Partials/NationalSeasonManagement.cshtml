@@ -192,9 +192,10 @@
         let html = '<div id="nsProps">'
             + row('name', 'Namn', esc(s.name))
             + row('address', 'Adress', '<code class="text-break">' + esc(s.address) + '</code>')
-            + row('status', 'Läge', '<span class="badge text-bg-' + badgeCls + '" id="nsStatus">' + esc(s.statusLabel) + '</span> ' + (s.registrationClosed ? '<span class="text-muted small">Anmälan har stängt (sista anmälningsdagen har passerat)</span>' : '<span class="text-muted small d-none d-md-inline">(Utkast · Öppen · Publicerad)</span>'))
+            + row('status', 'Läge', '<span class="badge text-bg-' + badgeCls + '" id="nsStatus">' + esc(s.statusLabel) + '</span> ' + (s.registrationClosed ? '<span class="text-muted small">Anmälan har stängt (sista anmälningsdagen har passerat)</span>' : '<span class="text-muted small d-none d-md-inline">(Utkast · Öppen)</span>'))
             + row('period', 'Period', s.periodText ? esc(s.periodText) : unset('Ej satt'))
             + row('registrationClosesOn', 'Förbundets sista anmälningsdag', s.registrationClosesText ? esc(s.registrationClosesText) : unset('Ej satt'))
+            + row('resultsPublic', 'Resultaten blir publika', s.resultsPublic ? 'Nu (tävlingsperioden är över)' : s.publicFromText ? 'Av sig själva ' + esc(s.publicFromText) + ', dagen efter sista tävlingsdagen' : unset('När perioden är satt'))
             + row('feeAmount', 'Avgift för individuell start', kr(s.feePerStart))
             + row('feeTeam', 'Avgift för lagstart', kr(s.feePerTeam))
             + row('mirrors', 'Speglar som ska skickas in', s.rulesReady

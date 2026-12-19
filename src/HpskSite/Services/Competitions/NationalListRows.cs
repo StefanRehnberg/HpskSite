@@ -20,10 +20,13 @@ namespace HpskSite.Services.Competitions
         private sealed class EntryClubRow { public int MemberId { get; set; } public int RepresentedClubId { get; set; } }
 
         /// <summary>
-        /// Resultaten är publika när sajtadmin har publicerat året (läget Publicerad). Ingen dag styr det: förbundets tid att publicera går
-        /// inte att veta i förväg. Läget läses vid varje anrop, så ingen flagga ett svep sätter kan hålla tillbaka eller släppa något.
+        /// Resultaten är publika när tävlingsperioden är över: dagen efter periodens sista dag (Stefan 2026-12-19: "efter sista tävlingsdagen är
+        /// resultaten publika"). Bara godkända kort ingår i listan, så det finns inget publiceringssteg att komma ihåg. Räknas ur datumet vid läsning,
+        /// aldrig ur en flagga ett svep sätter. Ett år i utkast, eller utan satt periodslut, är aldrig publikt. Läget Publicerad (äldre rader) räknas som publikt.
         /// </summary>
-        public static bool IsPublished(string? status) => status == NationalSeasonRules.Published;
+        public static bool IsPublished(NationalCompetitionInfo n, DateTime now) =>
+            n.Status == NationalSeasonRules.Published
+            || (n.Status != NationalSeasonRules.Draft && n.PeriodEnd is DateTime end && now.Date > end.Date);
 
         /// <summary>
         /// Vid lika poäng och lika innertior: återräkning från sista serien till första (som <c>SeriesCountBackComparer</c> i vanliga

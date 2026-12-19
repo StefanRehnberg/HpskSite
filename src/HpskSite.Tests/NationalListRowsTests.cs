@@ -17,11 +17,16 @@ namespace HpskSite.Tests
             new(member, cls, 1, total, xs, 0, new[] { total }, 0);
 
         [Fact]
-        public void Publicering_galler_bara_lagets_publicerad_inget_datum()
+        public void Resultaten_ar_publika_dagen_efter_periodens_sista_dag_aldrig_i_utkast()
         {
-            Assert.True(NationalListRows.IsPublished("Published"));
-            foreach (var s in new[] { "Draft", "Open", "Closed", "", null })
-                Assert.False(NationalListRows.IsPublished(s));
+            NationalCompetitionInfo Year(string status, DateTime? end) => new() { Status = status, PeriodStart = new DateTime(2027, 4, 24), PeriodEnd = end };
+            var end = new DateTime(2027, 6, 6);
+            Assert.False(NationalListRows.IsPublished(Year("Open", end), new DateTime(2027, 6, 6, 23, 59, 59)));   // sista dagen: ännu inte
+            Assert.True(NationalListRows.IsPublished(Year("Open", end), new DateTime(2027, 6, 7, 0, 0, 0)));      // dagen efter
+            Assert.True(NationalListRows.IsPublished(Year("Open", end), new DateTime(2028, 1, 1)));
+            Assert.False(NationalListRows.IsPublished(Year("Open", null), new DateTime(2099, 1, 1)));              // periodslut saknas
+            Assert.False(NationalListRows.IsPublished(Year("Draft", end), new DateTime(2099, 1, 1)));              // utkast är aldrig publikt
+            Assert.True(NationalListRows.IsPublished(Year("Published", end), new DateTime(2027, 1, 1)));           // äldre rad
         }
 
         [Fact]

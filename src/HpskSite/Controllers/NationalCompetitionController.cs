@@ -149,7 +149,7 @@ namespace HpskSite.Controllers
             string D(DateTime x) => x.ToString("d MMMM", sv);
             var period = n.PeriodStart is DateTime s && n.PeriodEnd is DateTime e ? $"{D(s)} – {D(e)} {e.Year}" : "";
             var open = n.Status == "Open" && (n.RegistrationClosesAt == null || DateTime.Now <= n.RegistrationClosesAt);
-            var published = NationalListRows.IsPublished(n.Status);
+            var published = NationalListRows.IsPublished(n, DateTime.Now);
             var (status, kind) = published && n.Status != "Open" ? ("Resultat", "done") : open ? ("Anmälan öppen", "open") : ("Anmälan stängd", "closed");
             var facts = open && n.RegistrationClosesAt is DateTime c ? $"Förbundets sista anmälningsdag {D(c)}" : "";
             return (status, kind, period, facts);
@@ -221,7 +221,7 @@ namespace HpskSite.Controllers
             ViewData["NationalDisciplineName"] = d.Name;
             // Master.cshtml kräver en IPublishedContent som modell (som SM-sidorna); sidans egna data ligger i ViewData.
             ViewData["National"] = new NationalPageModel(national, d, memberId > 0, open, notice, MyClubs(memberId), hosts,
-                sum?.Entries ?? 0, sum?.Clubs ?? 0, NationalListRows.IsPublished(national.Status), MyStartsOf(national, memberId));
+                sum?.Entries ?? 0, sum?.Clubs ?? 0, NationalListRows.IsPublished(national, DateTime.Now), MyStartsOf(national, memberId));
             return View(view, root);
         }
 
@@ -298,7 +298,7 @@ namespace HpskSite.Controllers
         private sealed record CachedList(List<NationalListRow> Rows, DateTime At);
 
         /// <summary>
-        /// Den nationella listan (steg 5). Publik först när året är publicerat (läget Publicerad);
+        /// Den nationella listan (steg 5). Publik först när tävlingsperioden är över (dagen efter periodens sista dag);
         /// före det ser bara sajtadmin den, märkt som förhandsvisning. Utan <c>klass</c>: klasserna med antal. Med <c>klass</c>: en sida av listan
         /// (sök på namn eller klubb med <c>q</c>). Inloggad får dessutom sina egna placeringar (<c>mine</c>). Svaret bär <c>updated</c>:
         /// när listan räknades (den cachas i 60 s).
@@ -308,7 +308,7 @@ namespace HpskSite.Controllers
         public async Task<IActionResult> Results(int year, string gren, string? klass = null, string? q = null, int skip = 0)
         {
             if (!Resolve(year, gren, out _, out var national, out _, out var early) || national == null) return early ?? NotFound();
-            var published = NationalListRows.IsPublished(national.Status);
+            var published = NationalListRows.IsPublished(national, DateTime.Now);
             var preview = false;
             if (!published)
             {
@@ -387,7 +387,7 @@ namespace HpskSite.Controllers
         private sealed record CachedTeams(NationalTeamTables Tables, DateTime At, IReadOnlyDictionary<int, string> CustomNames);
 
         /// <summary>
-        /// Lagresultaten (steg 5, tavla 11): en tabell per lagtävling (Lag A, B, C, Lag C – Dam, Lägre klasser). Publik först när året är publicerat, som den nationella
+        /// Lagresultaten (steg 5, tavla 11): en tabell per lagtävling (Lag A, B, C, Lag C – Dam, Lägre klasser). Publik först när tävlingsperioden är över, som den nationella
         /// listan (sajtadmin ser en förhandsvisning). Lagets resultat räknas ur skyttarnas godkända kort (<see cref="NationalTeamResults"/>); ofullständiga lag visas utan placering.
         /// Vi rapporterar, vi bedömer inget: listan är inofficiell.
         /// </summary>
@@ -396,7 +396,7 @@ namespace HpskSite.Controllers
         public async Task<IActionResult> TeamResults(int year, string gren)
         {
             if (!Resolve(year, gren, out _, out var national, out _, out var early) || national == null) return early ?? NotFound();
-            var published = NationalListRows.IsPublished(national.Status);
+            var published = NationalListRows.IsPublished(national, DateTime.Now);
             var preview = false;
             if (!published)
             {

@@ -59,10 +59,10 @@ namespace HpskSite.Services.Competitions
         }
 
         /// <summary>
-        /// Tillåtna lägesbyten. Utkast → Öppen → Publicerad, och ett steg tillbaka; tillbaka till utkast bara utan anmälda
-        /// (<paramref name="hasEntries"/>), annars försvinner sidan för dem som anmält sig. Anmälan stänger av sig själv på förbundets sista
-        /// anmälningsdag, så läget Stängd sätts inte längre för hand (en äldre rad kan ha det och behandlas som Öppen). Resultaten blir
-        /// publika när sajtadmin trycker Publicera: förbundets tid att publicera går inte att veta i förväg, så inget datum styr det.
+        /// Tillåtna lägesbyten: Utkast ↔ Öppen. Tillbaka till utkast bara utan anmälda (<paramref name="hasEntries"/>), annars försvinner sidan för
+        /// dem som anmält sig. Anmälan stänger av sig själv på förbundets sista anmälningsdag, och resultaten blir publika av sig själva dagen
+        /// efter periodens sista dag (<see cref="NationalListRows.IsPublished"/>), så varken Stängd eller Publicerad sätts för hand. En äldre
+        /// rad med något av dem kan öppnas igen.
         /// </summary>
         public static string? CanChangeStatus(NationalCompetitionInfo n, string to, bool hasEntries, DateTime now)
         {
@@ -71,7 +71,7 @@ namespace HpskSite.Services.Competitions
             switch (to)
             {
                 case Open:
-                    if (n.Status == Published) return null;   // "Ta tillbaka publiceringen": resultaten döljs igen, anmälan följer sista dagen
+                    if (n.Status == Published) return null;   // en äldre rad med läget Publicerad kan öppnas igen
                     var miss = MissingToOpen(n);
                     if (miss.Count > 0) return "Fyll först i: " + string.Join(", ", miss) + ".";
                     // Utan regler (serier, åldrar) kan klubbens tävling inte skapas: skytten får "saknar regler" i stället för en anmälan.
@@ -81,7 +81,7 @@ namespace HpskSite.Services.Competitions
                 case Closed:
                     return "Anmälan stänger av sig själv på sista anmälningsdagen.";
                 case Published:
-                    return n.Status is Open or Closed ? null : "Öppna anmälan först.";
+                    return "Resultaten blir publika av sig själva när tävlingsperioden är över.";
                 case Draft:
                     return hasEntries ? "Det finns anmälda skyttar — året kan inte göras till utkast." : null;
                 default:

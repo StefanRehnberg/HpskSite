@@ -78,7 +78,9 @@ namespace HpskSite.Controllers
                 entries = s.Entries, hostsClaimed = s.HostsClaimed, hostsWithCompetition = s.HostsWithCompetition,
                 previousYear,
                 // Bara de lägesbyten som just nu går att göra, med skälet när något inte går (visas som hjälptext, aldrig tyst).
-                transitions = new[] { NationalSeasonRules.Open, NationalSeasonRules.Published, NationalSeasonRules.Draft }
+                resultsPublic = NationalListRows.IsPublished(n, now),
+                publicFromText = n.PeriodEnd is DateTime pe ? pe.AddDays(1).ToString("d MMMM yyyy", Sv) : null,
+                transitions = new[] { NationalSeasonRules.Open, NationalSeasonRules.Draft }
                     .Where(t => t != n.Status)
                     .Select(t => new { to = t, label = TransitionLabel(n.Status, t), blocked = Why(t) })
                     .ToList()
@@ -87,7 +89,7 @@ namespace HpskSite.Controllers
 
         private static string TransitionLabel(string from, string to) => to switch
         {
-            NationalSeasonRules.Open => from == NationalSeasonRules.Published ? "Ta tillbaka publiceringen" : from == NationalSeasonRules.Closed ? "Öppna anmälan igen" : "Öppna anmälan",
+            NationalSeasonRules.Open => from is NationalSeasonRules.Closed or NationalSeasonRules.Published ? "Öppna anmälan igen" : "Öppna anmälan",
             NationalSeasonRules.Closed => "Stäng anmälan",
             NationalSeasonRules.Published => "Publicera resultaten",
             _ => "Tillbaka till utkast"
