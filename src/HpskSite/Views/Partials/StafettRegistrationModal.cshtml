@@ -15,36 +15,39 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
             </div>
             <div class="modal-body">
-                <ul class="nav nav-tabs" role="tablist">
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#stafettTeamsListTab" type="button" role="tab">
-                            <i class="bi bi-list-ul me-1"></i>Stafettlag
-                        </button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#createStafettTab" type="button" role="tab">
-                            <i class="bi bi-plus-circle me-1"></i>Skapa stafettlag
-                        </button>
-                    </li>
-                </ul>
-
-                <div class="tab-content pt-3">
-                    @* ====== Tab 1: Existing Stafett Teams ====== *@
-                    <div class="tab-pane fade show active" id="stafettTeamsListTab" role="tabpanel">
-                        <div id="existingStafettTeamsList">
-                            <div class="text-center py-3">
-                                <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
-                                <span class="ms-2">Laddar stafettlag...</span>
-                            </div>
-                        </div>
-                        <div id="stafettTeamsListMessage" class="d-none mt-2"></div>
+                @* Betalningen för stafettlaget som nyss skapats ligger överst i listan: Skapa stafettlag-modalen är då stängd. *@
+                <div id="stafettPaymentPanel"></div>
+                <div class="d-flex justify-content-end mb-3">
+                    <button type="button" class="btn btn-success" id="openCreateStafettBtn">
+                        <i class="bi bi-plus-circle me-1"></i>Skapa stafettlag
+                    </button>
+                </div>
+                <div id="stafettTeamsListMessage" class="d-none mb-2"></div>
+                <div id="existingStafettTeamsList">
+                    <div class="text-center py-3">
+                        <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                        <span class="ms-2">Laddar stafettlag...</span>
                     </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Stäng</button>
+            </div>
+        </div>
+    </div>
+</div>
 
-                    @* ====== Tab 2: Create Stafett Team ====== *@
-                    <div class="tab-pane fade" id="createStafettTab" role="tabpanel">
-                        @* Payment options for the relay team just created land HERE, above a freshly
-                           cleared form - they used to replace the whole tab (SM rehearsal 2026-08-03). *@
-                        <div id="stafettPaymentPanel"></div>
+@* ====== Skapa stafettlag: modal ovanpå Stafettanmälan (knappen "Skapa stafettlag" i listan) ====== *@
+<div class="modal fade" id="createStafettModal" tabindex="-1" aria-labelledby="createStafettModalLabel" aria-hidden="true" style="z-index:1080">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="createStafettModalLabel">
+                    <i class="bi bi-plus-circle me-2"></i>Skapa stafettlag
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body" id="createStafettTab">
                         <div class="row mb-3">
                             <div class="col-md-6">
                                 <label for="stafettRegionSelect" class="form-label">Krets</label>
@@ -100,15 +103,12 @@
 
                         <div id="createStafettError" class="alert alert-danger d-none mt-3"></div>
                         <div id="createStafettSuccess" class="alert alert-success d-none mt-3"></div>
-
-                        <button type="button" class="btn btn-primary w-100 mt-3" id="createStafettBtn">
-                            <i class="bi bi-people-fill me-1"></i>Skapa stafettlag
-                        </button>
-                    </div>
-                </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Stäng</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Avbryt</button>
+                <button type="button" class="btn btn-primary" id="createStafettBtn">
+                    <i class="bi bi-people-fill me-1"></i>Skapa stafettlag
+                </button>
             </div>
         </div>
     </div>
@@ -311,7 +311,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let stafettSuccessTimer = null;
     function stafettClearAllAlerts() {
         if (stafettSuccessTimer) { clearTimeout(stafettSuccessTimer); stafettSuccessTimer = null; }
-        document.querySelectorAll('#stafettRegistrationModal .alert, #stafettTeamsListMessage').forEach(el => {
+        document.querySelectorAll('#stafettRegistrationModal .alert, #createStafettModal .alert, #stafettTeamsListMessage').forEach(el => {
             el.classList.add('d-none');
             el.textContent = '';
         });
@@ -324,36 +324,47 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const stafettModal = document.getElementById('stafettRegistrationModal');
-    const stafettCreateTabEl = document.getElementById('createStafettTab');
-    const stafettCreateTabOriginalHtml = stafettCreateTabEl.innerHTML;
+    const stafettCreateModalEl = document.getElementById('createStafettModal');
 
     stafettModal.addEventListener('show.bs.modal', () => {
-        // Restore create tab if it was replaced by payment options
-        if (!document.getElementById('createStafettBtn')) {
-            stafettCreateTabEl.innerHTML = stafettCreateTabOriginalHtml;
-            stafettRebindCreateTab();
-        }
+        stafettClearPaymentPanel();
+        stafettClearAllAlerts();
+        stafettLoadTeamClasses();
+        stafettLoadExistingTeams();
+    });
+
+    // "Skapa stafettlag" är en modal OVANPÅ listan (samma stapling som Laganmälan).
+    document.getElementById('openCreateStafettBtn').addEventListener('click', () => {
+        bootstrap.Modal.getOrCreateInstance(stafettCreateModalEl).show();
+    });
+
+    stafettCreateModalEl.addEventListener('show.bs.modal', () => {
+        // Always start from a pristine form so a reopen never shows stale data.
         stafettSelectedMembers.clear();
         stafettClubMembers = [];
         document.getElementById('stafettMemberSelectionArea').style.display = 'none';
         document.getElementById('stafettMembersTableBody').innerHTML = '';
-        // ...and the rest of the form + any leftover payment panel, so a reopen is always pristine.
-        const stfNameOnOpen = document.getElementById('stafettTeamName');
-        if (stfNameOnOpen) stfNameOnOpen.value = '';
-        const stfClassOnOpen = document.getElementById('stafettClassSelect');
-        if (stfClassOnOpen) stfClassOnOpen.value = '';
-        const stfInfoOnOpen = document.getElementById('stafettClassInfo');
-        if (stfInfoOnOpen) stfInfoOnOpen.textContent = '';
-        stafettClearPaymentPanel();
+        document.getElementById('stafettTeamName').value = '';
+        document.getElementById('stafettClassSelect').value = '';
+        document.getElementById('stafettClassInfo').textContent = '';
+        stafettClearValidation();
         stafettClearAllAlerts();
         stafettInitDropdowns();
-        stafettLoadTeamClasses();
-        stafettLoadExistingTeams();
+        stafettUpdateMemberCountInfo();
         if (stafettClubSelect.value) stafettOnClubChanged();
     });
-
-    stafettModal.querySelectorAll('[data-bs-toggle="tab"]').forEach(tab => {
-        tab.addEventListener('show.bs.tab', stafettClearAllAlerts);
+    stafettCreateModalEl.addEventListener('shown.bs.modal', () => {
+        // Bootstrap lägger bakgrunden på samma nivå som modalen under; lyft den över stafettlistan.
+        const backdrops = document.querySelectorAll('.modal-backdrop');
+        const newest = backdrops[backdrops.length - 1];
+        if (newest) newest.style.zIndex = '1075';
+    });
+    stafettCreateModalEl.addEventListener('hidden.bs.modal', () => {
+        // Bootstrap släpper sidans rullningslås när den översta modalen stängs; listan är kvar.
+        if (stafettModal.classList.contains('show')) {
+            document.body.classList.add('modal-open');
+            document.body.style.overflow = 'hidden';
+        }
     });
 
     async function stafettLoadTeamClasses() {
@@ -611,11 +622,13 @@ document.addEventListener('DOMContentLoaded', function() {
             const data = await resp.json();
             if (data.success) {
                 const savedName = document.getElementById('stafettTeamName').value.trim();
-                stafettShowSuccessAlert(successEl, data.message);
-                await stafettClearCreateForm();
                 btn.disabled = false;
+                bootstrap.Modal.getOrCreateInstance(stafettCreateModalEl).hide();
+                const listMsg = document.getElementById('stafettTeamsListMessage');
+                listMsg.className = 'alert alert-success mb-2';
+                stafettShowSuccessAlert(listMsg, data.message);
                 stafettLoadExistingTeams();
-                // Payment options ride above the (now empty) form - see stafettShowPaymentOptions.
+                // Payment options ride at the top of the relay list - see stafettShowPaymentOptions.
                 // Den nya modellen visar betalsteget även utan Swish (bankgiro, eller "faktureras klubben").
                 if ((stafettHasSwish || window.HpskFees) && data.teamId) {
                     stafettShowPaymentOptions(data.teamId, savedName);
@@ -639,7 +652,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const relayTeams = (data.teams || []).filter(t => t.isRelay);
 
             if (!data.success || !relayTeams.length) {
-                container.innerHTML = '<div class="text-muted text-center py-3">Inga stafettlag skapade ännu.</div>';
+                container.innerHTML = '<div class="text-muted text-center py-3">Inga stafettlag ännu. Klicka på Skapa stafettlag.</div>';
                 return;
             }
 
@@ -671,21 +684,44 @@ document.addEventListener('DOMContentLoaded', function() {
                         });
                     }
 
-                    // Only those who may manage this club's teams see edit/delete; others see
-                    // the stafett team read-only. Edit additionally requires Springskytte.
+                    // Only those who may manage this club's teams see actions; others see the stafett team
+                    // read-only. Ändra additionally requires Springskytte.
                     const stafettCanManage = stafettCanManageTeam(team);
-                    const stafettEditBtn = (stafettCanManage && stafettIsSpringskytteComp) ? `
-                            <button class="btn btn-outline-primary btn-sm me-1 stafett-edit-team-btn" data-team-id="${team.id}" data-team-name="${team.teamName.replace(/"/g, '&quot;')}" data-team-class="${team.teamClass}" data-club-id="${team.clubId}" title="Redigera deltagare">
-                                <i class="bi bi-pencil"></i>
-                            </button>` : '';
-                    const stafettDeleteBtn = stafettCanManage ? `
-                            <button class="btn btn-outline-danger btn-sm stafett-delete-team-btn" data-team-id="${team.id}" data-team-name="${team.teamName.replace(/"/g, '&quot;')}" title="Ta bort">
-                                <i class="bi bi-trash"></i>
-                            </button>` : '';
+                    const stafettNameAttr = team.teamName.replace(/"/g, '&quot;');
+                    // Två val (Springskytte: Ändra + Ta bort) = Åtgärder-meny. Ett enda val är en knapp.
+                    let stafettActions = '';
+                    if (stafettCanManage && stafettIsSpringskytteComp) {
+                        stafettActions = `
+                            <div class="dropdown">
+                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
+                                        data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'
+                                        aria-expanded="false" title="Åtgärder för ${stafettNameAttr}">
+                                    <i class="bi bi-sliders me-2"></i>Åtgärder
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end">
+                                    <li>
+                                        <button class="dropdown-item stafett-edit-team-btn" type="button" data-team-id="${team.id}" data-team-name="${stafettNameAttr}" data-team-class="${team.teamClass}" data-club-id="${team.clubId}">
+                                            <i class="bi bi-pencil me-2 text-primary"></i>Ändra laget
+                                        </button>
+                                    </li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li>
+                                        <button class="dropdown-item text-danger stafett-delete-team-btn" type="button" data-team-id="${team.id}" data-team-name="${stafettNameAttr}">
+                                            <i class="bi bi-trash me-2"></i>Ta bort laget
+                                        </button>
+                                    </li>
+                                </ul>
+                            </div>`;
+                    } else if (stafettCanManage) {
+                        stafettActions = `
+                            <button class="btn btn-outline-danger btn-sm stafett-delete-team-btn" type="button" data-team-id="${team.id}" data-team-name="${stafettNameAttr}">
+                                <i class="bi bi-trash me-1"></i>Ta bort laget
+                            </button>`;
+                    }
 
                     html += `</div></div><div class="d-flex flex-column align-items-end">
                         <span class="badge bg-info mb-2">${memberCount}/${maxTotal}</span>
-                        <div>${stafettEditBtn}${stafettDeleteBtn}</div>
+                        <div>${stafettActions}</div>
                     </div></div></div></div>`;
                 });
             }

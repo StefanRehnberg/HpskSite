@@ -16,37 +16,39 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
             </div>
             <div class="modal-body">
-                <ul class="nav nav-tabs" role="tablist">
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#teamsListTab" type="button" role="tab">
-                            <i class="bi bi-list-ul me-1"></i>Lag
-                        </button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#createTeamTab" type="button" role="tab">
-                            <i class="bi bi-plus-circle me-1"></i>Skapa lag
-                        </button>
-                    </li>
-                </ul>
-
-                <div class="tab-content pt-3">
-                    @* ====== Tab 1: Existing Teams ====== *@
-                    <div class="tab-pane fade show active" id="teamsListTab" role="tabpanel">
-                        <div id="existingTeamsList">
-                            <div class="text-center py-3">
-                                <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
-                                <span class="ms-2">Laddar lag...</span>
-                            </div>
-                        </div>
-                        <div id="teamsListMessage" class="d-none mt-2"></div>
+                @* Betalningen för laget som nyss skapats ligger överst i listan: Skapa lag-modalen är då stängd. *@
+                <div id="teamPaymentPanel"></div>
+                <div class="d-flex justify-content-end mb-3">
+                    <button type="button" class="btn btn-success" id="openCreateTeamBtn">
+                        <i class="bi bi-plus-circle me-1"></i>Skapa lag
+                    </button>
+                </div>
+                <div id="teamsListMessage" class="d-none mb-2"></div>
+                <div id="existingTeamsList">
+                    <div class="text-center py-3">
+                        <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                        <span class="ms-2">Laddar lag...</span>
                     </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Stäng</button>
+            </div>
+        </div>
+    </div>
+</div>
 
-                    @* ====== Tab 2: Create Team ====== *@
-                    <div class="tab-pane fade" id="createTeamTab" role="tabpanel">
-                        @* Payment options for the team just created land HERE, above a freshly cleared
-                           form — they used to replace the whole tab, which left the form unusable until
-                           the modal was closed and reopened (SM rehearsal 2026-08-03). *@
-                        <div id="teamPaymentPanel"></div>
+@* ====== Skapa lag: modal ovanpå Laganmälan (knappen "Skapa lag" i laglistan) ====== *@
+<div class="modal fade" id="createTeamModal" tabindex="-1" aria-labelledby="createTeamModalLabel" aria-hidden="true" style="z-index:1080">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="createTeamModalLabel">
+                    <i class="bi bi-plus-circle me-2"></i>Skapa lag
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body" id="createTeamTab">
                         <div class="row mb-3">
                             <div class="col-md-6">
                                 <label for="teamRegionSelect" class="form-label">Krets</label>
@@ -103,15 +105,12 @@
 
                         <div id="createTeamError" class="alert alert-danger d-none mt-3"></div>
                         <div id="createTeamSuccess" class="alert alert-success d-none mt-3"></div>
-
-                        <button type="button" class="btn btn-primary w-100 mt-3" id="createTeamBtn">
-                            <i class="bi bi-people-fill me-1"></i>Skapa lag
-                        </button>
-                    </div>
-                </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Stäng</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Avbryt</button>
+                <button type="button" class="btn btn-primary" id="createTeamBtn">
+                    <i class="bi bi-people-fill me-1"></i>Skapa lag
+                </button>
             </div>
         </div>
     </div>
@@ -327,7 +326,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let successTimer = null;
     function clearAllAlerts() {
         if (successTimer) { clearTimeout(successTimer); successTimer = null; }
-        document.querySelectorAll('#teamRegistrationModal .alert, #teamsListMessage').forEach(el => {
+        document.querySelectorAll('#teamRegistrationModal .alert, #createTeamModal .alert, #teamsListMessage').forEach(el => {
             el.classList.add('d-none');
             el.textContent = '';
         });
@@ -340,38 +339,50 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const modal = document.getElementById('teamRegistrationModal');
-    const createTabEl = document.getElementById('createTeamTab');
-    const createTabOriginalHtml = createTabEl.innerHTML;
+    const createModalEl = document.getElementById('createTeamModal');
 
+    // Laglistan (Laganmälan) öppnas tom på det som hör till Skapa lag: formuläret nollställs när
+    // Skapa lag-modalen öppnas, inte här.
     modal.addEventListener('show.bs.modal', () => {
-        // Restore create tab if it was replaced by payment options
-        if (!document.getElementById('createTeamBtn')) {
-            createTabEl.innerHTML = createTabOriginalHtml;
-            rebindCreateTab();
-        }
-        // Always reset member state to avoid stale data
+        clearTeamPaymentPanel();
+        clearAllAlerts();
+        loadTeamClasses();
+        loadExistingTeams();
+    });
+
+    // "Skapa lag" är en modal OVANPÅ laglistan (samma stapling som varningsdialogen och Redigera lag).
+    document.getElementById('openCreateTeamBtn').addEventListener('click', () => {
+        bootstrap.Modal.getOrCreateInstance(createModalEl).show();
+    });
+
+    createModalEl.addEventListener('show.bs.modal', () => {
+        // Always start from a pristine form so a reopen never shows stale data.
         selectedMembers.clear();
         selectedSpare = null;
         allRegisteredMembers = [];
         document.getElementById('memberSelectionArea').style.display = 'none';
         document.getElementById('membersTableBody').innerHTML = '';
-        // …and the rest of the form + any leftover payment panel, so a reopen is always pristine.
-        const nameOnOpen = document.getElementById('teamName');
-        if (nameOnOpen) nameOnOpen.value = '';
-        const classOnOpen = document.getElementById('teamClassSelect');
-        if (classOnOpen) classOnOpen.value = '';
-        const infoOnOpen = document.getElementById('teamClassInfo');
-        if (infoOnOpen) infoOnOpen.textContent = '';
-        clearTeamPaymentPanel();
+        document.getElementById('teamName').value = '';
+        document.getElementById('teamClassSelect').value = '';
+        document.getElementById('teamClassInfo').textContent = '';
+        clearValidation();
         clearAllAlerts();
         initDropdowns();
-        loadTeamClasses();
-        loadExistingTeams();
+        updateMemberCountInfo();
         if (clubSelect.value) onClubChanged();
     });
-
-    modal.querySelectorAll('[data-bs-toggle="tab"]').forEach(tab => {
-        tab.addEventListener('show.bs.tab', clearAllAlerts);
+    createModalEl.addEventListener('shown.bs.modal', () => {
+        // Bootstrap lägger bakgrunden på samma nivå som modalen under; lyft den över Laganmälan.
+        const backdrops = document.querySelectorAll('.modal-backdrop');
+        const newest = backdrops[backdrops.length - 1];
+        if (newest) newest.style.zIndex = '1075';
+    });
+    createModalEl.addEventListener('hidden.bs.modal', () => {
+        // Bootstrap släpper sidans rullningslås när den översta modalen stängs; laglistan är kvar.
+        if (modal.classList.contains('show')) {
+            document.body.classList.add('modal-open');
+            document.body.style.overflow = 'hidden';
+        }
     });
 
     async function loadTeamClasses() {
@@ -656,14 +667,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 </div>`;
             // Nested modal: Bootstrap gives the second one the SAME z-index as the first, which
             // renders it washed out and blended into the team list behind it. Lift this dialog and
-            // its backdrop above the already-open Laganmälan modal (defaults: modal 1055, backdrop 1050).
-            wrap.style.zIndex = '1080';
+            // its backdrop above the already-open Laganmälan modal (defaults: modal 1055, backdrop 1050); Skapa lag-modalen ligger på 1080/1075, så den här går över den.
+            wrap.style.zIndex = '1100';
             document.body.appendChild(wrap);
             const bs = new bootstrap.Modal(wrap, { backdrop: 'static' });
             wrap.addEventListener('shown.bs.modal', () => {
                 const backdrops = document.querySelectorAll('.modal-backdrop');
                 const newest = backdrops[backdrops.length - 1];
-                if (newest) newest.style.zIndex = '1075';
+                if (newest) newest.style.zIndex = '1095';
             });
 
             let answer = 'cancel';
@@ -732,11 +743,13 @@ document.addEventListener('DOMContentLoaded', function() {
             const data = await resp.json();
             if (data.success) {
                 const savedName = document.getElementById('teamName').value.trim();
-                showSuccessAlert(successEl, data.message);
-                await clearCreateForm();
                 btn.disabled = false;
+                bootstrap.Modal.getOrCreateInstance(createModalEl).hide();
+                const listMsg = document.getElementById('teamsListMessage');
+                listMsg.className = 'alert alert-success mb-2';
+                showSuccessAlert(listMsg, data.message);
                 loadExistingTeams();
-                // Payment options ride above the (now empty) form — see showTeamPaymentOptions.
+                // Payment options ride at the top of the team list — see showTeamPaymentOptions.
                 // Den nya modellen visar betalsteget även utan Swish (bankgiro, eller "faktureras klubben").
                 if ((teamHasSwish || window.HpskFees) && data.teamId) {
                     showTeamPaymentOptions(data.teamId, savedName);
@@ -760,7 +773,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const nonRelayTeams = (data.teams || []).filter(t => !t.isRelay);
 
             if (!data.success || !nonRelayTeams.length) {
-                container.innerHTML = '<div class="text-muted text-center py-3">Inga lag skapade ännu.</div>';
+                container.innerHTML = '<div class="text-muted text-center py-3">Inga lag ännu. Klicka på Skapa lag.</div>';
                 return;
             }
 
@@ -794,15 +807,30 @@ document.addEventListener('DOMContentLoaded', function() {
                         });
                     }
 
-                    // Edit/Delete only for those who may manage this club's teams — others see
-                    // the team (read-only) but no action buttons.
+                    // Ändra/Ta bort ligger under lagets Åtgärder-meny, bara för den som får sköta klubbens lag —
+                    // andra ser laget (läsläge) utan knapp.
+                    const teamNameAttr = team.teamName.replace(/"/g, '&quot;');
                     const teamActions = canManageTeam(team) ? `
-                            <button class="btn btn-outline-primary btn-sm me-1 edit-team-btn" data-team-id="${team.id}" data-team-name="${team.teamName.replace(/"/g, '&quot;')}" data-team-class="${team.teamClass}" data-club-id="${team.clubId}" title="Redigera">
-                                <i class="bi bi-pencil"></i>
-                            </button>
-                            <button class="btn btn-outline-danger btn-sm delete-team-btn" data-team-id="${team.id}" data-team-name="${team.teamName.replace(/"/g, '&quot;')}" title="Ta bort">
-                                <i class="bi bi-trash"></i>
-                            </button>` : '';
+                            <div class="dropdown">
+                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
+                                        data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'
+                                        aria-expanded="false" title="Åtgärder för ${teamNameAttr}">
+                                    <i class="bi bi-sliders me-2"></i>Åtgärder
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end">
+                                    <li>
+                                        <button class="dropdown-item edit-team-btn" type="button" data-team-id="${team.id}" data-team-name="${teamNameAttr}" data-team-class="${team.teamClass}" data-club-id="${team.clubId}">
+                                            <i class="bi bi-pencil me-2 text-primary"></i>Ändra laget
+                                        </button>
+                                    </li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li>
+                                        <button class="dropdown-item text-danger delete-team-btn" type="button" data-team-id="${team.id}" data-team-name="${teamNameAttr}">
+                                            <i class="bi bi-trash me-2"></i>Ta bort laget
+                                        </button>
+                                    </li>
+                                </ul>
+                            </div>` : '';
 
                     html += `</div></div><div class="d-flex flex-column align-items-end">
                         <span class="badge bg-info mb-2">${memberCount}/${maxTotal}</span>
