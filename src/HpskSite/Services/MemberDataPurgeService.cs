@@ -172,6 +172,8 @@ namespace HpskSite.Services
             // (rensning och sammanslagning går tabell för tabell; en unik krock vid sammanslagning rapporteras, den rättas inte tyst).
             ("NationalEntry",                "MemberId"),
             ("NationalStart",                "MemberId"),
+            // Hemortens lag (steg 5): skyttens plats i en förenings lag. Lagets egen rad (förening + lagtävling) är föreningens och rörs inte.
+            ("NationalTeamMember",           "MemberId"),
             // Rikstävlingens skjutkortskontroll (steg 4): kontrollen av skyttens kort rensas med skytten; kontrollantens namn släpps i AssignmentColumns.
             ("NationalCardCheck",            "MemberId"),
             // Värdtävlingens valda kontrollant (skiva 2): valet försvinner med medlemmen.

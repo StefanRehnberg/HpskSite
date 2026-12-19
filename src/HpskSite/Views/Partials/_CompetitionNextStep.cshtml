@@ -130,7 +130,16 @@
         if (!c) return '';
         let h = '';
         // Skytten har betalat klubben. Klubben betalar förbundet en klumpsumma för sina starter: bara förbundets avgift, aldrig klubbens påslag.
-        if (c.payable && c.payable.starts > 0) {
+        // Lagstarter (steg 5): varje anmält lag är en lagstart till förbundets lagavgift (damlaget räknas, lägre klasser kostar inget).
+        if (c.payable && c.payable.teams > 0 && c.payable.teamsAmount != null) {
+            const p = c.payable;
+            const startsLine = p.feePerStart != null && p.starts > 0
+                ? '<li data-pay="starts">Individuella starter: ' + p.starts + (p.starts === 1 ? ' start' : ' starter') + ' × ' + p.feePerStart + ' kr = <b>' + p.startsAmount + ' kr</b></li>' : '';
+            h += '<div class="ns-note" data-pay="total"><i class="bi bi-cash-coin me-1"></i><b>Att betala till förbundet: ' + p.amount + ' kr</b>'
+                + '<ul class="mb-1 mt-1 ps-3">' + startsLine
+                + '<li data-pay="teams">Lagstarter: ' + p.teams + ' lag' + ' × ' + p.feePerTeam + ' kr = <b>' + p.teamsAmount + ' kr</b></li></ul>'
+                + 'Det är förbundets avgifter. Klubbens eget påslag ingår inte. Betala förbundet enligt deras anvisning; det görs inte via pistol.nu.</div>';
+        } else if (c.payable && c.payable.starts > 0) {
             h += '<div class="ns-note"><i class="bi bi-cash-coin me-1"></i><b>Att betala till förbundet: ' + c.payable.amount + ' kr</b> ('
                 + c.payable.starts + (c.payable.starts === 1 ? ' start' : ' starter') + ' × ' + c.payable.feePerStart + ' kr). '
                 + 'Det är förbundets avgift. Klubbens eget påslag ingår inte. Betala förbundet enligt deras anvisning; det görs inte via pistol.nu.</div>';

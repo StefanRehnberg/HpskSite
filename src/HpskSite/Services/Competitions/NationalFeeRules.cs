@@ -22,6 +22,18 @@ namespace HpskSite.Services.Competitions
         public static int? PayableToFederation(int starts, int? feePerStart) =>
             feePerStart is int f ? Math.Max(0, starts) * f : null;
 
+        /// <summary>
+        /// Klubbens skuld till förbundet med lagen (steg 5): starter × avgift per individuell start + lagstarter × avgift per lagstart.
+        /// En lagstart är ett anmält lag (Lag A, B, C och damlaget; ofullständiga lag räknas, lägre klasser är automatiska och kostar inget).
+        /// En avgift som saknas bidrar inte; saknas båda, eller finns inget att betala för, är svaret null. Påslaget ingår aldrig.
+        /// </summary>
+        public static int? PayableToFederation(int starts, int? feePerStart, int teams, int? feePerTeam)
+        {
+            var individual = PayableToFederation(starts, feePerStart);
+            int? team = feePerTeam is int t ? Math.Max(0, teams) * t : null;
+            return individual == null && team == null ? null : (individual ?? 0) + (team ?? 0);
+        }
+
         /// <summary>Klubbens påslag ur ett formulärvärde: tom = inget (0). Null när värdet inte är ett helt antal kronor mellan 0 och taket.</summary>
         public static int? ParseSurcharge(string? raw, out string? error)
         {

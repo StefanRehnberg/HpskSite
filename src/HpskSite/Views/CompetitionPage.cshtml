@@ -196,6 +196,16 @@
 
     // Hemortens-värdtävling: klasserna är rikstävlingens (RT_…) i de vapengrupper klubben valt för tillfället (tom lista = alla sju).
     var isNationalHost = compPost.NationalSeasonId > 0;
+    // Hemortens lag (steg 5): lagen är rikstävlingens, anmäls här på klubbens värdtävling (Laganmälan med egen modal, NationalTeamModal).
+    HpskSite.Services.Competitions.NationalCompetitionInfo? natTeamInfo = null;
+    if (isNationalHost)
+    {
+        using (var ntDb = DbFactory.CreateDatabase())
+        {
+            natTeamInfo = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(ntDb, compPost.NationalSeasonId);
+        }
+        if (natTeamInfo != null && (natTeamInfo.IsArchived || natTeamInfo.Status == "Draft")) natTeamInfo = null;
+    }
     if (isNationalHost)
     {
         shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.OfferedNational(compPost.ShootingClassIds).Select(c => c.Id));
@@ -439,7 +449,7 @@
 
             // Build clubs-with-regions for team registration (only for admin/regional admin who need club picker)
             // Uses Umbraco.Content() O(1) lookups — no DescendantsOrSelf
-            if (allowTeams && (isSiteAdmin || isRegionalAdmin))
+            if ((allowTeams || isNationalHost) && (isSiteAdmin || isRegionalAdmin))
             {
                 var allActiveClubs = ClubService.GetAllClubs().Where(c => c.IsActive).ToList();
                 var clubsWithRegionsList = new List<Dictionary<string, object>>();
@@ -1436,6 +1446,24 @@
 								</button>
 							}
 						}
+						@* Hemortens: Anmäl lag (rikstävlingens föranmälda lag). Efter förbundets sista dag står knappen kvar, gråad, med förklaringen. *@
+						@if (natTeamInfo != null && regMemberId > 0)
+						{
+							var natTeamClosed = HpskSite.Services.Competitions.NationalTeamRules.ClosedText(natTeamInfo, DateTime.Now);
+							if (natTeamClosed == null)
+							{
+								<button type="button" class="btn btn-success w-100 mt-2" id="natTeamBtn" data-bs-toggle="modal" data-bs-target="#nationalTeamModal">
+									<i class="bi bi-people-fill me-1"></i>Anmäl lag
+								</button>
+							}
+							else
+							{
+								<button type="button" class="btn btn-success w-100 mt-2" id="natTeamBtn" disabled>
+									<i class="bi bi-people-fill me-1"></i>Anmäl lag
+								</button>
+								<p class="text-muted small mb-0 mt-1"><i class="bi bi-info-circle me-1"></i>@natTeamClosed</p>
+							}
+						}
 						@* Distributed result reporting button (always full-width so it stays readable on mobile) *@
 						@if (canReportDistributedResults)
 						{
@@ -1957,6 +1985,21 @@
 			{ "StafettRegistrationFee", stafettRegFee },
 			{ "StafettHasSwish", stafettHasSwish },
 				{ "IsSpringskytte", isSpringskytte }
+		})
+	}
+
+	@* Hemortens: Laganmälan för rikstävlingens lag *@
+	if (natTeamInfo != null && regMemberId > 0)
+	{
+		@await Html.PartialAsync("NationalTeamModal", new ViewDataDictionary(ViewData)
+		{
+			{ "NationalId", natTeamInfo.Id },
+			{ "CurrentMemberClubId", regClubId ?? 0 },
+			{ "CurrentMemberClubName", regClubName },
+			{ "RegRole", regRole },
+			{ "RegRegionCode", regRegionCode },
+			{ "ClubsWithRegionsJson", clubsWithRegionsJson },
+			{ "IsRegionalAdmin", isRegionalAdmin }
 		})
 	}
 

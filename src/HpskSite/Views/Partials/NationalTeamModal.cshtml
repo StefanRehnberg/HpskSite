@@ -1,0 +1,435 @@
+@using HpskSite.Models
+@using static HpskSite.Models.Federations
+@using System.Text.Json
+@using System.Text.Encodings.Web
+@* Hemortens Banor: Laganmälan för rikstävlingens föranmälda lag (steg 5, tavla 11). *@
+@* Samma Laganmälan som andra tävlingar (lista per lagtävling, knappen Skapa lag öppnar en modal ovanpå, Åtgärder på lagkorten), *@
+@* men lagen är NATIONELLA: de sparas på rikstävlingen (NationalTeamController), skyttarna kommer från föreningens skyttar i hela rikstävlingen *@
+@* och lagets namn härleds ur föreningen och lagtävlingen (inget lagnamnsfält). Ingen faktura: lagavgiften betalas via klubben till förbundet. *@
+@* Included from CompetitionPage.cshtml on a club's Hemortens host competition. *@
+
+<style>
+    #ntCreateModal .nt-count-bad, #ntEditModal .nt-count-bad { color: var(--bs-danger); }
+    @@media (max-width: 767.98px) {
+        .nt-shooters thead { display: none; }
+        .nt-shooters, .nt-shooters tbody { display: block; }
+        .nt-shooters tr { display: block; border: 1px solid var(--bs-border-color); border-radius: .5rem; margin-bottom: .5rem; padding: .5rem .75rem; }
+        .nt-shooters td { display: flex; justify-content: space-between; align-items: center; gap: .5rem; border: 0; padding: .15rem 0; }
+        .nt-shooters td[data-label]::before { content: attr(data-label); color: var(--bs-secondary-color); font-size: .85em; }
+        .nt-shooters td.nt-pick { justify-content: flex-start; font-weight: 600; }
+        .nt-shooters td.nt-pick::before { content: none; }
+    }
+</style>
+
+<div class="modal fade" id="nationalTeamModal" tabindex="-1" aria-labelledby="nationalTeamModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="nationalTeamModalLabel"><i class="bi bi-people-fill me-2"></i>Laganmälan</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body">
+                <div id="ntListMessage" class="d-none mb-2"></div>
+                <div id="ntClosed" class="alert alert-secondary d-none mb-3"></div>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <span class="text-muted small" id="ntFeeLine"></span>
+                    <button type="button" class="btn btn-success" id="ntOpenCreate">
+                        <i class="bi bi-plus-circle me-1"></i>Skapa lag
+                    </button>
+                </div>
+                <div id="ntList">
+                    <div class="text-center py-3">
+                        <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                        <span class="ms-2">Laddar lag...</span>
+                    </div>
+                </div>
+                <div class="text-muted small mt-3">
+                    <p class="mb-1"><strong>Lag C – Dam</strong> anmäls men namnges inte: de tre bästa damerna i vapengrupp C tas ut automatiskt ur resultaten. En dam som ingår i ett föranmält Lag C ingår inte i damlaget.</p>
+                    <p class="mb-0"><strong>Lägre klasser</strong> tas ut automatiskt (en skytt i klass 1B och två i klass 1U). Ingen anmälan och ingen avgift. Visas bara på resultatsidan.</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Stäng</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ====== Skapa lag: modal ovanpå Laganmälan ====== *@
+<div class="modal fade" id="ntCreateModal" tabindex="-1" aria-labelledby="ntCreateModalLabel" aria-hidden="true" style="z-index:1080">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="ntCreateModalLabel"><i class="bi bi-plus-circle me-2"></i>Skapa lag</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label for="ntRegion" class="form-label">Krets</label>
+                        <select class="form-select" id="ntRegion"><option value="">Alla kretsar</option></select>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label for="ntClub" class="form-label">Förening</label>
+                        <select class="form-select" id="ntClub"><option value="">Välj förening...</option></select>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label for="ntKind" class="form-label">Lagtävling</label>
+                    <select class="form-select" id="ntKind"><option value="">Välj lagtävling...</option></select>
+                    <div class="form-text" id="ntKindInfo"></div>
+                </div>
+                <div id="ntShooterArea" style="display:none;">
+                    <label class="form-label">Anmälda skyttar från vald förening</label>
+                    <div id="ntShooterHost"></div>
+                    <div class="form-text mt-1" id="ntCountInfo"></div>
+                </div>
+                <div id="ntDamInfo" class="alert alert-info d-none">Lag C – Dam anmäls men namnges inte. De tre bästa damerna i vapengrupp C tas ut automatiskt ur resultaten.</div>
+                <div id="ntCreateError" class="alert alert-danger d-none mt-3"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Avbryt</button>
+                <button type="button" class="btn btn-primary" id="ntCreateBtn"><i class="bi bi-people-fill me-1"></i>Skapa lag</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ====== Ändra laget ====== *@
+<div class="modal fade" id="ntEditModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-pencil me-2"></i><span id="ntEditTitle">Ändra laget</span></h5>
+                <button type="button" class="btn-close" id="ntEditClose" aria-label="Stäng"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="ntEditTeamId">
+                <div class="mb-2"><span class="form-label">Lagtävling: <strong id="ntEditKindLabel"></strong></span> <span class="form-text ms-2" id="ntEditKindInfo"></span></div>
+                <div id="ntEditShooterHost"></div>
+                <div class="form-text mt-1" id="ntEditCountInfo"></div>
+                <div id="ntEditError" class="alert alert-danger d-none mt-3"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="ntEditCancel">Avbryt</button>
+                <button type="button" class="btn btn-primary" id="ntEditSave"><i class="bi bi-check-lg me-1"></i>Spara ändringar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@{
+    var ntRegionOptions = new List<object>();
+    foreach (Federations.RegionalFederations rf in Enum.GetValues(typeof(Federations.RegionalFederations)))
+    {
+        ntRegionOptions.Add(new { code = rf.ToString(), name = rf.GetDescription() });
+    }
+    var ntJsonOpts = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    var ntRegionOptionsJson = JsonSerializer.Serialize(ntRegionOptions, ntJsonOpts);
+}
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const API = '/umbraco/surface/NationalTeam';
+    const nationalId = @(ViewData["NationalId"]);
+    const memberClubId = @(ViewData["CurrentMemberClubId"] ?? 0);
+    const memberClubName = @Html.Raw(JsonSerializer.Serialize((string)(ViewData["CurrentMemberClubName"] ?? "")));
+    const regRole = '@(ViewData["RegRole"] ?? "member")';
+    const regRegionCode = '@(ViewData["RegRegionCode"] ?? "")';
+    const allClubs = @Html.Raw((string)(ViewData["ClubsWithRegionsJson"] ?? "[]"));
+    const allRegions = @Html.Raw(ntRegionOptionsJson);
+    const isAdmin = regRole === 'admin';
+    const isRegionalAdmin = !isAdmin && (regRole === 'regionalAdmin' || @((ViewData["IsRegionalAdmin"] as bool? ?? false).ToString().ToLower()));
+    const isMember = !isAdmin && !isRegionalAdmin;
+
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const main = $('nationalTeamModal'), createEl = $('ntCreateModal'), editEl = $('ntEditModal');
+    const bs = el => bootstrap.Modal.getOrCreateInstance(el);
+
+    let kinds = [], teams = [], closedText = null, feePerTeam = null;
+    let shooters = [];               // skyttar för vald förening (create) eller lagets förening (edit)
+    const sel = { create: { members: new Set(), spares: new Set() }, edit: { members: new Set(), spares: new Set() } };
+    let editTeam = null;
+
+    const kindOf = key => kinds.find(k => k.key === key);
+    const get = async url => (await fetch(url)).json();
+    const post = async (url, body) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+
+    // ==================== Laglistan ====================
+    function showListMessage(text, ok) {
+        const el = $('ntListMessage');
+        el.className = 'alert mb-2 ' + (ok ? 'alert-success' : 'alert-danger');
+        el.textContent = text;
+    }
+    function clearListMessage() { const el = $('ntListMessage'); el.className = 'd-none'; el.textContent = ''; }
+
+    async function loadTeams() {
+        const box = $('ntList');
+        try {
+            const d = await get(`${API}/GetTeams?nationalId=${nationalId}`);
+            if (!d.success) { box.innerHTML = `<div class="text-danger small">${esc(d.message || 'Kunde inte hämta lag.')}</div>`; return; }
+            kinds = d.kinds; teams = d.teams; closedText = d.closedText; feePerTeam = d.feePerTeam;
+            $('ntFeeLine').textContent = feePerTeam > 0 ? `Lagavgift: ${feePerTeam} kr per lag, betalas till klubben som betalar förbundet.` : '';
+            const closed = $('ntClosed');
+            closed.classList.toggle('d-none', !closedText);
+            closed.textContent = closedText || '';
+            $('ntOpenCreate').disabled = !!closedText;
+            renderTeams();
+        } catch (e) { box.innerHTML = '<div class="text-danger small">Fel vid laddning av lag.</div>'; }
+    }
+
+    function renderTeams() {
+        const box = $('ntList');
+        if (!teams.length) { box.innerHTML = '<div class="text-muted text-center py-3">Inga lag ännu.' + (closedText ? '' : ' Klicka på Skapa lag.') + '</div>'; return; }
+        let html = '';
+        kinds.forEach(k => {
+            const list = teams.filter(t => t.teamKind === k.key);
+            if (!list.length) return;
+            html += `<h6 class="mt-3 mb-2">${esc(k.label)}</h6>`;
+            list.forEach(t => {
+                const names = t.named
+                    ? t.members.map(m => `<span class="d-block">${esc(m.name)}${m.isSpare ? ' <span class="badge bg-secondary">Reserv</span>' : ''}</span>`).join('')
+                    : '<span class="text-muted">Anmält. Tas ut automatiskt ur resultaten: de tre bästa damerna i vapengrupp C.</span>';
+                const missing = t.named && t.missing > 0 ? `<div class="text-muted small mt-1">Ofullständigt: saknar ${t.missing} ordinarie ${t.missing === 1 ? 'skytt' : 'skyttar'}.</div>` : '';
+                let actions = '';
+                if (t.canManage && !closedText) {
+                    actions = t.named ? `
+                        <div class="dropdown">
+                            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="Åtgärder för ${esc(t.teamName)}">
+                                <i class="bi bi-sliders me-2"></i>Åtgärder
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                <li><button class="dropdown-item nt-edit" type="button" data-id="${t.id}"><i class="bi bi-pencil me-2 text-primary"></i>Ändra laget</button></li>
+                                <li><hr class="dropdown-divider"></li>
+                                <li><button class="dropdown-item text-danger nt-delete" type="button" data-id="${t.id}"><i class="bi bi-trash me-2"></i>Ta bort laget</button></li>
+                            </ul>
+                        </div>`
+                        : `<button class="btn btn-outline-danger btn-sm nt-delete" type="button" data-id="${t.id}"><i class="bi bi-trash me-1"></i>Ta bort anmälan</button>`;
+                }
+                html += `<div class="card mb-2"><div class="card-body py-2 px-3"><div class="d-flex justify-content-between align-items-start gap-2">
+                    <div><strong>${esc(t.teamName)}</strong><span class="text-muted small ms-2">${esc(t.clubName)}</span>
+                        <div class="small mt-1">${names}</div>${missing}</div>
+                    <div class="d-flex flex-column align-items-end gap-2">${t.named ? `<span class="badge bg-info">${t.count}/${t.maxTotal}</span>` : ''}<div>${actions}</div></div>
+                </div></div></div>`;
+            });
+        });
+        box.innerHTML = html;
+        box.querySelectorAll('.nt-edit').forEach(b => b.addEventListener('click', () => openEdit(parseInt(b.dataset.id))));
+        box.querySelectorAll('.nt-delete').forEach(b => b.addEventListener('click', () => removeTeam(parseInt(b.dataset.id))));
+    }
+
+    async function removeTeam(id) {
+        const t = teams.find(x => x.id === id); if (!t) return;
+        if (!confirm(t.named ? `Vill du verkligen ta bort laget "${t.teamName}"?` : `Vill du verkligen ta bort anmälan av "${t.teamName}"?`)) return;
+        const d = await post(`${API}/DeleteTeam`, { teamId: id });
+        showListMessage(d.message || (d.success ? 'Borttaget.' : 'Kunde inte ta bort.'), d.success);
+        loadTeams();
+    }
+
+    main.addEventListener('show.bs.modal', () => { clearListMessage(); loadTeams(); });
+
+    // ==================== Skapa lag (modal ovanpå listan) ====================
+    $('ntOpenCreate').addEventListener('click', () => bs(createEl).show());
+    createEl.addEventListener('shown.bs.modal', () => {
+        const backdrops = document.querySelectorAll('.modal-backdrop');
+        const newest = backdrops[backdrops.length - 1];
+        if (newest) newest.style.zIndex = '1075';
+    });
+    createEl.addEventListener('hidden.bs.modal', () => {
+        if (main.classList.contains('show')) { document.body.classList.add('modal-open'); document.body.style.overflow = 'hidden'; }
+    });
+
+    const regionSel = $('ntRegion'), clubSel = $('ntClub'), kindSel = $('ntKind');
+
+    function initDropdowns() {
+        regionSel.innerHTML = '<option value="">Alla kretsar</option>';
+        allRegions.forEach(r => { const o = document.createElement('option'); o.value = r.code; o.textContent = r.name; regionSel.appendChild(o); });
+        if (isMember) {
+            regionSel.value = regRegionCode; regionSel.disabled = true;
+            fillClubs(regRegionCode); clubSel.value = String(memberClubId); clubSel.disabled = true;
+        } else if (isRegionalAdmin) {
+            regionSel.value = regRegionCode; regionSel.disabled = true;
+            fillClubs(regRegionCode); if (memberClubId > 0) clubSel.value = String(memberClubId);
+        } else {
+            regionSel.disabled = false; clubSel.disabled = false;
+            if (regRegionCode && regionSel.querySelector(`option[value="${regRegionCode}"]`)) regionSel.value = regRegionCode;
+            fillClubs(regionSel.value);
+            if (memberClubId > 0 && clubSel.querySelector(`option[value="${memberClubId}"]`)) clubSel.value = String(memberClubId);
+        }
+    }
+    function fillClubs(region) {
+        const keep = clubSel.value;
+        clubSel.innerHTML = '<option value="">Välj förening...</option>';
+        if (isMember && memberClubId > 0) {
+            const o = document.createElement('option'); o.value = memberClubId; o.textContent = memberClubName; clubSel.appendChild(o); clubSel.value = String(memberClubId); return;
+        }
+        (region ? allClubs.filter(c => c.region === region) : allClubs).forEach(c => { const o = document.createElement('option'); o.value = c.id; o.textContent = c.name; clubSel.appendChild(o); });
+        if (keep && clubSel.querySelector(`option[value="${keep}"]`)) clubSel.value = keep;
+    }
+
+    function fillKinds() {
+        const club = parseInt(clubSel.value) || 0;
+        const have = new Set(teams.filter(t => t.clubId === club).map(t => t.teamKind));
+        const keep = kindSel.value;
+        kindSel.innerHTML = '<option value="">Välj lagtävling...</option>';
+        kinds.forEach(k => {
+            const o = document.createElement('option'); o.value = k.key;
+            o.textContent = k.label + (have.has(k.key) ? ' (finns redan)' : '');
+            o.disabled = have.has(k.key);
+            kindSel.appendChild(o);
+        });
+        if (keep && !have.has(keep)) kindSel.value = keep;
+    }
+
+    createEl.addEventListener('show.bs.modal', async () => {
+        sel.create.members.clear(); sel.create.spares.clear(); shooters = [];
+        $('ntCreateError').classList.add('d-none');
+        $('ntShooterArea').style.display = 'none'; $('ntDamInfo').classList.add('d-none'); $('ntKindInfo').textContent = '';
+        initDropdowns();
+        if (!kinds.length) await loadTeams();
+        fillKinds();
+        kindSel.value = '';
+        if (clubSel.value) await loadShooters();
+    });
+
+    async function loadShooters() {
+        const club = parseInt(clubSel.value) || 0;
+        sel.create.members.clear(); sel.create.spares.clear(); shooters = [];
+        fillKinds();
+        if (!club) { renderShooters('create'); return; }
+        $('ntShooterHost').innerHTML = '<div class="text-center py-2"><div class="spinner-border spinner-border-sm"></div></div>';
+        const d = await get(`${API}/GetClubShooters?nationalId=${nationalId}&clubId=${club}`);
+        shooters = d.success ? d.shooters : [];
+        renderShooters('create');
+    }
+
+    regionSel.addEventListener('change', () => { fillClubs(regionSel.value); loadShooters(); });
+    clubSel.addEventListener('change', loadShooters);
+    kindSel.addEventListener('change', () => { sel.create.members.clear(); sel.create.spares.clear(); renderShooters('create'); });
+
+    // ==================== Skyttetabellen (Skapa lag och Ändra laget) ====================
+    const cardBadge = c => c === 'approved' ? '<span class="badge bg-success">Godkänt</span>'
+        : c === 'pending' ? '<span class="badge bg-warning text-dark">Väntar</span>'
+        : '<span class="badge bg-secondary">Ej skjutit</span>';
+
+    // mode = 'create' | 'edit'. Värden ur valet av lagtävling; en skytt som redan ingår i ett annat lag i vapengruppen kan inte väljas.
+    function renderShooters(mode) {
+        const isEdit = mode === 'edit';
+        const kind = isEdit ? kindOf(editTeam.teamKind) : kindOf(kindSel.value);
+        const host = isEdit ? $('ntEditShooterHost') : $('ntShooterHost');
+        const s = sel[mode];
+        const area = $('ntShooterArea'), dam = $('ntDamInfo');
+        if (!isEdit) {
+            const info = $('ntKindInfo');
+            info.textContent = kind ? (kind.named ? `${kind.coreMembers} ordinarie + upp till ${kind.maxSpares} reserver, alla i vapengrupp ${kind.weaponGroup}.` : '') : '';
+            dam.classList.toggle('d-none', !(kind && !kind.named));
+            area.style.display = kind && kind.named && clubSel.value ? 'block' : 'none';
+            if (!kind || !kind.named) { updateCount(mode); return; }
+        }
+        const rows = shooters.map(sh => ({ sh, start: sh.starts.find(x => x.weaponGroup === kind.weaponGroup) })).filter(r => r.start);
+        if (!rows.length) { host.innerHTML = `<div class="text-muted small">Inga skyttar från föreningen har en start i vapengrupp ${esc(kind.weaponGroup)}.</div>`; updateCount(mode); return; }
+        const exceptId = isEdit ? editTeam.id : 0;
+        let html = `<table class="table table-sm table-hover mb-0 nt-shooters"><thead><tr><th style="width:40px"></th><th>Namn</th><th>Klass</th><th>Värdtävling</th><th>Kort</th><th class="text-center" style="width:70px">Reserv</th></tr></thead><tbody>`;
+        rows.forEach(({ sh, start }) => {
+            const blockedBy = sh.inTeams.find(t => t.weaponGroup === kind.weaponGroup && t.teamId !== exceptId);
+            const checked = s.members.has(sh.memberId), spare = s.spares.has(sh.memberId);
+            html += `<tr class="${blockedBy ? 'text-muted' : ''}" data-m="${sh.memberId}">
+                <td class="nt-pick"><input type="checkbox" class="form-check-input nt-pick-cb" ${checked ? 'checked' : ''} ${blockedBy ? 'disabled' : ''} aria-label="Välj ${esc(sh.name)}"><span class="d-md-none ms-2">${esc(sh.name)}</span></td>
+                <td class="d-none d-md-table-cell">${blockedBy ? '🚫 ' : ''}${esc(sh.name)}${blockedBy ? `<div class="small">Ingår redan i ${esc(blockedBy.teamName)}. En skytt kan bara ingå i ett lag per vapengrupp.</div>` : ''}</td>
+                <td data-label="Klass"><span class="badge ${blockedBy ? 'bg-secondary' : 'bg-success'}">${esc(start.classLabel)}</span></td>
+                <td data-label="Värdtävling">${esc(start.hostName)}</td>
+                <td data-label="Kort">${cardBadge(start.card)}</td>
+                <td class="text-md-center" data-label="Reserv"><input type="checkbox" class="form-check-input nt-spare-cb" ${spare ? 'checked' : ''} ${!checked || blockedBy ? 'disabled' : ''} aria-label="Reserv ${esc(sh.name)}"></td>
+            </tr>${blockedBy ? `<tr class="d-md-none text-muted"><td colspan="6" class="small">Ingår redan i ${esc(blockedBy.teamName)}.</td></tr>` : ''}`;
+        });
+        host.innerHTML = html + '</tbody></table>';
+        host.querySelectorAll('tr[data-m]').forEach(tr => {
+            const id = parseInt(tr.dataset.m);
+            tr.querySelector('.nt-pick-cb').addEventListener('change', function () {
+                if (this.checked) s.members.add(id); else { s.members.delete(id); s.spares.delete(id); }
+                renderShooters(mode);
+            });
+            tr.querySelector('.nt-spare-cb').addEventListener('change', function () {
+                if (this.checked) s.spares.add(id); else s.spares.delete(id);
+                updateCount(mode);
+            });
+        });
+        updateCount(mode);
+    }
+
+    function counts(mode) {
+        const s = sel[mode], total = s.members.size, spares = [...s.spares].filter(id => s.members.has(id)).length;
+        return { total, spares, ordinary: total - spares };
+    }
+
+    function updateCount(mode) {
+        const isEdit = mode === 'edit';
+        const kind = isEdit ? kindOf(editTeam?.teamKind) : kindOf(kindSel.value);
+        const el = isEdit ? $('ntEditCountInfo') : $('ntCountInfo');
+        if (!kind || !kind.named) { el.textContent = ''; return; }
+        const c = counts(mode);
+        const bad = c.ordinary > kind.coreMembers || c.spares > kind.maxSpares;
+        let text = c.total === 0
+            ? `Välj ${kind.coreMembers} ordinarie skyttar och upp till ${kind.maxSpares} reserver.`
+            : `Valda: ${c.total} av ${kind.coreMembers}–${kind.maxTotal} (${c.spares} ${c.spares === 1 ? 'reserv' : 'reserver'}).`;
+        if (c.ordinary > kind.coreMembers) text += ` Högst ${kind.coreMembers} ordinarie: markera resten som reserver.`;
+        else if (c.spares > kind.maxSpares) text += ` Högst ${kind.maxSpares} reserver.`;
+        else if (c.total > 0 && c.ordinary < kind.coreMembers) text += ` Laget sparas ändå men är ofullständigt (saknar ${kind.coreMembers - c.ordinary}).`;
+        el.textContent = text; el.classList.toggle('nt-count-bad', bad);
+    }
+
+    // ==================== Spara ====================
+    function showError(id, text) { const el = $(id); el.textContent = text; el.classList.remove('d-none'); }
+
+    $('ntCreateBtn').addEventListener('click', async () => {
+        const err = $('ntCreateError'); err.classList.add('d-none');
+        const club = parseInt(clubSel.value) || 0, kind = kindOf(kindSel.value);
+        if (!club) { showError('ntCreateError', 'Välj en förening.'); return; }
+        if (!kind) { showError('ntCreateError', 'Välj en lagtävling.'); return; }
+        const s = sel.create;
+        const btn = $('ntCreateBtn'); btn.disabled = true;
+        try {
+            const d = await post(`${API}/CreateTeam`, { nationalId, clubId: club, teamKind: kind.key, memberIds: [...s.members], spareIds: [...s.spares] });
+            if (!d.success) { showError('ntCreateError', d.message || 'Kunde inte skapa laget.'); return; }
+            bs(createEl).hide();
+            showListMessage(d.message, true);
+            loadTeams();
+        } catch (e) { showError('ntCreateError', 'Ett nätverksfel uppstod.'); }
+        finally { btn.disabled = false; }
+    });
+
+    // ==================== Ändra laget (som Redigera lag på andra tävlingar: listan lämnar plats) ====================
+    async function openEdit(teamId) {
+        const t = teams.find(x => x.id === teamId); if (!t) return;
+        editTeam = t;
+        const k = kindOf(t.teamKind);
+        $('ntEditTeamId').value = teamId;
+        $('ntEditTitle').textContent = t.teamName;
+        $('ntEditKindLabel').textContent = k.label;
+        $('ntEditKindInfo').textContent = `(${k.coreMembers} ordinarie + upp till ${k.maxSpares} reserver)`;
+        $('ntEditError').classList.add('d-none');
+        sel.edit.members = new Set(t.members.map(m => m.memberId));
+        sel.edit.spares = new Set(t.members.filter(m => m.isSpare).map(m => m.memberId));
+        bs(main).hide();
+        $('ntEditShooterHost').innerHTML = '<div class="text-center py-2"><div class="spinner-border spinner-border-sm"></div></div>';
+        setTimeout(() => bs(editEl).show(), 200);
+        const d = await get(`${API}/GetClubShooters?nationalId=${nationalId}&clubId=${t.clubId}`);
+        shooters = d.success ? d.shooters : [];
+        renderShooters('edit');
+    }
+    function closeEdit() { bs(editEl).hide(); setTimeout(() => bs(main).show(), 200); }
+    $('ntEditClose').addEventListener('click', closeEdit);
+    $('ntEditCancel').addEventListener('click', closeEdit);
+    $('ntEditSave').addEventListener('click', async () => {
+        const btn = $('ntEditSave'); btn.disabled = true; $('ntEditError').classList.add('d-none');
+        try {
+            const d = await post(`${API}/UpdateTeam`, { teamId: parseInt($('ntEditTeamId').value), memberIds: [...sel.edit.members], spareIds: [...sel.edit.spares] });
+            if (!d.success) { showError('ntEditError', d.message || 'Kunde inte spara.'); return; }
+            closeEdit();
+            setTimeout(() => showListMessage(d.message, true), 300);
+        } catch (e) { showError('ntEditError', 'Ett nätverksfel uppstod.'); }
+        finally { btn.disabled = false; }
+    });
+});
+</script>

@@ -267,10 +267,20 @@ namespace HpskSite.Controllers
                     var hostClubId = cardDb.ExecuteScalar<int>("SELECT ClubId FROM dbo.Competition WHERE Id = @0", competitionId);   // competition-sql-ok: värdtävling
                     if (hostNationalId > 0)
                     {
-                        var fee = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(cardDb, hostNationalId)?.FeePerStart;
+                        var hostNational = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(cardDb, hostNationalId);
+                        var fee = hostNational?.FeePerStart;
+                        var teamFee = hostNational?.FeePerTeam;
                         var starts = HpskSite.Services.Competitions.NationalHostRows.ClubStarts(cardDb, hostNationalId, hostClubId);
-                        if (HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(starts, fee) is int amount)
-                            payable = new { starts, feePerStart = fee, amount };
+                        // Lagstarter (steg 5): varje anmält lag (A, B, C och damlaget) är en lagstart till förbundets lagavgift. Lägre klasser kostar inget.
+                        var teams = HpskSite.Services.Competitions.NationalTeamRows.Teams(cardDb, hostNationalId, hostClubId).Count;
+                        if (HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(starts, fee, teams, teamFee) is int amount)
+                            payable = new
+                            {
+                                starts, feePerStart = fee, amount,
+                                startsAmount = HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(starts, fee),
+                                teams, feePerTeam = teamFee,
+                                teamsAmount = teamFee is int tf ? teams * tf : (int?)null
+                            };
                     }
                     cardCheck = new
                     {

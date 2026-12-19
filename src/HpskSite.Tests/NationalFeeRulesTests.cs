@@ -32,6 +32,18 @@ namespace HpskSite.Tests
             Assert.Null(NationalFeeRules.PayableToFederation(5, null));
         }
 
+        [Fact]
+        public void Lagstarter_laggs_till_forbundets_skuld_och_lagpaslag_finns_inte()
+        {
+            // 41 starter × 100 kr + 3 lagstarter × 70 kr = 4 310 kr (tavla 11, "Att betala till förbundet").
+            Assert.Equal(4310, NationalFeeRules.PayableToFederation(41, 100, 3, 70));
+            Assert.Equal(210, NationalFeeRules.PayableToFederation(0, 100, 3, 70));     // bara lag
+            Assert.Equal(4100, NationalFeeRules.PayableToFederation(41, 100, 0, 70));   // inga lag
+            Assert.Equal(4100, NationalFeeRules.PayableToFederation(41, 100, 3, null)); // lagavgift saknas: lagen bidrar inte
+            Assert.Equal(210, NationalFeeRules.PayableToFederation(41, null, 3, 70));   // individuell avgift saknas
+            Assert.Null(NationalFeeRules.PayableToFederation(41, null, 3, null));
+        }
+
         [Theory]
         [InlineData(null, 0)]
         [InlineData("", 0)]
