@@ -6,8 +6,6 @@ namespace HpskSite.Services.Competitions
         public DateTime? PeriodStart { get; set; }
         public DateTime? PeriodEnd { get; set; }
         public DateTime? RegistrationClosesOn { get; set; }
-        public DateTime? LastEntryOn { get; set; }
-        public DateTime? PublishOn { get; set; }
         /// <summary>Avgift för en individuell start i hela kronor, tom = ingen avgift angiven.</summary>
         public int? FeePerStart { get; set; }
         /// <summary>Avgift för en lagstart (ett föranmält lag) i hela kronor, tom = ingen avgift angiven.</summary>
@@ -16,8 +14,7 @@ namespace HpskSite.Services.Competitions
 
     /// <summary>
     /// Regler för sajtadmins årsinställningar (wireframens tavla 10). Rena funktioner, prövade i <c>NationalSeasonRulesTests</c>.
-    /// Datum är dagar: "anmälan stänger 15 april" och "sista inmatning 20 juni" gäller HELA dagen och lagras som dagens sista sekund,
-    /// "resultaten publiceras 7 juni" gäller från dagens början. Det följer sidans text ("Sista anmälningsdag: 15 april").
+    /// Datum är dagar: "anmälan stänger 15 april" gäller HELA dagen och lagras som dagens sista sekund. Det följer sidans text ("Sista anmälningsdag: 15 april").
     /// </summary>
     public static class NationalSeasonRules
     {
@@ -32,10 +29,6 @@ namespace HpskSite.Services.Competitions
                 return "Perioden slutar före den börjar.";
             if (i.RegistrationClosesOn is DateTime r && i.PeriodEnd is DateTime pe && r.Date > pe.Date)
                 return "Anmälan kan inte stänga efter att perioden slutat.";
-            if (i.LastEntryOn is DateTime l && i.PeriodStart is DateTime ps && l.Date < ps.Date)
-                return "Sista inmatning kan inte vara före periodens början.";
-            if (i.PublishOn is DateTime p && i.PeriodStart is DateTime ps2 && p.Date <= ps2.Date)
-                return "Resultaten kan inte publiceras förrän perioden har börjat.";
             if (i.FeePerStart is int fee && (fee < 0 || fee > MaxFee))
                 return $"Avgiften för en individuell start ska vara mellan 0 och {MaxFee} kr.";
             if (i.FeePerTeam is int team && (team < 0 || team > MaxFee))
@@ -62,14 +55,14 @@ namespace HpskSite.Services.Competitions
             var m = new List<string>();
             if (n.PeriodStart == null || n.PeriodEnd == null) m.Add("period");
             if (n.RegistrationClosesAt == null) m.Add("när anmälan stänger");
-            if (n.LastEntryAt == null) m.Add("sista inmatning");
-            if (n.PublishAt == null) m.Add("när resultaten publiceras");
             return m;
         }
 
         /// <summary>
-        /// Tillåtna lägesbyten. Utkast → Öppen → Stängd → Publicerad, och ett steg tillbaka; tillbaka till utkast bara utan anmälda
-        /// (<paramref name="hasEntries"/>), annars försvinner sidan för dem som anmält sig. Publicerad kräver att publiceringsdagen är kommen.
+        /// Tillåtna lägesbyten. Utkast → Öppen → Publicerad, och ett steg tillbaka; tillbaka till utkast bara utan anmälda
+        /// (<paramref name="hasEntries"/>), annars försvinner sidan för dem som anmält sig. Anmälan stänger av sig själv på förbundets sista
+        /// anmälningsdag, så läget Stängd sätts inte längre för hand (en äldre rad kan ha det och behandlas som Öppen). Resultaten blir
+        /// publika när sajtadmin trycker Publicera: förbundets tid att publicera går inte att veta i förväg, så inget datum styr det.
         /// </summary>
         public static string? CanChangeStatus(NationalCompetitionInfo n, string to, bool hasEntries, DateTime now)
         {
@@ -78,7 +71,7 @@ namespace HpskSite.Services.Competitions
             switch (to)
             {
                 case Open:
-                    if (n.Status == Published) return "Ett publicerat år öppnas inte igen — gå först tillbaka till Stängd.";
+                    if (n.Status == Published) return null;   // "Ta tillbaka publiceringen": resultaten döljs igen, anmälan följer sista dagen
                     var miss = MissingToOpen(n);
                     if (miss.Count > 0) return "Fyll först i: " + string.Join(", ", miss) + ".";
                     // Utan regler (serier, åldrar) kan klubbens tävling inte skapas: skytten får "saknar regler" i stället för en anmälan.
@@ -86,10 +79,9 @@ namespace HpskSite.Services.Competitions
                         ? $"Reglerna för {n.RulesYear} är inte inlagda i sajten än. De läggs in i koden när förbundets inbjudan finns, och först därefter kan anmälan öppnas."
                         : null;
                 case Closed:
-                    return n.Status == Draft ? "Öppna anmälan först." : null;
+                    return "Anmälan stänger av sig själv på sista anmälningsdagen.";
                 case Published:
-                    if (n.Status != Closed) return "Stäng anmälan först.";
-                    return n.PublishAt is DateTime p && p <= now ? null : "Publiceringsdagen har inte kommit.";
+                    return n.Status is Open or Closed ? null : "Öppna anmälan först.";
                 case Draft:
                     return hasEntries ? "Det finns anmälda skyttar — året kan inte göras till utkast." : null;
                 default:
@@ -118,7 +110,7 @@ namespace HpskSite.Services.Competitions
             return new NationalSeasonInput
             {
                 PeriodStart = Shift(from.PeriodStart), PeriodEnd = Shift(from.PeriodEnd),
-                RegistrationClosesOn = Shift(from.RegistrationClosesAt), LastEntryOn = Shift(from.LastEntryAt), PublishOn = Shift(from.PublishAt),
+                RegistrationClosesOn = Shift(from.RegistrationClosesAt),
                 FeePerStart = from.FeePerStart, FeePerTeam = from.FeePerTeam
             };
         }

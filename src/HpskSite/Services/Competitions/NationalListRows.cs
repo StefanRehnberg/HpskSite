@@ -20,10 +20,10 @@ namespace HpskSite.Services.Competitions
         private sealed class EntryClubRow { public int MemberId { get; set; } public int RepresentedClubId { get; set; } }
 
         /// <summary>
-        /// "Publicerad" räknas ur datumet vid läsning (Expertgruppen K10), aldrig ur en flagga ett svep sätter: ett missat varv eller en nedtagen
-        /// sajt får inte hålla tillbaka publiceringen. <paramref name="publishAt"/> saknas = aldrig publicerad. Gränsen är inklusive.
+        /// Resultaten är publika när sajtadmin har publicerat året (läget Publicerad). Ingen dag styr det: förbundets tid att publicera går
+        /// inte att veta i förväg. Läget läses vid varje anrop, så ingen flagga ett svep sätter kan hålla tillbaka eller släppa något.
         /// </summary>
-        public static bool IsPublished(DateTime? publishAt, DateTime now) => publishAt.HasValue && now >= publishAt.Value;
+        public static bool IsPublished(string? status) => status == NationalSeasonRules.Published;
 
         /// <summary>
         /// Vid lika poäng och lika innertior: återräkning från sista serien till första (som <c>SeriesCountBackComparer</c> i vanliga

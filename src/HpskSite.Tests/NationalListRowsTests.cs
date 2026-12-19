@@ -17,13 +17,11 @@ namespace HpskSite.Tests
             new(member, cls, 1, total, xs, 0, new[] { total }, 0);
 
         [Fact]
-        public void Publicering_raknas_ur_datumet_och_gransen_ar_inklusive()
+        public void Publicering_galler_bara_lagets_publicerad_inget_datum()
         {
-            var at = new DateTime(2027, 6, 7, 0, 0, 0);
-            Assert.False(NationalListRows.IsPublished(null, at.AddYears(5)));
-            Assert.False(NationalListRows.IsPublished(at, at.AddSeconds(-1)));
-            Assert.True(NationalListRows.IsPublished(at, at));
-            Assert.True(NationalListRows.IsPublished(at, at.AddDays(30)));
+            Assert.True(NationalListRows.IsPublished("Published"));
+            foreach (var s in new[] { "Draft", "Open", "Closed", "", null })
+                Assert.False(NationalListRows.IsPublished(s));
         }
 
         [Fact]

@@ -186,7 +186,7 @@
     });
     get({}).then(function (d) {
         if (!d.published) {
-            msg(d.publishAt ? 'Resultaten publiceras ' + dateText(d.publishAt) + '. Klubbarna ser sina egna resultat på sin tävlingssida under perioden.' : 'Resultaten publiceras efter sista tävlingsdagen.');
+            msg('Resultaten publiceras efter sista tävlingsdagen. Klubbarna ser sina egna resultat på sin tävlingssida under perioden.');
             return;
         }
         msg('');

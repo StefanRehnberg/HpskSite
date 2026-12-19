@@ -67,9 +67,10 @@ namespace HpskSite.Controllers
                 id = n.Id, year = n.SeasonYear, name = n.Name, status = n.Status, statusLabel = NationalSeasonRules.StatusLabel(n.Status),
                 address = HpskSite.Services.Competitions.NationalDisciplines.PathFor(n),
                 periodStart = Iso(n.PeriodStart), periodEnd = Iso(n.PeriodEnd),
-                registrationClosesOn = Iso(n.RegistrationClosesAt), lastEntryOn = Iso(n.LastEntryAt), publishOn = Iso(n.PublishAt),
+                registrationClosesOn = Iso(n.RegistrationClosesAt),
+                registrationClosed = n.Status == NationalSeasonRules.Open && n.RegistrationClosesAt is DateTime rc && now > rc,
                 periodText = n.PeriodStart is DateTime a && n.PeriodEnd is DateTime b ? $"{a.ToString("d MMM", Sv).Replace(".", "")} – {Long(b)}" : null,
-                registrationClosesText = Long(n.RegistrationClosesAt), lastEntryText = Long(n.LastEntryAt), publishText = Long(n.PublishAt),
+                registrationClosesText = Long(n.RegistrationClosesAt),
                 discipline = n.Discipline, rulesYear = n.RulesYear, rulesReady = HpskSite.Models.NationalRules.For(n.RulesYear) != null,
                 feePerStart = n.FeePerStart, feePerTeam = n.FeePerTeam,
                 feeLineText = NationalSeasonRules.FeeLine(n.FeePerStart),
@@ -77,7 +78,7 @@ namespace HpskSite.Controllers
                 entries = s.Entries, hostsClaimed = s.HostsClaimed, hostsWithCompetition = s.HostsWithCompetition,
                 previousYear,
                 // Bara de lägesbyten som just nu går att göra, med skälet när något inte går (visas som hjälptext, aldrig tyst).
-                transitions = new[] { NationalSeasonRules.Open, NationalSeasonRules.Closed, NationalSeasonRules.Published, NationalSeasonRules.Draft }
+                transitions = new[] { NationalSeasonRules.Open, NationalSeasonRules.Published, NationalSeasonRules.Draft }
                     .Where(t => t != n.Status)
                     .Select(t => new { to = t, label = TransitionLabel(n.Status, t), blocked = Why(t) })
                     .ToList()
@@ -86,9 +87,9 @@ namespace HpskSite.Controllers
 
         private static string TransitionLabel(string from, string to) => to switch
         {
-            NationalSeasonRules.Open => from == NationalSeasonRules.Closed ? "Öppna anmälan igen" : "Öppna anmälan",
-            NationalSeasonRules.Closed => from == NationalSeasonRules.Published ? "Tillbaka till Stängd" : "Stäng anmälan",
-            NationalSeasonRules.Published => "Markera som publicerad",
+            NationalSeasonRules.Open => from == NationalSeasonRules.Published ? "Ta tillbaka publiceringen" : from == NationalSeasonRules.Closed ? "Öppna anmälan igen" : "Öppna anmälan",
+            NationalSeasonRules.Closed => "Stäng anmälan",
+            NationalSeasonRules.Published => "Publicera resultaten",
             _ => "Tillbaka till utkast"
         };
 
@@ -157,12 +158,12 @@ namespace HpskSite.Controllers
         [ValidateAntiForgeryToken]
         [InCodeAuth("sajtadmin: IsCurrentUserAdminAsync")]
         public async Task<IActionResult> SaveNationalSeason(int year, string? name, string? periodStart, string? periodEnd,
-            string? registrationClosesOn, string? lastEntryOn, string? publishOn, string? feePerStart = null, string? feePerTeam = null, string? discipline = null)
+            string? registrationClosesOn, string? feePerStart = null, string? feePerTeam = null, string? discipline = null)
         {
             if (!await _auth.IsCurrentUserAdminAsync()) return Fail("Bara sajtadministratören ställer in Hemortens.");
             if (BuiltDiscipline(discipline) is not { } Discipline) return Fail(NotBuilt);
             // Ett ifyllt datum som inte går att läsa vägras — annars blir det tyst inget datum.
-            foreach (var (label, raw) in new[] { ("Periodens början", periodStart), ("Periodens slut", periodEnd), ("Anmälan stänger", registrationClosesOn), ("Sista inmatning", lastEntryOn), ("Resultaten publiceras", publishOn) })
+            foreach (var (label, raw) in new[] { ("Periodens början", periodStart), ("Periodens slut", periodEnd), ("Anmälan stänger", registrationClosesOn) })
                 if (!string.IsNullOrWhiteSpace(raw) && Day(raw) == null) return Fail($"{label}: datumet går inte att läsa (skriv ÅÅÅÅ-MM-DD).");
             int? fee = null, teamFee = null;
             if (!string.IsNullOrWhiteSpace(feePerStart))
@@ -178,7 +179,7 @@ namespace HpskSite.Controllers
             var input = new NationalSeasonInput
             {
                 PeriodStart = Day(periodStart), PeriodEnd = Day(periodEnd), RegistrationClosesOn = Day(registrationClosesOn),
-                LastEntryOn = Day(lastEntryOn), PublishOn = Day(publishOn), FeePerStart = fee, FeePerTeam = teamFee
+                FeePerStart = fee, FeePerTeam = teamFee
             };
             var why = NationalSeasonRules.Validate(input);
             if (why != null) return Fail(why);
@@ -217,7 +218,7 @@ namespace HpskSite.Controllers
         {
             Id = n.Id, SeasonYear = n.SeasonYear, Status = n.Status, IsArchived = n.IsArchived, PublishedAt = n.PublishedAt,
             PeriodStart = i.PeriodStart, PeriodEnd = i.PeriodEnd,
-            RegistrationClosesAt = i.RegistrationClosesOn, LastEntryAt = i.LastEntryOn, PublishAt = i.PublishOn,
+            RegistrationClosesAt = i.RegistrationClosesOn,
             FeePerStart = i.FeePerStart, FeePerTeam = i.FeePerTeam
         };
 

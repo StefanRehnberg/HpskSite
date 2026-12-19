@@ -38,10 +38,6 @@
                 </div>
                 <div class="mb-2"><label class="form-label" for="nsRegCloses">Förbundets sista anmälningsdag</label><input type="text" class="form-control" id="nsRegCloses" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD">
                     <div class="form-text">Sista dag då klubbarna ska ha anmält sina skyttar, klasser och lag till förbundet. Varje klubb väljer själv en tidigare sista dag på sin tävling, så att den hinner skicka in.</div></div>
-                <div class="mb-2"><label class="form-label" for="nsLastEntry">Sista inmatning</label><input type="text" class="form-control" id="nsLastEntry" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD">
-                    <div class="form-text">Sista dag då resultat kan matas in. Gäller hela dagen.</div></div>
-                <div class="mb-2"><label class="form-label" for="nsPublishOn">Resultaten publiceras</label><input type="text" class="form-control" id="nsPublishOn" autocomplete="off" placeholder="ÅÅÅÅ-MM-DD">
-                    <div class="form-text">Listan visas för alla från och med den här dagen.</div></div>
                 <div id="nsEditResult" class="mt-2" role="status"></div>
             </div>
             <div class="modal-footer">
@@ -139,7 +135,7 @@
     function setDate(el, v) { el._typed = ''; if (el._flatpickr) { if (v) el._flatpickr.setDate(v, false); else el._flatpickr.clear(); } else el.value = v || ''; }
     const lostText = el => !!(el._typed && !el.value);
     const UNREADABLE = 'Datumet går inte att läsa. Skriv det som ÅÅÅÅ-MM-DD eller välj i kalendern.';
-    const DATE_FIELDS = ['nsPeriodStart', 'nsPeriodEnd', 'nsRegCloses', 'nsLastEntry', 'nsPublishOn'];
+    const DATE_FIELDS = ['nsPeriodStart', 'nsPeriodEnd', 'nsRegCloses'];
 
     const alertIn = (el, msg) => { el.className = 'mt-2 alert alert-warning py-2'; el.textContent = msg; };
     const nl2br = s => esc(s).replace(/\r?\n/g, '<br>');
@@ -196,11 +192,9 @@
         let html = '<div id="nsProps">'
             + row('name', 'Namn', esc(s.name))
             + row('address', 'Adress', '<code class="text-break">' + esc(s.address) + '</code>')
-            + row('status', 'Läge', '<span class="badge text-bg-' + badgeCls + '" id="nsStatus">' + esc(s.statusLabel) + '</span> <span class="text-muted small d-none d-md-inline">(Utkast · Öppen · Stängd · Publicerad)</span>')
+            + row('status', 'Läge', '<span class="badge text-bg-' + badgeCls + '" id="nsStatus">' + esc(s.statusLabel) + '</span> ' + (s.registrationClosed ? '<span class="text-muted small">Anmälan har stängt (sista anmälningsdagen har passerat)</span>' : '<span class="text-muted small d-none d-md-inline">(Utkast · Öppen · Publicerad)</span>'))
             + row('period', 'Period', s.periodText ? esc(s.periodText) : unset('Ej satt'))
             + row('registrationClosesOn', 'Förbundets sista anmälningsdag', s.registrationClosesText ? esc(s.registrationClosesText) : unset('Ej satt'))
-            + row('lastEntryOn', 'Sista inmatning', s.lastEntryText ? esc(s.lastEntryText) : unset('Ej satt'))
-            + row('publishOn', 'Resultaten publiceras', s.publishText ? esc(s.publishText) : unset('Ej satt'))
             + row('feeAmount', 'Avgift för individuell start', kr(s.feePerStart))
             + row('feeTeam', 'Avgift för lagstart', kr(s.feePerTeam))
             + row('mirrors', 'Speglar som ska skickas in', s.rulesReady
@@ -257,7 +251,7 @@
     function bodyWith(over) {
         const s = data.season;
         return Object.assign({ year: year, discipline: discipline, name: s.name, periodStart: s.periodStart || '', periodEnd: s.periodEnd || '',
-            registrationClosesOn: s.registrationClosesOn || '', lastEntryOn: s.lastEntryOn || '', publishOn: s.publishOn || '',
+            registrationClosesOn: s.registrationClosesOn || '',
             feePerStart: s.feePerStart == null ? '' : String(s.feePerStart), feePerTeam: s.feePerTeam == null ? '' : String(s.feePerTeam) }, over);
     }
     function openEdit() {
@@ -267,7 +261,7 @@
             $('nsEditTitle').textContent = 'Ändra uppgifterna · ' + gren() + ' ' + year;
             $('nsName').value = s.name || '';
             setDate($('nsPeriodStart'), s.periodStart); setDate($('nsPeriodEnd'), s.periodEnd);
-            setDate($('nsRegCloses'), s.registrationClosesOn); setDate($('nsLastEntry'), s.lastEntryOn); setDate($('nsPublishOn'), s.publishOn);
+            setDate($('nsRegCloses'), s.registrationClosesOn);
             $('nsEditResult').innerHTML = '';
             bootstrap.Modal.getOrCreateInstance($('nsEditModal')).show();
         });
@@ -276,7 +270,7 @@
         const res = $('nsEditResult');
         if (DATE_FIELDS.some(id => lostText($(id)))) { alertIn(res, UNREADABLE); return; }
         post('SaveNationalSeason', bodyWith({ name: $('nsName').value, periodStart: $('nsPeriodStart').value, periodEnd: $('nsPeriodEnd').value,
-            registrationClosesOn: $('nsRegCloses').value, lastEntryOn: $('nsLastEntry').value, publishOn: $('nsPublishOn').value })).then(r => {
+            registrationClosesOn: $('nsRegCloses').value })).then(r => {
             if (!r.success) { alertIn(res, r.message || 'Kunde inte sparas.'); return; }
             bootstrap.Modal.getOrCreateInstance($('nsEditModal')).hide();
             load();

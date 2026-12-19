@@ -12,8 +12,6 @@ namespace HpskSite.Tests
             Id = 1, SeasonYear = 2027, RulesYear = 2027, Status = status,
             PeriodStart = full ? new DateTime(2027, 4, 24) : null, PeriodEnd = full ? new DateTime(2027, 6, 6) : null,
             RegistrationClosesAt = full ? new DateTime(2027, 4, 15, 23, 59, 59) : null,
-            LastEntryAt = full ? new DateTime(2027, 6, 20, 23, 59, 59) : null,
-            PublishAt = full ? new DateTime(2027, 6, 7) : null,
         };
 
         [Fact]
@@ -22,7 +20,7 @@ namespace HpskSite.Tests
             Assert.Null(NationalSeasonRules.Validate(new NationalSeasonInput
             {
                 PeriodStart = new DateTime(2027, 4, 24), PeriodEnd = new DateTime(2027, 6, 6),
-                RegistrationClosesOn = new DateTime(2027, 4, 15), LastEntryOn = new DateTime(2027, 6, 20), PublishOn = new DateTime(2027, 6, 7)
+                RegistrationClosesOn = new DateTime(2027, 4, 15)
             }));
             Assert.Null(NationalSeasonRules.Validate(new NationalSeasonInput()));
         }
@@ -32,8 +30,6 @@ namespace HpskSite.Tests
         {
             Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { PeriodStart = new DateTime(2027, 6, 6), PeriodEnd = new DateTime(2027, 4, 24) }));
             Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { PeriodEnd = new DateTime(2027, 6, 6), RegistrationClosesOn = new DateTime(2027, 7, 1) }));
-            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { PeriodStart = new DateTime(2027, 4, 24), LastEntryOn = new DateTime(2027, 4, 1) }));
-            Assert.NotNull(NationalSeasonRules.Validate(new NationalSeasonInput { PeriodStart = new DateTime(2027, 4, 24), PublishOn = new DateTime(2027, 4, 24) }));
         }
 
         [Fact]
@@ -59,13 +55,14 @@ namespace HpskSite.Tests
         public void Lagesbyten_foljer_kedjan_och_tillbaka_till_utkast_kraver_noll_anmalda()
         {
             var now = new DateTime(2027, 7, 1);
-            Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Draft"), "Closed", false, now));      // öppna först
-            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Open"), "Closed", false, now));
-            Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Open"), "Published", false, now));    // stäng först
-            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Closed"), "Published", false, now));
-            Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Closed"), "Published", false, new DateTime(2027, 6, 1)));  // dagen inte kommen
-            Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Published"), "Open", false, now));
-            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Published"), "Closed", false, now));
+            Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Open"), "Closed", false, now));       // Stängd sätts inte för hand: anmälan stänger av sig själv
+            Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Draft"), "Published", false, now));   // öppna först
+            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Open"), "Published", false, now));       // publicera direkt, inget datum styr
+            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Open"), "Published", false, new DateTime(2027, 1, 1)));
+            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Closed"), "Published", false, now));     // en äldre rad med läget Stängd
+            Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Published"), "Open", false, now));       // ta tillbaka publiceringen
+            Assert.True(NationalListRows.IsPublished("Published"));
+            Assert.False(NationalListRows.IsPublished("Open"));
             Assert.Null(NationalSeasonRules.CanChangeStatus(Season("Open"), "Draft", false, now));
             Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Open"), "Draft", true, now));         // anmälda finns
             Assert.NotNull(NationalSeasonRules.CanChangeStatus(Season("Open"), "Open", false, now));         // samma läge
@@ -80,8 +77,6 @@ namespace HpskSite.Tests
             Assert.Equal(new DateTime(2028, 4, 24), c.PeriodStart);
             Assert.Equal(new DateTime(2028, 6, 6), c.PeriodEnd);
             Assert.Equal(new DateTime(2028, 4, 15), c.RegistrationClosesOn);   // klockslaget tas bort: dagar
-            Assert.Equal(new DateTime(2028, 6, 20), c.LastEntryOn);
-            Assert.Equal(new DateTime(2028, 6, 7), c.PublishOn);
             Assert.Null(NationalSeasonRules.CopyDates(null, 2028).PeriodStart);
         }
 
@@ -130,7 +125,7 @@ namespace HpskSite.Tests
             var input = new NationalSeasonInput
             {
                 PeriodStart = new DateTime(2099, 4, 24), PeriodEnd = new DateTime(2099, 6, 6),
-                RegistrationClosesOn = new DateTime(2099, 4, 15), LastEntryOn = new DateTime(2099, 6, 20), PublishOn = new DateTime(2099, 6, 7)
+                RegistrationClosesOn = new DateTime(2099, 4, 15)
             };
             var id = NationalSeasonRows.Create(f.Db, Disc, 2099, "Prov", input);
             Assert.True(id > 0);
@@ -140,7 +135,6 @@ namespace HpskSite.Tests
             Assert.Equal("Draft", s.Info.Status);
             Assert.Equal(2099, s.Info.RulesYear);
             Assert.Equal(new DateTime(2099, 4, 15, 23, 59, 59), s.Info.RegistrationClosesAt);   // hela dagen
-            Assert.Equal(new DateTime(2099, 6, 7), s.Info.PublishAt);                              // från dagens början
             Assert.Equal(0, s.Entries);
         }
 
