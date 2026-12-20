@@ -602,6 +602,18 @@ namespace HpskSite.Services
                         failed.Add(table);
                         break;   // resten av tabellens delar läggs inte till — den är hel eller okänd
                     }
+                    try
+                    {
+                        // Deploy 0: ett okontrollerat Hemortens-kort ger ingen "verifierad" serie (märken är enkelriktade).
+                        rows = Competitions.NationalCardResultGate.OnlyCounted(db, rows, r => r.CompetitionId, r => r.MemberId, r => r.ShootingClass);
+                    }
+                    catch (Exception ex)
+                    {
+                        // Grinden gick inte att läsa: tabellen är OKÄND (hamnar i failed), aldrig "ej godkänd" som raderar serier.
+                        _logger.LogWarning(ex, "Marken competition-series sync could not read the card gate for {Table}", table);
+                        failed.Add(table);
+                        break;
+                    }
                     foreach (var r in rows) { r.SourceTable = table; all.Add(r); }
                 }
             }

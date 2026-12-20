@@ -211,6 +211,16 @@ namespace HpskSite.Services
             catch { return list; }
             if (rows.Count == 0) return list;
 
+            // Deploy 0: en Hemortens-värd räknas bara från kontrollantgodkända, oförändrade kort. Gick grinden inte att läsa: inget räknas (märken är enkelriktade).
+            try
+            {
+                using var gateDb = _databaseFactory.CreateDatabase();
+                rows = Competitions.NationalCardResultGate.OnlyCounted(gateDb, (IEnumerable<dynamic>)rows,
+                    r => (int)r.CompetitionId, _ => memberId, r => (string?)r.ShootingClass);
+            }
+            catch { return list; }
+            if (rows.Count == 0) return list;
+
             if (!_umbracoContextAccessor.TryGetUmbracoContext(out var ctx) || ctx.Content == null) return list;
 
             // Resolve each competition's year + name + märke-eligibility once. Eligibility (SHB):

@@ -280,6 +280,20 @@
         public static string? WeaponGroup(string? shootingClass)
         {
             if (string.IsNullOrWhiteSpace(shootingClass)) return null;
+            // Hemortens-klasser ("RT_C_3") börjar på R men är inte revolvergrupp R: vapengruppen läses ur registret (A_M/A_P/A_G/A_Opt = A).
+            // En okänd RT_-klass ger null, aldrig R. Tas bort när klass-id:na blir registerformade (Deploy 1).
+            if (shootingClass.TrimStart().StartsWith("RT_", StringComparison.OrdinalIgnoreCase))
+            {
+                var nc = NationalClasses.GetById(shootingClass.Trim());
+                if (nc == null) return null;
+                return nc.Weapon switch
+                {
+                    WeaponClass.A_M or WeaponClass.A_P or WeaponClass.A_G or WeaponClass.A or WeaponClass.A_Opt => "A",
+                    WeaponClass.B => "B",
+                    WeaponClass.C => "C",
+                    _ => null
+                };
+            }
             var c = char.ToUpperInvariant(shootingClass.Trim()[0]);
             return c switch
             {

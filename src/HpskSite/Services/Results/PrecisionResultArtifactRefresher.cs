@@ -126,8 +126,10 @@ namespace HpskSite.Services.Results
         {
             using var db = _databaseFactory.CreateDatabase();
             var compTypeId = _competitions.GetSaved(competitionId)?.CompetitionType ?? "Precision";
-            return await PrecisionFamilyResultReader.FetchAsync(db, compTypeId,
+            var rows = await PrecisionFamilyResultReader.FetchAsync(db, compTypeId,
                 "WHERE CompetitionId = @0 ORDER BY TeamNumber, Position, SeriesNumber", competitionId);
+            // Deploy 0 (K3): på en Hemortens-värd får det publika resultData bara bära godkända kort.
+            return HpskSite.Services.Competitions.NationalCardResultGate.OnlyApprovedIfNationalHost(db, competitionId, rows);
         }
 
         private Task<FinalResults> CalculateFinalResults(List<PrecisionResultEntry> results, int competitionId, List<ClassMergeAction>? merges = null)
