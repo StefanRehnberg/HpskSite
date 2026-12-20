@@ -308,6 +308,9 @@
                                 </div>
                             </div>
 
+                            @* Hemortens-kort som väntar på kontroll (Deploy 0): fylls av hpskNationalNotice, ritas aldrig om av listan. *@
+                            <div id="resultsNationalNotice"></div>
+
                             @* Results Content *@
                             <div id="resultsContent">
                                 <div class="text-center py-3">
@@ -393,8 +396,11 @@
                                 </div>
                             </div>
 
+                            @* Hemortens-kort som väntar på kontroll (Deploy 0): fylls av hpskNationalNotice. *@
+                            <div id="markenNationalNotice"></div>
+
                             @* Märken — Pistolskyttemärket valör + årtalsmärke, then the discipline families. *@
-                            <div id="markenCard" class="card mb-3 border-warning-subtle" style="display:none;">
+                            <div id="markenCard"class="card mb-3 border-warning-subtle" style="display:none;">
                                 <div class="card-body">
                                     <h6 class="card-title mb-3 d-flex align-items-center">
                                         <img src="/images/marken/Pistolskytte.png" alt="" width="44" height="44" class="me-2 flex-shrink-0" style="object-fit:contain;" onerror="this.style.display='none'">
@@ -3746,7 +3752,30 @@ function updateMarkenEmptyState() {
     if (empty) empty.style.display = (anyVisible || famHas) ? 'none' : 'block';
 }
 
+// Skyttens egna Hemortens-kort som inte räknas än (väntar / ändrat / avvisat). Raden ligger ovanför listan, aldrig som tooltip.
+// whereText säger vad skytten väntar på att få se: "Serierna visas här…" (Märken) eller "Resultatet visas här…" (Mina resultat).
+function hpskNationalNotice(target, whereText) {
+    if (!target) return;
+    fetch('/umbraco/surface/NationalCardStatus/Mine', { credentials: 'same-origin' })
+        .then(r => r.json())
+        .then(data => {
+            const old = target.querySelector('[data-national-notice]');
+            if (old) old.remove();
+            if (!data || !data.success || !data.cards || data.cards.length === 0) return;
+            const rows = data.cards.map(c =>
+                `<li><strong>${escapeHtmlMarken(c.competitionName)}</strong>, ${escapeHtmlMarken(c.className)}: ${escapeHtmlMarken(c.text)}</li>`).join('');
+            const box = document.createElement('div');
+            box.setAttribute('data-national-notice', '1');
+            box.className = 'alert alert-info mb-3';
+            box.innerHTML = `<div class="fw-semibold mb-1"><i class="bi bi-hourglass-split"></i> Hemortens: ${data.cards.length === 1 ? 'ett kort' : data.cards.length + ' kort'} ännu inte godkänt</div>` +
+                `<ul class="mb-1 ps-3">${rows}</ul><div class="small">${escapeHtmlMarken(whereText)}</div>`;
+            target.insertBefore(box, target.firstChild);
+        })
+        .catch(() => {});
+}
+
 function loadMarken(year) {
+    hpskNationalNotice(document.getElementById('markenNationalNotice'), 'Serierna visas här när kortet är godkänt.');
     if (!document.getElementById('markenCard')) return;
     fetch(`/umbraco/surface/Marken/GetMyMarken?year=${year}`)
         .then(r => r.json())
@@ -4493,6 +4522,7 @@ document.getElementById('marken-tab')?.addEventListener('shown.bs.tab', loadMark
 function loadResults() {
     const content = document.getElementById('resultsContent');
     if (!content) return;
+    hpskNationalNotice(document.getElementById('resultsNationalNotice'), 'Resultatet visas här när kontrollanten godkänt kortet.');
 
     // Clear any previous discipline's practice card so it can't linger on switch/error.
     const practiceEl = document.getElementById('practiceResultsContent');
