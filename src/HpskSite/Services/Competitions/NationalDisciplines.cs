@@ -1,7 +1,9 @@
 namespace HpskSite.Services.Competitions
 {
     /// <summary>En gren i Hemortens Banor. <see cref="Key"/> är värdet i <c>NationalCompetition.Discipline</c> och byts aldrig; <see cref="Slug"/> står i adressen.</summary>
-    public sealed record NationalDiscipline(string Slug, string Key, string Name, bool Supported);
+    /// <param name="TypeId">Tävlingstypens id i <c>CompetitionTypes</c> (skiftläget räknas: "Milsnabb", "MagnumPrecision"). Det är det som skrivs till värdtävlingens <c>CompetitionType</c>;
+    /// <see cref="Key"/> får inte skrivas dit, läsarna jämför exakt skiftläge.</param>
+    public sealed record NationalDiscipline(string Slug, string Key, string Name, bool Supported, string TypeId);
 
     /// <summary>
     /// Hemortens Banor har tre grenar (Stefan 2026-12-18): Precision, Magnumprecision och Militär snabbmatch. <c>/hemortens/{år}/</c> är en
@@ -12,10 +14,14 @@ namespace HpskSite.Services.Competitions
     {
         public static readonly IReadOnlyList<NationalDiscipline> All = new[]
         {
-            new NationalDiscipline("precision", "Precision", "Precision", true),
-            new NationalDiscipline("magnum", "Magnumprecision", "Magnumprecision", false),
-            new NationalDiscipline("milsnabb", "MilSnabb", "Militär snabbmatch", false),
+            new NationalDiscipline("precision", "Precision", "Precision", true, "Precision"),
+            new NationalDiscipline("magnum", "Magnumprecision", "Magnumprecision", false, "MagnumPrecision"),
+            new NationalDiscipline("milsnabb", "MilSnabb", "Militär snabbmatch", false, "Milsnabb"),
         };
+
+        /// <summary>Värdet för <c>Competition.CompetitionType</c> hos en värdtävling i grenen <paramref name="key"/>. Okänd gren kastar: en tyst fallback hamnar på Precisions tabell.</summary>
+        public static string TypeIdFor(string? key) =>
+            ByKey(key)?.TypeId ?? throw new ArgumentException($"Okänd Hemortens-gren: '{key}'.", nameof(key));
 
         public static NationalDiscipline Precision => All[0];
 

@@ -148,7 +148,7 @@ namespace HpskSite.Services.Competitions
                     c.IsVisible = true;
                     c.IsDraft = false;
                     c.ClubId = clubId;
-                    c.CompetitionType = national.Discipline;
+                    c.CompetitionType = NationalDisciplines.TypeIdFor(national.Discipline);
                     c.CompetitionName = HostName(BaseName(national), clubName);
                     c.RegistrationOpenDate = DateTime.Today;   // klubbens anmälan öppnar när tävlingen skapas; klubben ändrar själv
                     c.Venue = clubName;   // Plats är obligatorisk: klubbens namn som förslag, klubben anger banan
@@ -215,7 +215,7 @@ namespace HpskSite.Services.Competitions
                 c.IsVisible = true;
                 c.IsDraft = false;
                 c.ClubId = clubId;
-                c.CompetitionType = national.Discipline;
+                c.CompetitionType = NationalDisciplines.TypeIdFor(national.Discipline);
                 c.CompetitionName = name;
                 c.CompetitionLevel = CompetitionLevel.Forening;
                 c.CompetitionDate = from;
