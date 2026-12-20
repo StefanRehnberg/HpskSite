@@ -1160,6 +1160,9 @@ namespace HpskSite.Controllers
                     WHERE MemberId = @0
                     ORDER BY EnteredAt DESC",
                     memberId);
+                // Deploy 0: okontrollerade Hemortens-kort visas inte.
+                competitionResults = HpskSite.Services.Competitions.NationalCardResultGate.OnlyCounted(db, (IEnumerable<dynamic>)competitionResults,
+                    r => (int)r.CompetitionId, _ => memberId, r => (string?)r.ShootingClass);
 
                 // Group by competition + shooting class, batch-load competition names
                 var competitionIds = competitionResults.Select(r => (int)r.CompetitionId).Distinct().ToList();

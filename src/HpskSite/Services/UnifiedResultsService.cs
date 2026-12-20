@@ -231,6 +231,10 @@ namespace HpskSite.Services
                     ORDER BY MIN(p.EnteredAt) DESC";
 
                 var competitionRecords = db.Fetch<dynamic>(query, memberId);
+                // Deploy 0 (beslut 6, Stefan 2026-12-17: inget visas före kontroll): ett okontrollerat Hemortens-kort visas inte i Mina resultat.
+                // Gick spärren inte att läsa kastas undantaget till catch nedan och inget visas hellre än ett okontrollerat kort.
+                competitionRecords = Competitions.NationalCardResultGate.OnlyCounted(db, (IEnumerable<dynamic>)competitionRecords,
+                    r => (int)(r.CompetitionId ?? 0), r => (int)r.MemberId, r => (string?)r.ShootingClass);
 
                 // Batch load all competition names at once (instead of N+1 calls)
                 var competitionIds = competitionRecords
@@ -259,7 +263,7 @@ namespace HpskSite.Services
 
                     // Extract weapon class via the registry so A_opt_X correctly maps to "A_Opt".
                     string weaponClass = ShootingClasses.GetWeaponClassCode(shootingClass);
-                    if (string.IsNullOrEmpty(weaponClass)) weaponClass = "A";
+                    if (string.IsNullOrEmpty(weaponClass)) weaponClass = NationalClasses.GetById(shootingClass)?.Weapon.ToString() ?? "A";   // Hemortens (RT_…)
 
                     // Get competition name from batch-loaded map
                     competitionNameMap.TryGetValue(competitionId, out string? competitionName);

@@ -443,6 +443,9 @@ namespace HpskSite.Services
             var fromClass = ShootingClasses.GetWeaponClassCode(raw);
             if (fromClass.Length > 0) return fromClass;
 
+            var national = NationalClasses.GetById(raw);   // Hemortens (RT_…): vapengruppen ur registret
+            if (national != null) return national.Weapon.ToString();
+
             return Enum.TryParse<WeaponClass>(raw, ignoreCase: true, out var group)
                 ? group.ToString()
                 : "";

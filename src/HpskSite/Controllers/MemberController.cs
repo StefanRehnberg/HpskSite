@@ -940,6 +940,10 @@ namespace HpskSite.Controllers
                             ORDER BY CompetitionId, SeriesNumber",
                             memberId);
 
+                        // Deploy 0: okontrollerade Hemortens-kort visas inte (som i Mina resultat).
+                        competitionResults = HpskSite.Services.Competitions.NationalCardResultGate.OnlyCounted(db, (IEnumerable<dynamic>)competitionResults,
+                            r => (int)r.CompetitionId, _ => memberId, r => (string?)r.ShootingClass);
+
                         foreach (var g in competitionResults
                             .GroupBy(r => new { CompetitionId = (int)r.CompetitionId, ShootingClass = (string)r.ShootingClass }))
                         {
@@ -960,7 +964,7 @@ namespace HpskSite.Controllers
 
                         // Map ShootingClass to WeaponClass via the registry (so A_opt_X resolves to "A_Opt").
                         var weaponClassStr = ShootingClasses.GetWeaponClassCode(group.ShootingClass);
-                        if (string.IsNullOrEmpty(weaponClassStr)) weaponClassStr = "?";
+                        if (string.IsNullOrEmpty(weaponClassStr)) weaponClassStr = NationalClasses.GetById(group.ShootingClass)?.Weapon.ToString() ?? "?";   // Hemortens (RT_…)
 
                         // Filter by weapon class
                         if (weaponClass != "Alla" && weaponClassStr != weaponClass) continue;

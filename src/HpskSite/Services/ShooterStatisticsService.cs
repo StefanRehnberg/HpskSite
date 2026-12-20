@@ -275,6 +275,7 @@ namespace HpskSite.Services
                             ) AS ShotScores
                             WHERE pre.MemberId = @0
                               AND LEFT(pre.ShootingClass, 1) = @1
+                              AND NOT EXISTS (SELECT 1 FROM dbo.Competition hc WHERE hc.Id = pre.CompetitionId AND hc.NationalSeasonId > 0) -- Hemortens räknas inte i snitt/ranking (Deploy 0)
                               AND pre.Shots IS NOT NULL
                               AND ISJSON(pre.Shots) = 1
                         ),
@@ -408,6 +409,7 @@ namespace HpskSite.Services
                                                 ELSE 0 END) AS SeriesTotal
                                 FROM OPENJSON(pre.Shots)) AS ShotScores
                             WHERE pre.MemberId = @0 AND LEFT(pre.ShootingClass, 1) = @1
+                              AND NOT EXISTS (SELECT 1 FROM dbo.Competition hc WHERE hc.Id = pre.CompetitionId AND hc.NationalSeasonId > 0) -- Hemortens räknas inte i snitt/ranking (Deploy 0)
                               AND pre.Shots IS NOT NULL AND ISJSON(pre.Shots) = 1
                         ),
                         CompetitionMatches AS (
