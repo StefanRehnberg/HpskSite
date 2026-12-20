@@ -1,0 +1,17 @@
+@*
+    Kungörelsesida för ett SM som ännu inte har en tävlingssida (SmAnnouncementController): en rubrik och en rad. Svarar 200.
+*@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = "Master.cshtml";
+}
+
+<link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
+
+<div class="container sm-page my-4">
+    <header class="sm-hero">
+        <div class="sm-kicker">@ViewData["SmKicker"]</div>
+        <h1>@ViewData["SmTitle"]</h1>
+        <p class="sm-hero-sub">Mer information kommer.</p>
+    </header>
+</div>
