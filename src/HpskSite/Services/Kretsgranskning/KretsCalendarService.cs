@@ -43,6 +43,7 @@ namespace HpskSite.Services.Kretsgranskning
 
         private readonly HpskSite.Services.Competitions.CompetitionLinks _links;
         private readonly HpskSite.Services.CompetitionCalls.CompetitionCallService _calls;
+        private readonly HpskSite.Services.Competitions.NationalCalendarSource _national;
 
         public KretsCalendarService(IUmbracoContextFactory contextFactory, AppCaches caches,
             CompetitionApplicationService applications, ClubService clubs, StomprogramService stomprogram, ILogger<KretsCalendarService> logger,
@@ -50,8 +51,10 @@ namespace HpskSite.Services.Kretsgranskning
             HpskSite.Services.Competitions.ICompetitionStore competitions,
             HpskSite.Services.Competitions.ICompetitionSeriesStore series,
             HpskSite.Services.Competitions.CompetitionLinks links,
-            HpskSite.Services.CompetitionCalls.CompetitionCallService calls)
+            HpskSite.Services.CompetitionCalls.CompetitionCallService calls,
+            HpskSite.Services.Competitions.NationalCalendarSource national)
         {
+            _national = national;
             _calls = calls;
             _links = links;
             _competitions = competitions;
@@ -264,6 +267,30 @@ namespace HpskSite.Services.Kretsgranskning
                     Status = status, StatusLabel = KretsCalendarStatus.Label(status),
                     RegionCode = rinfo?.Code ?? "", RegionName = rinfo?.Name ?? "",
                     IsNeighbour = !own
+                });
+            }
+
+            // Rikstävlingen (hemortens banor): EN rad för hela tävlingen, aldrig en per klubbs värdtävling (de är dolda ur List()).
+            // Gäller alla kretsar; siffran är klubbarna i den krets som tittar. En period, så den tar och ger inga krockar.
+            List<HpskSite.Services.Competitions.NationalCalendarSource.Item> nationals;
+            try { nationals = _national.Range(from, to).ToList(); }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Kretskalendern kunde inte läsa rikstävlingen.");
+                nationals = new();
+            }
+            foreach (var n in nationals)
+            {
+                var inRegion = n.HostClubIds.Count(id => idx.ClubRegion.TryGetValue(id, out var code) && code.Equals(region.Code, StringComparison.OrdinalIgnoreCase));
+                list.Add(new KretsCalendarEntry
+                {
+                    Kind = "national", Id = n.National.Id,
+                    Name = HpskSite.Services.Competitions.NationalCalendarSource.Title(n.National, inRegion),
+                    Date = n.National.PeriodStart!.Value, EndDate = n.National.PeriodEnd,
+                    Discipline = ActivityDiscipline.Canonical(n.National.Discipline), DisciplineLabel = ActivityDiscipline.Label(n.National.Discipline),
+                    Organiser = "Rikstävling", Place = "På klubbarnas egna banor", Url = n.Url,
+                    Status = KretsCalendarStatus.Tavling, StatusLabel = KretsCalendarStatus.Label(KretsCalendarStatus.Tavling),
+                    RegionCode = "", RegionName = "Hela landet"
                 });
             }
 

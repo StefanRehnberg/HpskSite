@@ -250,7 +250,7 @@ namespace HpskSite.Controllers
         public async Task<IActionResult> RegisterForCompetition(int competitionId,
             string selectedClasses = "", string startPreference = "Inget", int? targetMemberId = null,
             string startPreferencesJson = "", bool isSubCompetition = false,
-            string teamAssignmentsJson = "", int? representingClubId = null, bool? clubPays = null, string joinWithJson = "")
+            string teamAssignmentsJson = "", int? representingClubId = null, bool? clubPays = null, string joinWithJson = "", string shooterIdNumber = "", string personNumber = "")
         {
             try
             {
@@ -335,6 +335,19 @@ namespace HpskSite.Controllers
                     return RedirectToCurrentUmbracoPage();
                 }
 
+                // VALIDATION: Hemortens: efter klubbens sista anmälningsdag är anmälan skickad till förbundet. Skytten kan då varken anmäla sig
+                // eller ändra klass; klubbens funktionärer är UNDANTAGNA (de hanterar sin tävling som alla andra). Servern avgör, inte knappen.
+                if (HpskSite.Services.Competitions.NationalRegistrationClosing.SelfServiceRefusal(competition, DateTime.Now) is { } nationalClosed
+                    && !await _authorizationService.HasCompetitionStaffAccessAsync(competitionId))
+                {
+                    if (IsAjaxRequest())
+                    {
+                        return Json(new { success = false, message = nationalClosed });
+                    }
+                    TempData["Error"] = nationalClosed;
+                    return RedirectToCurrentUmbracoPage();
+                }
+
                 // Determine target member (who to register)
                 IMember targetMember;
                 var currentMemberData = _memberService.GetById(currentMember.Key);
@@ -397,6 +410,62 @@ namespace HpskSite.Controllers
 
                 var memberName = targetMember.Name;
 
+                // VALIDATION: vad anmälan frågar efter om skytten (pistolkortsnummer, personnummer) styrs av tävlingen per fält: off / ask / require
+                // (RegistrationIdentityPolicy; Hemortens frågar som förval, andra tävlingar inte). Det som redan står på profilen frågas aldrig om.
+                // Ett värde sparas på profilen bara åt skytten själv; någon som anmäler en annan kan inte skriva in det åt hen.
+                {
+                    var isSelf = targetMember.Id == currentMemberData.Id;
+                    var isHost = competition.NationalSeasonId > 0;
+                    var today = DateTime.Now;
+                    var checks = new[]
+                    {
+                        (Alias: "shooterIdNumber", Name: "pistolkortsnummer", Policy: HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(competition.ShooterIdPolicy, isHost),
+                            Typed: shooterIdNumber, Normalize: (Func<string, string?>)(raw => HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.NormalizeShooterId(raw)),
+                            Invalid: "Pistolkortsnumret ser inte rätt ut. Skriv det som det står på kortet."),
+                        (Alias: "personNumber", Name: "personnummer", Policy: HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(competition.PersonNumberPolicy, isHost),
+                            Typed: personNumber, Normalize: (Func<string, string?>)(raw => HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.NormalizePersonNumber(raw, today)),
+                            Invalid: "Personnumret ser inte rätt ut. Skriv det som ÅÅÅÅMMDD-NNNN."),
+                    };
+                    var toSave = new List<(string Alias, string Value)>();
+                    foreach (var chk in checks)
+                    {
+                        var d = HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Evaluate(
+                            chk.Policy, !string.IsNullOrWhiteSpace(targetMember.GetValue<string>(chk.Alias)), isSelf, chk.Typed, chk.Normalize);
+                        string? problem = d.Outcome switch
+                        {
+                            HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.NeedsFromSelf =>
+                                $"Arrangören kräver ditt {chk.Name} för anmälan. Skriv in det för att anmäla dig.",
+                            HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.NeedsFromOther =>
+                                $"{memberName} saknar {chk.Name}, som arrangören kräver. Be hen lägga in det på sin profil.",
+                            HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.Invalid => chk.Invalid,
+                            _ => null,
+                        };
+                        if (problem != null)
+                        {
+                            // needsShooterIdNumber / needsPersonNumber: klienten visar då det fältet i dialogen i stället för en ruta.
+                            var showField = d.Outcome != HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.NeedsFromOther;
+                            if (IsAjaxRequest())
+                                return Json(new
+                                {
+                                    success = false,
+                                    needsShooterIdNumber = showField && chk.Alias == "shooterIdNumber",
+                                    needsPersonNumber = showField && chk.Alias == "personNumber",
+                                    message = problem
+                                });
+                            TempData["Error"] = problem;
+                            return RedirectToCurrentUmbracoPage();
+                        }
+                        if (d.Outcome == HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Outcome.Save && d.Save != null)
+                            toSave.Add((chk.Alias, d.Save));
+                    }
+                    // Sparas först när BÅDA fälten är godkända, så en felaktig rad inte lämnar den andra halvsparad.
+                    if (toSave.Count > 0)
+                    {
+                        foreach (var (alias, value) in toSave) targetMember.SetValue(alias, value);
+                        _memberService.Save(targetMember);
+                    }
+                }
+
                 // Which club does this shooter compete FOR? Defaults to their primary club; a
                 // shooter who belongs to several clubs may pick another of theirs (Eva is primary
                 // at X but shoots some disciplines for Y). Anything they are not a member of is
@@ -426,6 +495,18 @@ namespace HpskSite.Controllers
                 {
                     if (IsAjaxRequest()) return Json(new { success = false, message = classRuleError });
                     TempData["Error"] = classRuleError;
+                    return RedirectToCurrentUmbracoPage();
+                }
+
+                // Klassmenyn avgör vilka klasser tävlingen erbjuder (Hemortens: rikstävlingens klasser, EN per vapengrupp, i de vapengrupper klubben valt för
+                // tillfället; ordinarie tävling: aldrig en Hemortens-klass). Servern avgör, inte dialogen: en manipulerad förfrågan ska inte kunna spara en
+                // klass tävlingen inte erbjuder.
+                var menuError = HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, selectedClassesList);
+                if (menuError != null)
+                {
+                    _logger.LogWarning("Anmälan nekad (klassmenyn) tävling {CompetitionId}: {Error} [{Classes}]", competitionId, menuError, string.Join(",", selectedClassesList));
+                    if (IsAjaxRequest()) return Json(new { success = false, message = menuError });
+                    TempData["Error"] = menuError;
                     return RedirectToCurrentUmbracoPage();
                 }
 
@@ -467,7 +548,7 @@ namespace HpskSite.Controllers
                 // skjutlag twice. The client checks both first; this is the backstop.
                 if (dpConfig != null)
                 {
-                    string ClassName(string id) => HpskSite.Models.ShootingClasses.GetById(id)?.Name ?? id;
+                    string ClassName(string id) => HpskSite.Models.ShootingClasses.DisplayName(id);
 
                     var missingTeam = selectedClassesList
                         .Where(sc => !teamAssignments.TryGetValue(sc, out var t) || t <= 0)
@@ -2062,7 +2143,7 @@ namespace HpskSite.Controllers
                         var shootingClassesWithNames = shootingClasses.Select(sc => new
                         {
                             @class = sc.Class,
-                            className = ShootingClasses.GetById(sc.Class)?.Name ?? sc.Class,
+                            className = ShootingClasses.DisplayName(sc.Class),
                             startPreference = sc.StartPreference,
                             teamNumber = sc.TeamNumber,
                             joinMemberId = sc.JoinMemberId,
@@ -2249,7 +2330,7 @@ namespace HpskSite.Controllers
                         @class = sc.Class,
                         // ShootingClasses only knows the standard disciplines; Springskytte
                         // composite ids ("A-H 21") aren't there, so fall back to the raw id.
-                        className = ShootingClasses.GetById(sc.Class)?.Name ?? sc.Class
+                        className = ShootingClasses.DisplayName(sc.Class)
                     }).ToList();
 
                     return new

@@ -150,5 +150,15 @@ namespace HpskSite.Tests
         [InlineData("varbergs-pk", false)]
         public void Reserverade_namn_under_kretsen(string segment, bool expected)
             => PageAddressRules.IsReservedOwnerChildSegment(segment).Should().Be(expected);
+
+        /// <summary>Rikstävlingen på hemortens banor äger /hemortens/ (beslut: EN route, hemortens). Ingen nod och ingen krets får heta så.</summary>
+        [Fact]
+        public void Hemortens_ar_ett_reserverat_toppsegment()
+        {
+            PageAddressRules.ReservedTopSegments.Should().Contain("hemortens");
+            var controller = System.IO.File.ReadAllText(System.IO.Path.Combine(
+                System.AppContext.BaseDirectory, "..", "..", "..", "..", "HpskSite", "Controllers", "CompetitionPagesController.cs"));
+            controller.Should().Contain("(?!(competitions|tavlingar|hemortens|");
+        }
     }
 }

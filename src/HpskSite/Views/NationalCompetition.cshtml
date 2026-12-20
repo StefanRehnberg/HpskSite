@@ -1,0 +1,158 @@
+@*
+    /hemortens/{år}/{gren}/ — grenens startsida (wireframens tavla 1b). Renderas av NationalCompetitionController.Index (routad, ingen Umbraco-nod).
+    Allt som varierar mellan åren kommer ur NationalCompetition. SM-mönstret: länkraden går till RIKTIGA undersidor (regler, klubbar) och resultaten
+    har en egen sida som öppnas i ny flik ("Visa resultat", som vanliga tävlingars). Inget långt ligger på den här sidan.
+    Ordet: tävlingen heter Hemortens Banor ("Rikstävling" är formen av tävling) — aldrig "Rikstävlingen" i texten användaren ser.
+    Varje uppgift står på EN plats (avgift, publiceringsdag).
+*@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = "Master.cshtml";
+    var m = (HpskSite.Controllers.NationalPageModel)ViewData["National"]!;
+    var n = m.National;
+    var sv = new System.Globalization.CultureInfo("sv-SE");
+    var baseUrl = (string)ViewData["NationalBase"]!;
+    string period = n.PeriodStart != null && n.PeriodEnd != null
+        ? $"{n.PeriodStart.Value.ToString("d MMMM", sv)} – {n.PeriodEnd.Value.ToString("d MMMM yyyy", sv)}"
+        : "";
+    var feeLine = HpskSite.Services.Competitions.NationalSeasonRules.FeeLine(n.FeePerStart);
+    var teamFeeLine = HpskSite.Services.Competitions.NationalSeasonRules.TeamFeeLine(n.FeePerTeam);
+    ViewBag.MetaDescription = $"{n.Name}, {m.Discipline.Name}: skjut på din klubbs vanliga bana under perioden {period}. Anmäl dig och se regler och klasser.";
+}
+
+<link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
+@* SM-sidans pillrar får inte brytas; här är texterna längre och skulle ge sidoskrollning på telefon. *@
+<style>.sm-hero-facts span { white-space: normal; }</style>
+
+<div class="container sm-page my-4">
+
+    @await Html.PartialAsync("_NationalCrumbs")
+    <header class="sm-hero">
+        <div class="sm-kicker">Hemortens Banor @n.SeasonYear</div>
+        <h1>@m.Discipline.Name</h1>
+        <p class="sm-hero-sub">@(period != "" ? period + " · " : "")Du skjuter på din klubbs vanliga bana</p>
+        <div class="sm-hero-facts">
+            @if (n.RegistrationClosesAt != null)
+            {
+                <span>📅 Förbundets sista anmälningsdag: @n.RegistrationClosesAt.Value.ToString("d MMMM yyyy", sv)</span>
+            }
+            <span>📋 Inofficiell lista@(await Html.PartialAsync("_NationalInfo", "inofficiell"))</span>
+        </div>
+    </header>
+
+    @await Html.PartialAsync("_NationalNav")
+
+    @if (!string.IsNullOrEmpty(m.Notice))
+    {
+        <div class="alert alert-warning" role="alert">@m.Notice</div>
+    }
+
+    <section class="sm-section" id="anmalan">
+        <h2>Anmälan</h2>
+        @if (m.MyStarts.Count > 0)
+        {
+            <p class="mb-1"><strong>✔ Du är anmäld</strong></p>
+            <ul class="list-unstyled mb-3" id="natMyStarts">
+                @foreach (var s in m.MyStarts)
+                {
+                    <li class="mb-1">@s.Label hos <a href="@s.Url">@s.ClubName</a></li>
+                }
+            </ul>
+        }
+        @if (n.Status == "Published" || n.Status == "Closed")
+        {
+            <p class="mb-0">Anmälan är stängd.</p>
+        }
+        else if (!m.RegistrationOpen)
+        {
+            <p class="mb-0">Anmälan är inte öppen.</p>
+        }
+        else if (!m.LoggedIn)
+        {
+            <p>Logga in för att anmäla dig. Du skjuter på din egen klubbs bana och anmäler dig där.</p>
+            <a class="btn btn-success btn-lg" href="/login-register?returnUrl=@Uri.EscapeDataString(baseUrl)">Logga in och anmäl dig</a>
+        }
+        else if (m.MyClubs.Count == 0)
+        {
+            <p class="mb-0">Du är inte aktiv medlem i någon klubb. Hemortens skjuts på en klubbs bana — gå med i en klubb först.</p>
+        }
+        else
+        {
+            <p>@(m.MyStarts.Count > 0 ? "Vill du anmäla dig i fler vapengrupper? " : "")Välj klubben du tävlar för. Du kommer till klubbens tävlingssida, där du väljer klass och anmäler dig.</p>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var c in m.MyClubs)
+                {
+                    <form method="post" action="@(baseUrl)anmal">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="clubId" value="@c.ClubId" />
+                        <button type="submit" class="btn btn-success btn-lg">@(m.MyClubs.Count == 1 ? "Anmäl dig" : "Anmäl dig via " + c.Name)</button>
+                    </form>
+                }
+            </div>
+            <p class="text-muted small mt-3 mb-0">Din klubb väljer själv sista anmälningsdag, och den kan ligga före förbundets. Efter den dagen kan du inte anmäla dig, ändra klass eller avanmäla dig här, eftersom klubben då skickat anmälan till förbundet.</p>
+        }
+    </section>
+
+    <div class="row g-3 mb-3">
+        @if (feeLine != null || teamFeeLine != null)
+        {
+            <div class="col-md-7">
+                <section class="sm-section h-100 mb-0" id="avgifter">
+                    <h2>Avgifter</h2>
+                    <ul class="list-unstyled mb-2">
+                        @if (feeLine != null)
+                        {
+                            <li>@feeLine</li>
+                        }
+                        @if (teamFeeLine != null)
+                        {
+                            <li>@teamFeeLine</li>
+                        }
+                    </ul>
+                    <p class="text-muted small mb-1">Du betalar din klubb vid anmälan. Klubben betalar sedan förbundet för klubbens starter. Pistol.nu tar inte emot betalning åt förbundet.</p>
+                    <p class="text-muted small mb-0">Beloppen ovan är förbundets. Din klubb kan lägga på ett eget belopp; det står då tydligt som klubbens på klubbens tävlingssida, där du anmäler dig.</p>
+                </section>
+            </div>
+        }
+        <div class="@(feeLine != null || teamFeeLine != null ?"col-md-5" : "col-12")">
+            <section class="sm-section h-100 mb-0" id="anmalda">
+                <h2>Anmälda</h2>
+                <p class="mb-1"><strong id="natShooters">@m.Shooters</strong> skyttar · <strong id="natClubs">@m.Clubs</strong> klubbar</p>
+                <p class="text-muted small mb-0">Bara summor, inga namn.</p>
+            </section>
+        </div>
+    </div>
+
+    <section class="sm-section" id="resultat">
+        <h2>Resultat</h2>
+        @if (m.ResultsPublished)
+        {
+            <a class="btn btn-warning" href="@(baseUrl)resultat/" target="_blank" rel="noopener" id="natShowResults">Visa resultat ↗</a>
+            <span class="text-muted small ms-2">öppnas i ny flik. Inofficiell lista.@(await Html.PartialAsync("_NationalInfo", "inofficiell"))</span>
+        }
+        else
+        {
+            <p class="mb-0" id="natPublishNote">Resultaten publiceras efter sista tävlingsdagen. Klubbarna ser sina egna resultat på sin tävlingssida under perioden.</p>
+        }
+    </section>
+
+    <section class="sm-section">
+        <h2>Läs vidare</h2>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <a class="sm-card" href="@(baseUrl)regler/">
+                    <h3>📋 Regler &amp; klasser</h3>
+                    <p>Hitta din klass, vapengrupperna och när speglar ska skickas in.</p>
+                    <span class="sm-card-more">Läs reglerna →</span>
+                </a>
+            </div>
+            <div class="col-md-6">
+                <a class="sm-card" href="@(baseUrl)klubbar/">
+                    <h3>🏠 Klubbar som deltar</h3>
+                    <p>Sök din klubb och hitta var du kan skjuta.</p>
+                    <span class="sm-card-more">Se klubbarna →</span>
+                </a>
+            </div>
+        </div>
+    </section>
+</div>

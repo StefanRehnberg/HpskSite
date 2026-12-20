@@ -51,8 +51,8 @@ namespace HpskSite.Services.Competitions
         public CompetitionInfo? Get(int id) => Current.Get(id);
         public CompetitionInfo? GetSaved(int id) => Current.GetSaved(id);
         public IReadOnlyDictionary<int, CompetitionInfo> GetMany(IReadOnlyCollection<int> ids) => Current.GetMany(ids);
-        public IReadOnlyList<CompetitionInfo> List(bool includeDrafts = false) => Current.List(includeDrafts);
-        public IReadOnlyList<CompetitionInfo> ListBySeries(int seriesId, bool includeDrafts = false) => Current.ListBySeries(seriesId, includeDrafts);
+        public IReadOnlyList<CompetitionInfo> List(bool includeDrafts = false, bool includeNational = false) => Current.List(includeDrafts, includeNational);
+        public IReadOnlyList<CompetitionInfo> ListBySeries(int seriesId, bool includeDrafts = false, bool includeNational = false) => Current.ListBySeries(seriesId, includeDrafts, includeNational);
         public IReadOnlyList<CompetitionInfo> ListAllInSeries(int seriesId) => Current.ListAllInSeries(seriesId);
         public bool IsDraft(int id) => Current.IsDraft(id);
         public bool CanStore(string alias) => Current.CanStore(alias);
@@ -60,13 +60,23 @@ namespace HpskSite.Services.Competitions
         public CompetitionUpdateResult<CompetitionInfo> Update(int id, long? expectedVersion, Action<CompetitionInfo> change)
         {
             if (CompetitionStoreSettings.IsWriteFrozen(_settings)) throw new CompetitionWriteFrozenException();
-            return Current.Update(id, expectedVersion, change);
+            // Rikstävlingen (K4 lager 1): identiteten spärras och värdtävlingens fält normaliseras vid varje skrivning.
+            return Current.Update(id, expectedVersion, info =>
+            {
+                int season = info.NationalSeasonId, occasion = info.NationalOccasionNo, club = info.ClubId;
+                change(info);
+                NationalCompetitionRules.ApplyUpdate(info, season, occasion, club);
+            });
         }
 
         public CompetitionUpdateResult<CompetitionInfo> Create(int? seriesId, string name, Action<CompetitionInfo> init)
         {
             if (CompetitionStoreSettings.IsWriteFrozen(_settings)) throw new CompetitionWriteFrozenException();
-            return Current.Create(seriesId, name, init);
+            return Current.Create(seriesId, name, info =>
+            {
+                init(info);
+                NationalCompetitionRules.Normalize(info);
+            });
         }
 
         public CompetitionUpdateResult<CompetitionInfo> MoveToSeries(int id, int? seriesId)

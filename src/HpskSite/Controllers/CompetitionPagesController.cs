@@ -42,7 +42,7 @@ namespace HpskSite.Controllers
         private const string National = "{owner:regex(^(sm|ssm|vsm|osm|nsm)$)}";
         // ⚠️ Inga hakparenteser: rutmallen läser [..] som en ersättningstoken. Mästerskapens namn är uteslutna,
         // annars matchar /sm/2026/… både den här och National — ASP.NET svarar då 500 (AmbiguousMatchException).
-        private const string Krets = "{krets:regex(^(?!(competitions|tavlingar|sm|ssm|vsm|osm|nsm)$).+$)}";
+        private const string Krets = "{krets:regex(^(?!(competitions|tavlingar|hemortens|sm|ssm|vsm|osm|nsm)$).+$)}";
         private const string Klubb = "{klubb:regex(^(?!(klubbar|tavlingar|handelser|serier|\\d{{4}})$).+$)}";
         private const string Kind = "{kind:regex(^(tavlingar|handelser|serier)$)}";
 

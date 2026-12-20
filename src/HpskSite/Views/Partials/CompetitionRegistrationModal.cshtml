@@ -21,6 +21,19 @@
     var lDamClasses = ViewData["LDamClasses"] as List<ShootingClass> ?? new List<ShootingClass>();
     var mClasses = ViewData["MClasses"] as List<ShootingClass> ?? new List<ShootingClass>();
     var allowDualCClassRegistration = ViewData["AllowDualCClassRegistration"] != null && (bool)ViewData["AllowDualCClassRegistration"];
+    // Hemortens (rikstävlingen på hemortens banor): EN klass per vapengrupp, en start per klass, högst sju starter.
+    var nationalHost = ViewData["NationalHost"] is true;
+    // Vad anmälan frågar efter om skytten (off/ask/require). Raden visas direkt bara när tävlingen frågar och den inloggade saknar värdet.
+    var shooterIdPolicy = ViewData["ShooterIdPolicy"] as string ?? "off";
+    var personNumberPolicy = ViewData["PersonNumberPolicy"] as string ?? "off";
+    var showShooterId = shooterIdPolicy != "off" && ViewData["MyHasShooterId"] is false;
+    var showPersonNumber = personNumberPolicy != "off" && ViewData["MyHasPersonNumber"] is false;
+}
+@if (nationalHost)
+{
+    @* Startpreferens (klockslag) finns inte i en periodtävling. *@
+    <style>#registrationModal button[onclick^="openPreferenceModal"] { display: none; }</style>
+    <script>window.HPSK_NATIONAL_HOST = true;</script>
 }
 
 <!-- Registration Modal -->
@@ -68,6 +81,24 @@
 							</div>
 						</div>
 
+						@* Pistolkortsnummer och personnummer: arrangören väljer per tävling off / ask / require (RegistrationIdentityPolicy).
+						   Raden visas direkt när tävlingen frågar och skytten saknar värdet på sin profil; servern är ändå avgörande och
+						   ber om fältet (needsShooterIdNumber / needsPersonNumber) om det krävs och skickats tomt (competition-registration.js). *@
+						<div class="row g-2 mt-1 @(showShooterId ? "" : "d-none")" id="shooterIdRow" data-policy="@shooterIdPolicy" data-show-initially="@(showShooterId ? "1" : "0")">
+							<div class="col-12">
+								<label for="shooterIdInput" class="form-label mb-1 small">Pistolkortsnummer@(shooterIdPolicy == "require" ? "" : " (valfritt)"):</label>
+								<input type="text" class="form-control form-control-sm" id="shooterIdInput" maxlength="30" autocomplete="off"@(shooterIdPolicy == "require" ? " required" : "")>
+								<div class="form-text small" id="shooterIdHelp">@(shooterIdPolicy == "require" ? "Arrangören kräver ditt pistolkortsnummer." : "Lämna tomt om du inte har fått kortet ännu.") Det sparas på din profil.</div>
+							</div>
+						</div>
+						<div class="row g-2 mt-1 @(showPersonNumber ? "" : "d-none")" id="personNumberRow" data-policy="@personNumberPolicy" data-show-initially="@(showPersonNumber ? "1" : "0")">
+							<div class="col-12">
+								<label for="personNumberInput" class="form-label mb-1 small">Personnummer@(personNumberPolicy == "require" ? "" : " (valfritt)"):</label>
+								<input type="text" class="form-control form-control-sm" id="personNumberInput" maxlength="13" inputmode="numeric" autocomplete="off" placeholder="ÅÅÅÅMMDD-NNNN"@(personNumberPolicy == "require" ? " required" : "")>
+								<div class="form-text small" id="personNumberHelp">@(nationalHost ? "Förbundet vill ha personnumret på skjutkortet." : (personNumberPolicy == "require" ? "Arrangören kräver ditt personnummer." : "Arrangören frågar efter ditt personnummer.")) Det sparas på din profil och visas bara för arrangören.</div>
+							</div>
+						</div>
+
 						@* Utanför mästerskapet: varning när klubben skytten tävlar för inte är med i mästerskapet (fylls av competition-registration.js,
 						   updateChampionshipNotice). Dold när tävlingen inte begränsar vilka som deltar. *@
 						<div id="championshipClubNotice" class="alert alert-warning py-2 px-3 small mt-2 mb-0 d-none" role="alert" aria-live="polite"></div>
@@ -105,6 +136,21 @@
 					</div>
 
 					<div id="classSelections">
+@if (nationalHost)
+{
+	<div class="alert alert-info py-1 px-2 mb-2" id="nationalClassIntro">
+		<small>
+			<i class="bi bi-info-circle"></i>
+			Välj <strong>en klass i varje vapengrupp</strong> du vill skjuta. Varje klass är en start, och du kan starta i högst en klass per vapengrupp.
+			Veteran-, dam- och juniorklasserna är klasser i sin vapengrupp: du väljer antingen dem eller en klass 1, 2 eller 3.
+			<a href="javascript:void(0)" onclick="document.getElementById('nationalClassIntroMore').classList.toggle('d-none')">Vilken klass?</a>
+		</small>
+		<div class="d-none small mt-1" id="nationalClassIntroMore">
+			Klass 1 delas efter märke (utan märke, brons, silver). Klass 2 är guldmärkesskytt. Klass 3 är riksmästarklassen. Märke och ålder avgörs
+			av förbundets regler, inte av pistol.nu. Osäker? Fråga din klubb.
+		</div>
+	</div>
+}
 						@* A Classes Group *@
 						@if (aClasses.Any())
 						{
@@ -120,7 +166,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_A_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -150,7 +196,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_AOpt_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -180,7 +226,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_AM_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -210,7 +256,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_AP_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -240,7 +286,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_AG_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -270,7 +316,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_B_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -300,7 +346,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_R_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -323,7 +369,7 @@
 									<i class="bi bi-info-circle"></i>
 									@if (allowDualCClassRegistration)
 									{
-										<text>Du kan välja maximalt två C-klasser från olika kategorier.</text>
+										<text>@(nationalHost ? "Du kan välja endast en C-klass (en start per vapengrupp)." : "Du kan välja maximalt två C-klasser från olika kategorier.")</text>
 									}
 									else
 									{
@@ -338,7 +384,7 @@
 						{
 							<div class="mb-2">
 								<h6 class="text-warning border-bottom border-warning pb-1 mb-1">
-									<i class="bi bi-star"></i> C-klasser (Öppna)
+									<i class="bi bi-star"></i> @(nationalHost ? "C-klasser" : "C-klasser (Öppna)")
 								</h6>
 								@foreach (var shootingClass in cRegularClasses)
 								{
@@ -348,7 +394,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_CR_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -378,7 +424,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_CV_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -408,7 +454,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_CD_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -438,7 +484,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_CJ_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -468,7 +514,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_LR_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -498,7 +544,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_LV_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -528,7 +574,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_LD_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -558,7 +604,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_LJ_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">
@@ -588,7 +634,7 @@
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_M_@shootingClass.Id">
-												<strong>@shootingClass.Name</strong> - <small class="text-muted">@shootingClass.Description</small>
+												<strong>@shootingClass.Name</strong> @if (!string.IsNullOrEmpty(shootingClass.Description)) { <text>- <small class="text-muted">@shootingClass.Description</small></text> }
 											</label>
 										</div>
 										<div class="col-2 text-end">

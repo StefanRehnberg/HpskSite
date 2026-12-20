@@ -30,14 +30,17 @@ namespace HpskSite.Controllers
         private readonly IMemberManager _memberManager;
         private readonly IMemberService _memberService;
         private readonly MemberClubService _memberClubs;
+        private readonly Umbraco.Cms.Infrastructure.Scoping.IScopeProvider _scopes;
 
         public CompetitionSearchController(
             IUmbracoContextAccessor umbracoContextAccessor, IUmbracoDatabaseFactory databaseFactory, ServiceContext services,
             AppCaches appCaches, IProfilingLogger profilingLogger, IPublishedUrlProvider publishedUrlProvider,
             ICompetitionStore competitions, ICompetitionSeriesStore series, CompetitionLinks links, ClubService clubs,
-            IMemberManager memberManager, IMemberService memberService, MemberClubService memberClubs)
+            IMemberManager memberManager, IMemberService memberService, MemberClubService memberClubs,
+            Umbraco.Cms.Infrastructure.Scoping.IScopeProvider scopes)
             : base(umbracoContextAccessor, databaseFactory, services, appCaches, profilingLogger, publishedUrlProvider)
         {
+            _scopes = scopes;
             _competitions = competitions;
             _series = series;
             _links = links;
@@ -83,12 +86,29 @@ namespace HpskSite.Controllers
                 .OrderByDescending(x => x.c.CompetitionDate ?? DateTime.MinValue)
                 .ToList();
 
+            // Rikstävlingen (en rad per år, leder till /hemortens/{år}/): finns inte som tävlingsnod, så den läggs in här. Sökbar på namn,
+            // "rikstävling", "hemortens banor" och året. Alltid först: det är den skytten letar efter.
+            var nationalHits = new List<object>();
+            using (var scope = _scopes.CreateScope(autoComplete: true))
+                foreach (var n in NationalHostRows.Listed(scope.Database, new DateTime(2000, 1, 1)))
+                {
+                    var (url, meta) = NationalHostRows.ListingLine(n, today);
+                    if (!CompetitionHubWindow.Matches(string.Join(" ", n.Name, "rikstävling hemortens banor", n.SeasonYear.ToString()), q)) continue;
+                    nationalHits.Add(new
+                    {
+                        id = 0, name = n.Name, date = n.PeriodStart?.ToString("yyyy-MM-dd"),
+                        endDate = n.PeriodEnd?.ToString("yyyy-MM-dd"), url, venue = "", series = "", type = "Rikstävling",
+                        host = "", inWindow = true, note = meta
+                    });
+                }
+
+            var total = hits.Count + nationalHits.Count;
             return Json(new
             {
                 success = true,
-                total = hits.Count,
-                truncated = hits.Count > MaxResults,
-                results = hits.Take(MaxResults).Select(x => new
+                total,
+                truncated = total > MaxResults,
+                results = nationalHits.Concat(hits.Take(MaxResults - nationalHits.Count).Select(x => (object)new
                 {
                     id = x.c.Id,
                     name = x.c.Name,
@@ -100,7 +120,7 @@ namespace HpskSite.Controllers
                     type = x.type,
                     host = x.host,
                     inWindow = CompetitionHubWindow.InWindow(x.c, today),
-                }),
+                })),
             });
         }
     }

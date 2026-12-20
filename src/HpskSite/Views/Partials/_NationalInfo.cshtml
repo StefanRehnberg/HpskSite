@@ -1,0 +1,25 @@
+@*
+    Ett (i) som öppnar en kort förklaring (Bootstrap-popover; öppnas även med tangentbord och på telefon, stängs med Esc eller ett klick utanför).
+    Modellen är en nyckel: "inofficiell" | "preliminar". Texterna står HÄR så att samma förklaring alltid lyder likadant på alla sidor.
+    NB: ingen <style> högst upp i en partial (ger 500).
+*@
+@model string
+@{
+    var text = Model switch
+    {
+        "preliminar" => "Alla resultat på pistol.nu är preliminära. De faktiska resultaten publiceras av förbundet senare, och om något skiljer sig gäller förbundets resultat.",
+        _ => "Listan på pistol.nu är inofficiell. Resultaten är preliminära och bedöms inte av oss. Förbundet publicerar de officiella resultaten, och om något skiljer sig gäller förbundets."
+    };
+}
+<button type="button" class="btn btn-link p-0 ms-1 align-baseline text-reset nat-info" data-bs-toggle="popover" data-bs-trigger="focus" data-bs-placement="bottom"
+        data-bs-content="@text" aria-label="Förklaring: @text" title="Förklaring"><i class="bi bi-info-circle" aria-hidden="true"></i></button>
+<script>
+    (function () {
+        if (window.__natInfoInit) return;
+        window.__natInfoInit = true;
+        document.addEventListener('DOMContentLoaded', function () {
+            if (!window.bootstrap) return;
+            document.querySelectorAll('.nat-info').forEach(function (el) { new bootstrap.Popover(el); });
+        });
+    })();
+</script>

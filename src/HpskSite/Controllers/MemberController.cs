@@ -887,7 +887,7 @@ namespace HpskSite.Controllers
                     static string NormalizeClassKey(string? cls)
                     {
                         if (string.IsNullOrEmpty(cls)) return "";
-                        return ShootingClasses.GetById(cls)?.Name ?? cls;
+                        return ShootingClasses.DisplayName(cls);
                     }
 
                     // Won standard medals at our OWN competitions (materialized ledger), keyed by
@@ -1894,6 +1894,7 @@ namespace HpskSite.Controllers
                             receiptId = mine.Where(r => r.IsMoney && r.ReceiptId != null).Select(r => r.ReceiptId).LastOrDefault();
                         }
 
+                        var nationalYear = competition.NationalSeasonId > 0 ? NationalSeasonYear(competition.NationalSeasonId) : 0;
                         results.Add(new CompetitionRegistrationDto
                         {
                             RegistrationId = reg.Id,
@@ -1911,6 +1912,8 @@ namespace HpskSite.Controllers
                             IsPayable = isPayable,
                             RegistrationFee = compFee,
                             CanUnregister = CanUnregister(competitionDate, paymentInfo.Item1),
+                            NationalYear = nationalYear,
+                            CanMoveStart = nationalYear > 0 && competitionDate.Date >= DateTime.Today.AddYears(-1) && HasSeveralClubs(memberIdInt),
                             RegistrationDate = reg.CreatedDate,
                             PaymentModel = paymentModel,
                             ReceiptId = receiptId,
@@ -2090,6 +2093,17 @@ namespace HpskSite.Controllers
         /// <summary>
         /// Determine if user can unregister from competition
         /// </summary>
+        private int NationalSeasonYear(int nationalId)
+        {
+            var scopes = HttpContext.RequestServices.GetRequiredService<Umbraco.Cms.Infrastructure.Scoping.IScopeProvider>();
+            using var scope = scopes.CreateScope(autoComplete: true);
+            return HpskSite.Services.Competitions.NationalHostRows.GetCompetition(scope.Database, nationalId)?.SeasonYear ?? 0;
+        }
+
+        private bool HasSeveralClubs(int memberId) =>
+            HttpContext.RequestServices.GetRequiredService<HpskSite.Services.ClubMembershipService>().GetForMember(memberId)
+                .Count(m => m.MembershipStatus != "Utträdd" && m.MembershipStatus != "Avliden") > 1;
+
         private bool CanUnregister(DateTime competitionDate, string paymentStatus)
         {
             // Skytten kan avanmäla sig tills tävlingen börjar — ÄVEN när avgiften är betald (Stefan 2026-11-16):
@@ -3341,6 +3355,10 @@ namespace HpskSite.Controllers
         public bool IsPayable { get; set; }
         public decimal RegistrationFee { get; set; }
         public bool CanUnregister { get; set; }
+        /// <summary>Rikstävlingens säsongsår (adressen /hemortens/{år}/), 0 = en vanlig tävling.</summary>
+        public int NationalYear { get; set; }
+        /// <summary>Menyvalet "Flytta start till annan klubb": bara en rikstävlingsrad, och bara för den som är medlem i fler än en klubb.</summary>
+        public bool CanMoveStart { get; set; }
         public DateTime RegistrationDate { get; set; }
 
         /// <summary>"ledger" = avgiften i liggaren (P3/P4); betalning och kvitto går då genom

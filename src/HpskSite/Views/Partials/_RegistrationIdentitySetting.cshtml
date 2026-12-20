@@ -1,0 +1,41 @@
+@*
+ * "Vad ska anmälan fråga skytten efter?" — pistolkortsnummer och personnummer, ett val per fält (Stefan 2026-12-19).
+ *
+ * Renderas av tävlingsguiden (wizard_), Redigera tävling (edit_) och Springskyttemodalen (springEdit_), med fält-id-prefixet som modell.
+ * Fälten är vanliga tävlingsfält (shooterIdPolicy, personNumberPolicy i CompetitionFieldCatalog): id = prefix + name, ifyllda av
+ * _CompetitionFieldMap. Alternativen är EN lista (RegistrationIdentityPolicy.All), aldrig handskrivna per dialog.
+ *
+ * Vad valen betyder, för arrangören: "Fråga inte" döljer fältet; "Fråga, men det är valfritt" visar det vid anmälan och sparar det på
+ * skyttens profil om hen fyller i det; "Kräv" stoppar anmälan tills skytten fyllt i det. Det som redan står på profilen frågas aldrig om.
+ *@
+@using HpskSite.CompetitionTypes.Common
+@model string
+@{
+    var idPrefix = Model ?? "";
+}
+<div class="mb-3 hpsk-nat-hide-item">
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label for="@(idPrefix)shooterIdPolicy" class="form-label">Pistolkortsnummer</label>
+            <select class="form-select" id="@(idPrefix)shooterIdPolicy" name="shooterIdPolicy">
+                @foreach (var p in RegistrationIdentityPolicy.All)
+                {
+                    <option value="@p" selected="@(p == RegistrationIdentityPolicy.Off)">@RegistrationIdentityPolicy.Label(p)</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-6">
+            <label for="@(idPrefix)personNumberPolicy" class="form-label">Personnummer</label>
+            <select class="form-select" id="@(idPrefix)personNumberPolicy" name="personNumberPolicy">
+                @foreach (var p in RegistrationIdentityPolicy.All)
+                {
+                    <option value="@p" selected="@(p == RegistrationIdentityPolicy.Off)">@RegistrationIdentityPolicy.Label(p)</option>
+                }
+            </select>
+        </div>
+    </div>
+    <small class="form-text text-muted d-block mt-1">
+        Vad anmälan ska fråga skytten efter. Svaret sparas på skyttens profil och frågas inte om igen. Personnumret används bara av dig som
+        arrangör (till exempel på skjutkort) och visas aldrig för andra skyttar.
+    </small>
+</div>

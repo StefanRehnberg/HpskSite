@@ -227,7 +227,8 @@ namespace HpskSite.Controllers
             {
                 try
                 {
-                    var calc = await CalculateFinalResults(rows, competitionId, ReadStoredMerges(resultPage, false));
+                    // Samma rader som resultatlistan (på en rikstävlingsvärd bara godkända kort), så att särskjutningen gäller det listan visar.
+                    var calc = await CalculateFinalResults(await GetResultListRowsInternal(competitionId), competitionId, ReadStoredMerges(resultPage, false));
                     var groups = calc.MedalCategoryTies.Count > 0
                         ? calc.MedalCategoryTies.SelectMany(ct => ct.Groups.Select(tg => (ct.CategoryName, tg)))
                         : calc.ClassGroups.SelectMany(cg => (cg.TiedMedalGroups ?? new List<PrecisionTiedMedalGroup>())
@@ -246,6 +247,61 @@ namespace HpskSite.Controllers
                 {
                     // "Vet inte" — kortet går då på publiceringsflaggan. Loggas, sväljs inte tyst.
                     _logger.LogWarning(ex, "NextStep: särskjutningsläget kunde inte räknas för {Id}", competitionId);
+                }
+            }
+
+            // ── Rikstävlingens skjutkortskontroll (steg 4): "Att rätta" och vad som väntar på kontrollanten ─────────
+            object? cardCheck = null;
+            using (var cardDb = _umbracoDatabaseFactory.CreateDatabase())
+            {
+                if (HpskSite.Services.Competitions.NationalCardCheckerRows.IsNationalHost(cardDb, competitionId))
+                {
+                    var cards = HpskSite.Services.Competitions.NationalCardRows.Cards(cardDb, competitionId);
+                    var names = BuildEntererNameMap(cards.Select(c => c.MemberId));
+                    string NameOf(int id) => names.TryGetValue(id, out var n) ? n : "Skytt #" + id;
+                    var rulesYear = cardDb.ExecuteScalar<int?>(
+                        "SELECT n.RulesYear FROM dbo.NationalCompetition n WHERE n.Id = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", competitionId) ?? 0;
+                    // "Att betala till förbundet": klubbens starter × förbundets avgift. Klubbens eget påslag ingår aldrig.
+                    object? payable = null;
+                    var hostNationalId = cardDb.ExecuteScalar<int>("SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0", competitionId);   // competition-sql-ok: värdtävling
+                    var hostClubId = cardDb.ExecuteScalar<int>("SELECT ClubId FROM dbo.Competition WHERE Id = @0", competitionId);   // competition-sql-ok: värdtävling
+                    if (hostNationalId > 0)
+                    {
+                        var hostNational = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(cardDb, hostNationalId);
+                        var fee = hostNational?.FeePerStart;
+                        var teamFee = hostNational?.FeePerTeam;
+                        var starts = HpskSite.Services.Competitions.NationalHostRows.ClubStarts(cardDb, hostNationalId, hostClubId);
+                        // Lagstarter (steg 5): varje anmält lag (A, B, C och damlaget) är en lagstart till förbundets lagavgift. Lägre klasser kostar inget.
+                        var teams = HpskSite.Services.Competitions.NationalTeamRows.Teams(cardDb, hostNationalId, hostClubId).Count;
+                        if (HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(starts, fee, teams, teamFee) is int amount)
+                            payable = new
+                            {
+                                starts, feePerStart = fee, amount,
+                                startsAmount = HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(starts, fee),
+                                teams, feePerTeam = teamFee,
+                                teamsAmount = teamFee is int tf ? teams * tf : (int?)null
+                            };
+                    }
+                    cardCheck = new
+                    {
+                        payable,
+                        // Speglar att skicka in: godkända kort vars poäng når klassens gräns (NationalMirrorLimits).
+                        mirrors = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved
+                            && HpskSite.Models.NationalClasses.GetById(c.CardClass) is { } mc
+                            && HpskSite.Models.NationalMirrorLimits.MustSend(rulesYear, mc, c.Series.Sum(s => HpskSite.Services.Competitions.NationalCardRows.SumOf(s.Shots)))),
+                        checkerChosen = HpskSite.Services.Competitions.NationalCardCheckerRows.List(cardDb, competitionId).Count > 0,
+                        total = cards.Count,
+                        approved = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved),
+                        pending = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Pending),
+                        rejected = cards.Where(c => c.State == HpskSite.Services.Competitions.NationalCardState.Rejected)
+                            .Select(c => new
+                            {
+                                name = NameOf(c.MemberId),
+                                classLabel = HpskSite.Models.NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
+                                reason = c.Reason ?? "",
+                                by = c.DecidedByName
+                            }).ToList()
+                    };
                 }
             }
 
@@ -280,6 +336,7 @@ namespace HpskSite.Controllers
                 hasSkjutledareView = CompetitionSurfaces.HasSkjutledareView(typeId),
                 groups = groupRows,
                 ties,
+                cardCheck,
                 resultsOfficial,
                 // Prisutdelningssidan gäller mästerskapsmedaljer — utan mästerskap säger den bara "0 medaljer".
                 isChampionship = ChampionshipRule.For(comp).AwardsPlacementMedals,

@@ -1,0 +1,57 @@
+@*
+    /hemortens/{år}/{gren}/klubbar/ — klubbar som deltar (egen sida: listan kan bli hundratals klubbar). Sök filtrerar i webbläsaren.
+*@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = "Master.cshtml";
+    var m = (HpskSite.Controllers.NationalPageModel)ViewData["National"]!;
+    var n = m.National;
+    ViewBag.MetaDescription = $"{n.Name}, {m.Discipline.Name}: klubbar som deltar.";
+}
+
+<link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
+
+<div class="container sm-page my-4">
+    @await Html.PartialAsync("_NationalCrumbs")
+    <header class="sm-hero">
+        <div class="sm-kicker">Hemortens Banor @n.SeasonYear · @m.Discipline.Name</div>
+        <h1>Klubbar som deltar</h1>
+        <p class="sm-hero-sub">Klubbar som har skapat sin tävling. Tryck på klubben för att komma till dess tävlingssida.</p>
+    </header>
+
+    @await Html.PartialAsync("_NationalNav")
+
+    <section class="sm-section" id="klubbar">
+        @if (m.Hosts.Count == 0)
+        {
+            <p class="mb-0">Ingen klubb har skapat sin tävling än.</p>
+        }
+        else
+        {
+            <label class="form-label" for="natClubSearch">Sök klubb</label>
+            <input id="natClubSearch" type="search" class="form-control mb-3" autocomplete="off" placeholder="Skriv klubbens namn">
+            <ul class="list-unstyled mb-2" id="natClubList">
+                @foreach (var h in m.Hosts)
+                {
+                    <li class="mb-1" data-name="@h.ClubName.ToLowerInvariant()"><a href="@h.Url">@h.ClubName</a></li>
+                }
+            </ul>
+            <p class="text-muted small mb-0" id="natClubCount">@m.Hosts.Count klubbar</p>
+            <p class="mb-0 d-none" id="natClubNone">Ingen klubb matchar sökningen.</p>
+        }
+    </section>
+</div>
+
+<script>
+(function () {
+    var box = document.getElementById('natClubSearch');
+    if (!box) return;
+    var items = [].slice.call(document.querySelectorAll('#natClubList li'));
+    box.addEventListener('input', function () {
+        var q = box.value.trim().toLowerCase(), shown = 0;
+        items.forEach(function (li) { var ok = !q || li.getAttribute('data-name').indexOf(q) !== -1; li.classList.toggle('d-none', !ok); if (ok) shown++; });
+        document.getElementById('natClubCount').textContent = shown + (shown === 1 ? ' klubb' : ' klubbar');
+        document.getElementById('natClubNone').classList.toggle('d-none', shown !== 0);
+    });
+})();
+</script>

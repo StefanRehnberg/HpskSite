@@ -34,10 +34,13 @@ namespace HpskSite.Services.Competitions
         /// Alla publicerade tävlingar, sorterade på id. <b>Dolda tävlingar (utkast) ingår inte</b> — det som visar
         /// tävlingar för allmänheten ska aldrig se dem. Arrangörens egna vyer anger <paramref name="includeDrafts"/>: true.
         /// </summary>
-        IReadOnlyList<CompetitionInfo> List(bool includeDrafts = false);
+        IReadOnlyList<CompetitionInfo> List(bool includeDrafts = false, bool includeNational = false);
 
-        /// <summary>Seriens publicerade omgångar, i seriens ordning. Utkast ingår inte utan <paramref name="includeDrafts"/>.</summary>
-        IReadOnlyList<CompetitionInfo> ListBySeries(int seriesId, bool includeDrafts = false);
+        /// <summary>
+        /// Seriens publicerade omgångar, i seriens ordning. Utkast ingår inte utan <paramref name="includeDrafts"/>.
+        /// Rikstävlingens värdtävlingar (<c>NationalSeasonId</c> &gt; 0) ingår inte utan <paramref name="includeNational"/> (båda listorna).
+        /// </summary>
+        IReadOnlyList<CompetitionInfo> ListBySeries(int seriesId, bool includeDrafts = false, bool includeNational = false);
 
         /// <summary>
         /// Seriens alla omgångar i det sparade läget, även opublicerade — för seriens admin och spärren mot att

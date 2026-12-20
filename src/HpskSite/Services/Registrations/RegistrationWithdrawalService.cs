@@ -85,6 +85,9 @@ namespace HpskSite.Services.Registrations
         {
             if (competition.IsExternal)
                 return (false, "Det här är en extern tävling — avanmälan sker hos arrangören.");
+            // Hemortens: efter klubbens sista anmälningsdag är anmälan skickad till förbundet, så skytten kan inte avanmäla sig (klubben kan).
+            if (HpskSite.Services.Competitions.NationalRegistrationClosing.SelfServiceRefusal(competition, now) is { } closed)
+                return (false, closed);
             if (competition.CompetitionDate is { } date && date <= now)
                 return (false, "Tävlingen har börjat eller är över, så du kan inte längre avanmäla dig här. Kontakta arrangören.");
             return (true, null);

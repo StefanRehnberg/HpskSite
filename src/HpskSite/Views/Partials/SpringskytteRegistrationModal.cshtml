@@ -20,6 +20,11 @@
     var canSelectTarget = regRole != "member";
     var hasSwish = ViewData["HasSwish"] is true;
     var registrationFee = ViewData["RegistrationFee"] ?? 0m;
+    // Vad anmälan frågar efter om skytten (off/ask/require). Raden visas direkt bara när tävlingen frågar och den inloggade saknar värdet.
+    var springShooterIdPolicy = ViewData["ShooterIdPolicy"] as string ?? "off";
+    var springPersonNumberPolicy = ViewData["PersonNumberPolicy"] as string ?? "off";
+    var springShowShooterId = springShooterIdPolicy != "off" && ViewData["MyHasShooterId"] is false;
+    var springShowPersonNumber = springPersonNumberPolicy != "off" && ViewData["MyHasPersonNumber"] is false;
 
     // Parse available classes from "A-D 21,C-H 35,..." format
     var availableClasses = new List<string>();
@@ -88,6 +93,20 @@
                     </label>
                     <select class="form-select form-select-sm" id="springRegRepresentingClub"></select>
                     <div class="form-text small">Medlem i flera klubbar — välj vilken som gäller i den här tävlingen.</div>
+                </div>
+
+                @* Pistolkortsnummer och personnummer: arrangören väljer per tävling off / ask / require (RegistrationIdentityPolicy).
+                   Samma rader och regler som i CompetitionRegistrationModal. Visas direkt när tävlingen frågar och skytten saknar värdet;
+                   servern är ändå avgörande och ber om fältet (needsShooterIdNumber / needsPersonNumber) om det krävs. *@
+                <div class="mb-3 @(springShowShooterId ? "" : "d-none")" id="springRegShooterIdRow" data-policy="@springShooterIdPolicy" data-show-initially="@(springShowShooterId ? "1" : "0")">
+                    <label for="springRegShooterIdInput" class="form-label fw-bold">Pistolkortsnummer@(springShooterIdPolicy == "require" ? "" : " (valfritt)")</label>
+                    <input type="text" class="form-control form-control-sm" id="springRegShooterIdInput" maxlength="30" autocomplete="off">
+                    <div class="form-text small" id="springRegShooterIdHelp">@(springShooterIdPolicy == "require" ? "Arrangören kräver ditt pistolkortsnummer." : "Lämna tomt om du inte har fått kortet ännu.") Det sparas på din profil.</div>
+                </div>
+                <div class="mb-3 @(springShowPersonNumber ? "" : "d-none")" id="springRegPersonNumberRow" data-policy="@springPersonNumberPolicy" data-show-initially="@(springShowPersonNumber ? "1" : "0")">
+                    <label for="springRegPersonNumberInput" class="form-label fw-bold">Personnummer@(springPersonNumberPolicy == "require" ? "" : " (valfritt)")</label>
+                    <input type="text" class="form-control form-control-sm" id="springRegPersonNumberInput" maxlength="13" inputmode="numeric" autocomplete="off" placeholder="ÅÅÅÅMMDD-NNNN">
+                    <div class="form-text small" id="springRegPersonNumberHelp">@(springPersonNumberPolicy == "require" ? "Arrangören kräver ditt personnummer." : "Arrangören frågar efter ditt personnummer.") Det sparas på din profil och visas bara för arrangören.</div>
                 </div>
 
                 <!-- Existing registration notice -->
@@ -226,7 +245,7 @@ const springRegConfig = {
     clubName: '@Html.Raw(System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(regClubName))',
     clubs: @Html.Raw(allClubsJson)
 };
-let springRegSelectedTargetMemberId = springRegConfig.memberId || null;
+let springRegSelectedTargetMemberId = springRegConfig.memberId || null; springRegSyncIdentityRows();
 let springRegExistingClasses = [];    // classes for the currently-inspected member, e.g. ["A-H 60","C-H 60"]
 let springRegExistingSubComp = false; // whether that member's existing registration opted into the deltävling
 
@@ -358,7 +377,7 @@ function springRegApplyExisting() {
             const memberSelect = document.getElementById('springRegMemberSelect');
             if (springRegConfig.memberId) {
                 memberSelect.value = springRegConfig.memberId;
-                springRegSelectedTargetMemberId = springRegConfig.memberId;
+                springRegSelectedTargetMemberId = springRegConfig.memberId; springRegSyncIdentityRows();
                 springRegShowTargetInfo(springRegConfig.memberName, springRegConfig.clubName);
                 springRegLoadRepresentingClubs(springRegConfig.memberId);
             }
@@ -371,7 +390,7 @@ async function springRegLoadMembers() {
     const memberSelect = document.getElementById('springRegMemberSelect');
     const clubId = clubSelect.value;
 
-    springRegSelectedTargetMemberId = null;
+    springRegSelectedTargetMemberId = null; springRegSyncIdentityRows();
     const infoDiv = document.getElementById('springRegTargetInfo');
     if (infoDiv) infoDiv.style.display = 'none';
 
@@ -416,7 +435,7 @@ async function springRegLoadMembers() {
 function springRegOnMemberSelected() {
     const memberSelect = document.getElementById('springRegMemberSelect');
     const clubSelect = document.getElementById('springRegClubSelect');
-    springRegSelectedTargetMemberId = memberSelect.value ? parseInt(memberSelect.value) : null;
+    springRegSelectedTargetMemberId = memberSelect.value ? parseInt(memberSelect.value) : null; springRegSyncIdentityRows();
 
     if (springRegSelectedTargetMemberId) {
         const name = memberSelect.options[memberSelect.selectedIndex].textContent.split(' (')[0];
@@ -569,6 +588,14 @@ async function springRegSubmit() {
             formData.append('representingClubId', repSel.value);
         }
 
+        // Pistolkortsnummer / personnummer: bara när raden visats och det är skytten själv som anmäler.
+        if (springRegIdentitySelf()) {
+            [['springRegShooterIdRow', 'springRegShooterIdInput', 'shooterIdNumber'], ['springRegPersonNumberRow', 'springRegPersonNumberInput', 'personNumber']].forEach(function (t) {
+                var row = document.getElementById(t[0]), input = document.getElementById(t[1]);
+                if (row && !row.classList.contains('d-none') && input && input.value.trim()) formData.append(t[2], input.value.trim());
+            });
+        }
+
         const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
 
         const response = await fetch('/umbraco/surface/Competition/RegisterForCompetition', {
@@ -660,7 +687,21 @@ async function springRegSubmit() {
                 window.HpskWebPush.mountRegPrompt(document.getElementById('springRegNotisPrompt'), springNotisSelf);
             }
         } else {
-            springRegShowError(data.message || 'Ett fel uppstod vid anmälan.');
+            // Krävs eller felskrivet: visa (eller markera) fältet i dialogen. Servern pekar ut vilket.
+            var idField = data.needsShooterIdNumber ? ['springRegShooterIdRow', 'springRegShooterIdInput', 'springRegShooterIdHelp']
+                : (data.needsPersonNumber ? ['springRegPersonNumberRow', 'springRegPersonNumberInput', 'springRegPersonNumberHelp'] : null);
+            var idRow = idField && document.getElementById(idField[0]);
+            var idInput = idField && document.getElementById(idField[1]);
+            if (idRow && idInput) {
+                idRow.classList.remove('d-none');
+                var idHelp = document.getElementById(idField[2]);
+                if (idHelp) idHelp.textContent = data.message || '';
+                idInput.classList.add('is-invalid');
+                idInput.addEventListener('input', function () { idInput.classList.remove('is-invalid'); }, { once: true });
+                idInput.focus();
+            } else {
+                springRegShowError(data.message || 'Ett fel uppstod vid anmälan.');
+            }
         }
     } catch (err) {
         console.error('Registration error:', err);
@@ -669,6 +710,21 @@ async function springRegSubmit() {
         submitBtn.disabled = false;
         submitBtn.innerHTML = '<i class="bi bi-check-circle me-1"></i>Anmäl';
     }
+}
+
+// Är det skytten själv som anmäler? Bara då visas och skickas pistolkortsnummer/personnummer (de sparas på skyttens egen profil).
+function springRegIdentitySelf() {
+    return !springRegSelectedTargetMemberId || springRegSelectedTargetMemberId === springRegConfig.memberId;
+}
+
+// Raderna följer vem som anmäls: en administratör som anmäler någon annan ser dem inte (servern ber i stället skytten lägga in det själv).
+function springRegSyncIdentityRows() {
+    ['springRegShooterIdRow', 'springRegPersonNumberRow'].forEach(function (id) {
+        var row = document.getElementById(id);
+        if (!row) return;
+        if (!springRegIdentitySelf()) row.classList.add('d-none');
+        else if (row.dataset.showInitially === '1') row.classList.remove('d-none');
+    });
 }
 
 function springRegShowError(msg) {
@@ -795,7 +851,7 @@ document.getElementById('registrationModal')?.addEventListener('hidden.bs.modal'
     document.getElementById('springRegFooter').style.display = '';
 
     // Reset target to self
-    springRegSelectedTargetMemberId = springRegConfig.memberId || null;
+    springRegSelectedTargetMemberId = springRegConfig.memberId || null; springRegSyncIdentityRows();
     const clubSelect = document.getElementById('springRegClubSelect');
     if (clubSelect && springRegConfig.clubId) {
         clubSelect.value = springRegConfig.clubId;

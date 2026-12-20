@@ -192,6 +192,12 @@ namespace HpskSite.Models.Competitions
         /// <summary>Hur en oavgjord medaljplats avgörs (se <c>MedalTieRules</c>): null = särskjutning (dagens beteende), "shared", "series".</summary>
         public string? MedalTieRule { get; set; }
 
+        /// <summary>Frågar anmälan efter skyttens pistolkortsnummer? <c>off</c> / <c>ask</c> / <c>require</c> (se <c>RegistrationIdentityPolicy</c>); null = tävlingens förval (Hemortens: ask, annars off).</summary>
+        public string? ShooterIdPolicy { get; set; }
+
+        /// <summary>Frågar anmälan efter skyttens personnummer? Samma värden som <see cref="ShooterIdPolicy"/>. Sparas på medlemmen, aldrig på tävlingen.</summary>
+        public string? PersonNumberPolicy { get; set; }
+
         /// <summary>
         /// Mästerskapets vapengrupper (kommalista, kanonisk, se <c>ChampionshipWeaponGroups.Canonicalize</c>); null = alla grupper
         /// (dagens beteende). Fält först. Effekten finns bara via <c>ChampionshipRule</c>.
@@ -211,6 +217,17 @@ namespace HpskSite.Models.Competitions
         /// följer aldrig med en kopia.
         /// </summary>
         public bool IsDraft { get; set; }
+
+        /// <summary>
+        /// <b>Rikstävlingen på hemortens banor</b>: 0 = en vanlig tävling, &gt; 0 = en klubbs värdtävling i den nationella tävlingen
+        /// (id i <c>NationalCompetition</c>). <c>INT NOT NULL DEFAULT 0</c> — fälttabellen kan inte uttrycka NULL (Expertgruppen K5).
+        /// Tillstånd, aldrig ur ett formulär, följer aldrig med en kopia. Kolumnen heter medvetet inte <c>…CompetitionId</c>
+        /// (<c>IdentityFloor.ColumnsLike("%CompetitionId")</c> skulle annars sopa in den). Båda fälten är 0 eller båda &gt; 0.
+        /// </summary>
+        public int NationalSeasonId { get; set; }
+
+        /// <summary>Klubbens tillfälle nummer N i den nationella tävlingen (1, 2, …); 0 när <see cref="NationalSeasonId"/> är 0.</summary>
+        public int NationalOccasionNo { get; set; }
 
         // (Växeln ChampionshipMode är borttagen 2026-11-06: utanför-mästerskapet gäller alltid fält-/MagnumFältmästerskap. Kolumnen
         //  Competition.ChampionshipMode finns kvar i databasen, nullbar och oläst, tills en städmigrering tar bort den.)

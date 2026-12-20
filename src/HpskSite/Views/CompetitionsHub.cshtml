@@ -10,6 +10,7 @@
 @inject HpskSite.Services.Competitions.ICompetitionStore Competitions
 @inject HpskSite.Services.Competitions.VirtualCompetitionNodes PageNodes
 @inject HpskSite.Services.Competitions.ICompetitionSeriesStore SeriesStore
+@inject Umbraco.Cms.Infrastructure.Scoping.IScopeProvider NationalScopes
 @inject IMemberManager _memberManager
 @inject IMemberService _memberService
 @inject HpskSite.Services.MemberClubService _memberClubService
@@ -118,6 +119,17 @@
         .Select(p => p.CompetitionDate?.Year).Where(y => y.HasValue).Select(y => y!.Value)
         .Distinct().OrderByDescending(y => y).ToList();
     var allCompetitions = nodesOf(shownPosts);
+    // Rikstävlingen på hemortens banor som EN rad (inte utkast/arkiverad, inte slutad för mer än tre månader sedan). Bara på "nuvarande" vyn, inte när ett äldre år valts.
+    var nationalRows = new List<HpskSite.Services.Competitions.NationalCompetitionInfo>();
+    if (!selectedYear.HasValue)
+    {
+        try
+        {
+            using var natScope = NationalScopes.CreateScope(autoComplete: true);
+            nationalRows = HpskSite.Services.Competitions.NationalHostRows.Listed(natScope.Database, DateTime.Today.AddMonths(-3)).ToList();
+        }
+        catch { /* raden är ett tillägg: ett fel får aldrig fälla tävlingssidan */ }
+    }
 
     // Grannkretsarna, ur det handskrivna gränsschemat i Models/RegionAdjacency.cs. Egna kretsar
     // filtreras bort där, så en granne som samtidigt är min egen krets aldrig kan hamna i två
@@ -518,6 +530,29 @@
         </div>
         <div class="list-group list-group-flush" id="hubAllYearsList"></div>
     </div>
+
+    @* Rikstävlingen på hemortens banor: EN rad som leder till tävlingens egen sida (Stefans beslut 2026-12-17). Finns bara medan en är synlig. *@
+    @* Redigerad 2026-12-19: EN banner per år som leder till landningssidan /hemortens/{år}/ (där grenarna väljs), inte till en enskild gren. *@
+    @foreach (var yearGroup in nationalRows.GroupBy(r => r.SeasonYear).OrderBy(g => g.Key))
+    {
+        var natFirst = yearGroup.OrderBy(r => r.PeriodStart ?? DateTime.MaxValue).First();
+        var (_, natMeta) = HpskSite.Services.Competitions.NationalHostRows.ListingLine(natFirst, DateTime.Today);
+        var natChips = natMeta.Split(" · ", StringSplitOptions.RemoveEmptyEntries);
+        var natDisciplines = yearGroup.Select(r => HpskSite.Services.Competitions.NationalDisciplines.ByKey(r.Discipline)?.Name).Where(x => x != null).Distinct().ToList();
+        <a class="hub-nat" href="/hemortens/@yearGroup.Key/" id="hubNationalBanner">
+            <span class="hub-nat-icon" aria-hidden="true"><i class="bi bi-bullseye"></i></span>
+            <span class="hub-nat-body">
+                <span class="hub-nat-kicker">Tävling för alla klubbar</span>
+                <span class="hub-nat-title">Hemortens Banor @yearGroup.Key</span>
+                <span class="hub-nat-sub">Skjut på din klubbs vanliga bana, när det passar under perioden.</span>
+                <span class="hub-nat-chips">
+                    @foreach (var chip in natChips) { <span>@chip</span> }
+                    @foreach (var dn in natDisciplines) { <span>@dn</span> }
+                </span>
+            </span>
+            <span class="hub-nat-cta">Till Hemortens <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i></span>
+        </a>
+    }
 
     @* Visas när sökningen inte hittar något bland de VISADE tävlingarna. *@
     <div class="alert alert-warning mt-3 d-none" id="hubNoLocalHits">
@@ -1338,6 +1373,32 @@
 .series-row:hover {
     background-color: rgba(255, 193, 7, 0.2) !important;
 }
+
+/* Hemortens-bannern: samma blå som Hemortens-sidorna, en yta som leder dit. */
+.hub-nat {
+    display: flex; align-items: center; gap: 1.25rem;
+    margin-top: 1rem; padding: 1.25rem 1.5rem;
+    background: linear-gradient(135deg, #12233a 0%, #1b4f8a 60%, #2f5fbf 100%);
+    color: #fff; text-decoration: none; border-radius: 14px;
+    box-shadow: 0 6px 20px rgba(18, 35, 58, 0.22);
+    transition: transform .12s ease, box-shadow .12s ease;
+}
+.hub-nat:hover, .hub-nat:focus-visible { color: #fff; transform: translateY(-1px); box-shadow: 0 10px 26px rgba(18, 35, 58, 0.3); }
+.hub-nat:focus-visible { outline: 3px solid #ffc107; outline-offset: 2px; }
+.hub-nat-icon { flex: 0 0 auto; display: grid; place-items: center; width: 3.25rem; height: 3.25rem; border-radius: 50%; background: rgba(255,255,255,.16); font-size: 1.7rem; }
+.hub-nat-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
+.hub-nat-kicker { text-transform: uppercase; letter-spacing: .12em; font-size: .72rem; font-weight: 700; opacity: .85; }
+.hub-nat-title { font-size: 1.35rem; font-weight: 700; line-height: 1.2; }
+.hub-nat-sub { opacity: .92; }
+.hub-nat-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .45rem; }
+.hub-nat-chips span { background: rgba(255,255,255,.18); border-radius: 999px; padding: .1rem .7rem; font-size: .82rem; }
+.hub-nat-cta { flex: 0 0 auto; background: #fff; color: #1b4f8a; font-weight: 600; border-radius: 999px; padding: .5rem 1.1rem; white-space: nowrap; }
+@@media (max-width: 767.98px) {
+    .hub-nat { flex-wrap: wrap; padding: 1.1rem; gap: .9rem; }
+    .hub-nat-icon { width: 2.75rem; height: 2.75rem; font-size: 1.4rem; }
+    .hub-nat-body { flex-basis: calc(100% - 4rem); }
+    .hub-nat-cta { flex-basis: 100%; text-align: center; }
+}
 </style>
 
 <script>
@@ -1954,7 +2015,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 ? `Ingen tävling i något år matchar ”${q}”`
                 : `${d.total} ${d.total === 1 ? 'tävling' : 'tävlingar'} i alla år matchar ”${q}”` + (d.truncated ? ` — visar de ${d.results.length} senaste` : '');
             allYearsList.innerHTML = d.results.map(x => {
-                const meta = [fmtDate(x.date) + (x.endDate ? ' – ' + fmtDate(x.endDate) : ''), x.host, x.venue, x.type, x.series ? 'Del av ' + x.series : '']
+                const meta = [fmtDate(x.date) + (x.endDate ? ' – ' + fmtDate(x.endDate) : ''), x.host, x.venue, x.type, x.series ? 'Del av ' + x.series : '', x.note]
                     .filter(Boolean).map(compEsc).join(' · ');
                 const badge = x.inWindow ? '' : '<span class="badge text-bg-secondary ms-2">äldre</span>';
                 return `<a class="list-group-item list-group-item-action" href="${compEsc(x.url)}">`

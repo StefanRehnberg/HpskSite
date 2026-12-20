@@ -45,10 +45,10 @@ namespace HpskSite.Services.Competitions
         public IReadOnlyDictionary<int, CompetitionInfo> GetMany(IReadOnlyCollection<int> ids) => _core.GetMany(ids);
         // Listor utesluter dolda tävlingar (IsDraft) om inte anroparen uttryckligen ber om dem; uppslag av ett känt id
         // (Get, GetSaved, GetMany, ListAllInSeries) inkluderar dem. Planen 4.2, omgjord 2026-11-19.
-        public IReadOnlyList<CompetitionInfo> List(bool includeDrafts = false) => _core.List(null, includeDrafts);
-        public IReadOnlyList<CompetitionInfo> ListBySeries(int seriesId, bool includeDrafts = false) =>
-            seriesId <= 0 ? Array.Empty<CompetitionInfo>() : _core.List(("SeriesId", seriesId), includeDrafts);
-        public IReadOnlyList<CompetitionInfo> ListAllInSeries(int seriesId) => ListBySeries(seriesId, includeDrafts: true);
+        public IReadOnlyList<CompetitionInfo> List(bool includeDrafts = false, bool includeNational = false) => _core.List(null, includeDrafts, includeNational);
+        public IReadOnlyList<CompetitionInfo> ListBySeries(int seriesId, bool includeDrafts = false, bool includeNational = false) =>
+            seriesId <= 0 ? Array.Empty<CompetitionInfo>() : _core.List(("SeriesId", seriesId), includeDrafts, includeNational);
+        public IReadOnlyList<CompetitionInfo> ListAllInSeries(int seriesId) => ListBySeries(seriesId, includeDrafts: true, includeNational: true);
         public bool IsDraft(int id) => _core.IsDraft(id);
         public bool CanStore(string alias) => CompetitionFieldTable.Fields.Any(f => string.Equals(f.Alias, alias, StringComparison.OrdinalIgnoreCase));
 
@@ -223,9 +223,11 @@ namespace HpskSite.Services.Competitions
         /// En lista. Utan <paramref name="includeDrafts"/> utesluts dolda tävlingar (<see cref="PublishedOnly"/>) —
         /// standardvärdet är "syns inte", inte "läcker". Tabeller utan kolumnen (serier) filtrerar inte.
         /// </summary>
-        public IReadOnlyList<T> List((string Column, int Value)? filter, bool includeDrafts)
+        public IReadOnlyList<T> List((string Column, int Value)? filter, bool includeDrafts, bool includeNational = true)
         {
             var where = _hasDraftColumn && !includeDrafts ? PublishedOnly : NotDeleted;
+            // Rikstävlingens värdtävlingar (NationalSeasonId > 0) är inga vanliga tävlingar: de syns bara när anroparen ber om dem.
+            if (_hasDraftColumn && !includeNational) where += " AND NationalSeasonId = 0";
             using var scope = _scopeProvider.CreateScope(autoComplete: true);
             var rows = filter.HasValue
                 ? scope.Database.Fetch<Dictionary<string, object?>>($"SELECT * FROM {_table} WHERE [{filter.Value.Column}] = @0 AND {where} ORDER BY SortOrder, Id", filter.Value.Value)

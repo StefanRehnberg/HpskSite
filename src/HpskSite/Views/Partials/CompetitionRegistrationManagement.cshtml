@@ -1697,6 +1697,8 @@ function getPaymentStatusBadgeClass(status) {
             return 'bg-danger';
         case 'No Fee':
             return 'bg-secondary';
+        case 'National':
+            return 'bg-info text-dark';
         default:
             return 'bg-secondary';
     }
@@ -1721,6 +1723,8 @@ function getPaymentStatusText(status) {
             return 'Saknar faktura';
         case 'No Fee':
             return 'Ingen avgift';
+        case 'National':
+            return 'Via klubben till förbundet';   // Hemortens: lagavgiften är en lagstart i "Att betala till förbundet", ingen faktura
         case 'Unknown':
             return 'Okänd';
         default:
@@ -2049,6 +2053,22 @@ function renderCompetitionTeams() {
     }
 
     tbody.innerHTML = teamRows.map(t => {
+        // Hemortens: föranmälda lag (NationalTeam). Ändras i Laganmälan på tävlingssidan; ingen faktura, så ingen betalmeny här.
+        if (t.national) {
+            const natMembers = t.members && t.members.length
+                ? t.members.map(m => `${escapeHtmlSafe(m.name)}${m.isSpare ? ' <span class="badge bg-secondary">Reserv</span>' : ''}`).join('<br>')
+                : `<span class="text-muted fst-italic">${t.named ? 'Ej valda än' : 'Tas ut automatiskt ur resultaten'}</span>`;
+            const natFee = t.amount > 0 ? `<div class="text-muted small">${t.amount} kr</div>` : '';
+            return `<tr>
+            <td><strong>${escapeHtmlSafe(t.teamName)}</strong></td>
+            <td><span class="badge bg-info">Lag</span></td>
+            <td>${escapeHtmlSafe(t.teamClass)}</td>
+            <td style="font-size:0.85em; max-width:150px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtmlSafe(t.clubName || '')}">${escapeHtmlSafe(shortenClubName(t.clubName || ''))}</td>
+            <td class="small">${natMembers}</td>
+            <td><span class="badge ${getPaymentStatusBadgeClass(t.paymentStatus)}">${getPaymentStatusText(t.paymentStatus)}</span>${natFee}</td>
+            <td class="text-end desk-actions-col"><a class="btn btn-sm btn-outline-secondary" href="/competitions/${$('.competition-registration-management').data('competition-id')}/"><i class="bi bi-people-fill me-2"></i>Laganmälan</a></td>
+        </tr>`;
+        }
         const typeBadge = t.isRelay
             ? '<span class="badge bg-primary">Stafett</span>'
             : '<span class="badge bg-info">Lag</span>';

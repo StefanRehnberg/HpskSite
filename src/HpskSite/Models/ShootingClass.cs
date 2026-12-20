@@ -210,9 +210,11 @@ namespace HpskSite.Models
         /// <summary>
         /// Display name for a class given as Id or Name — what a PERSON should read. Unknown input
         /// (Springskytte's "C-H 50", a merged "C2+Dam") is returned trimmed and unchanged.
-        /// Same thing as <see cref="ToCanonicalName"/>; this name says why you are calling it.
+        /// For the ordinary classes the same thing as <see cref="ToCanonicalName"/>. ⚠️ NOT for a Hemortens (rikstävling) class: its stored form is the
+        /// id ("RT_C_2", see ToCanonicalName) while a person reads the label ("C Klass 2"). Never use DisplayName as a key or store it.
         /// </summary>
-        public static string DisplayName(string? idOrName) => ToCanonicalName(idOrName);
+        public static string DisplayName(string? idOrName) =>
+            NationalClasses.FindByIdOrLabel(idOrName) is { } riks ? riks.Label : ToCanonicalName(idOrName);
 
         public static List<ShootingClass> GetActive()
         {
@@ -264,7 +266,11 @@ namespace HpskSite.Models
         {
             if (string.IsNullOrWhiteSpace(shootingClassIdOrName)) return string.Empty;
             var key = shootingClassIdOrName.Trim();
-            return (GetById(key) ?? GetByName(key))?.Name ?? key;
+            var ordinary = (GetById(key) ?? GetByName(key))?.Name;
+            if (ordinary != null) return ordinary;
+            // ⚠️ Rikstävlingens klasser (Hemortens) lagras som ID ("RT_C_Dam_2"), aldrig som visningsnamn: skjutkort, spegelgränser, nationella
+            // listan och kontrollen slår upp raden med NationalClasses.GetById. Ges etiketten ("C Dam Klass 2") blir det ändå id:t. Visning = DisplayName.
+            return NationalClasses.FindByIdOrLabel(key)?.Id ?? key;
         }
 
         /// <summary>

@@ -168,6 +168,16 @@ namespace HpskSite.Services
             ("StaffHelpSignup",              "MemberId"),
             // Omgång 3 steg 9: vilka tävlingar funktionären tänker tävla i (funktionärens egna uppgifter).
             ("PlanningShootIntent",          "MemberId"),
+            // Rikstävlingen på hemortens banor (2026-12-17, Expertgruppen K15): skyttens anmälan och starter. Surrogat-Id, ingen FK mellan dem
+            // (rensning och sammanslagning går tabell för tabell; en unik krock vid sammanslagning rapporteras, den rättas inte tyst).
+            ("NationalEntry",                "MemberId"),
+            ("NationalStart",                "MemberId"),
+            // Hemortens lag (steg 5): skyttens plats i en förenings lag. Lagets egen rad (förening + lagtävling) är föreningens och rörs inte.
+            ("NationalTeamMember",           "MemberId"),
+            // Rikstävlingens skjutkortskontroll (steg 4): kontrollen av skyttens kort rensas med skytten; kontrollantens namn släpps i AssignmentColumns.
+            ("NationalCardCheck",            "MemberId"),
+            // Värdtävlingens valda kontrollant (skiva 2): valet försvinner med medlemmen.
+            ("NationalCardChecker",          "MemberId"),
             // Planera dagen: personens eget läge (skjuter först, reserv …) är en uppgift om personen.
             ("PlanningShooterMode",          "MemberId"),
             // Utanför mästerskapet: beslutsloggen (vem som fick sin flagga satt/borttagen) hör till skytten och rensas bara med en
@@ -212,6 +222,8 @@ namespace HpskSite.Services
         {
             ("StaffAssignment", "MemberId",
                 "DisplayName = N'Borttagen medlem', Phone = NULL, Email = NULL, OriginalName = NULL, Note = NULL, HasAdminAccess = 0"),
+            // Kontrollanten som godkände/avvisade ett skjutkort släpps vid gallring; kontrollen står kvar (namnet blir "Borttagen medlem").
+            ("NationalCardCheck", "DecidedByMemberId", "DecidedByName = N'Borttagen medlem'"),
             ("WorkArea",        "ResponsibleMemberId", "ResponsibleName = NULL"),
             ("WorkItem",        "AssignedMemberId",    "AssignedName = NULL"),
             // Tävlingsplaneringen (2026-10-21): deltagarraden står kvar så att meddelandena behåller

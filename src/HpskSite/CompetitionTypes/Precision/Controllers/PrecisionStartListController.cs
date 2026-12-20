@@ -1555,7 +1555,9 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
             var competitionId = startList.CompetitionId;
             var competition = competitionId > 0 ? _competitions.GetSaved(competitionId) : null;
             var allowDualC = competition?.AllowDualCClassRegistration ?? false;
-            return ClassRegistrationRule.Conflict(classes, allowDualC);
+            var list = classes.ToList();
+            return (competition != null ? HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, list) : null)
+                ?? ClassRegistrationRule.Conflict(list, allowDualC);
         }
 
         internal static (StartListShooter? Shooter, StartListTeam? Team, string? Error) FindShooter(

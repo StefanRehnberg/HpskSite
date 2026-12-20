@@ -1829,6 +1829,36 @@ namespace HpskSite.Controllers
         }
 
         /// <summary>
+        /// Raderna som får in i RESULTATLISTAN (skapa/uppdatera, publicera, den publika listan, sammanslagningsanalysen, särskjutningen).
+        /// På en rikstävlingsvärd bara de skjutkort kontrollanten godkänt (steg 4, Stefans beslut 2026-12-17: inget "ej kontrollerat"-märke,
+        /// ett okontrollerat resultat visas inte alls); på varje annan tävling = <see cref="GetCompetitionResultsInternal"/>. Personalens egna
+        /// vyer (inmatning, livetabellen, rättning) använder fortfarande <see cref="GetCompetitionResultsInternal"/> och ser allt.
+        /// </summary>
+        /// <summary>
+        /// Texten när en resultatlista blir tom. På en rikstävlingsvärd där kort är inmatade men inte godkända förklarar den varför
+        /// (annars tror skjutledaren att inget är inmatat); i alla andra fall <paramref name="fallback"/>.
+        /// </summary>
+        private string EmptyListMessage(int competitionId, string fallback)
+        {
+            try
+            {
+                using var db = _umbracoDatabaseFactory.CreateDatabase();
+                if (HpskSite.Services.Competitions.NationalCardCheckerRows.IsNationalHost(db, competitionId)
+                    && db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.PrecisionResultEntry WHERE CompetitionId = @0", competitionId) > 0)
+                    return "Resultatlistan är tom eftersom inga skjutkort är godkända än. Korten visas när kontrollanten har godkänt dem (se Skjutkort under Nästa steg).";
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "EmptyListMessage failed for competition {CompetitionId}", competitionId); }
+            return fallback;
+        }
+
+        private async Task<List<PrecisionResultEntry>> GetResultListRowsInternal(int competitionId)
+        {
+            var rows = await GetCompetitionResultsInternal(competitionId);
+            using var db = _umbracoDatabaseFactory.CreateDatabase();
+            return HpskSite.Services.Competitions.NationalCardResultGate.OnlyApprovedIfNationalHost(db, competitionId, rows);
+        }
+
+        /// <summary>
         /// Live functionary load for the Precision/MagnumPrecision "Funktionärer" hub — derived purely from
         /// the saves scorers already make (no heartbeat, honouring the cellular/battery constraint). Returns
         /// the skjutlag timeline (each lag + its start time + progress + done/active/stalled/upcoming) and,
@@ -2339,7 +2369,7 @@ namespace HpskSite.Controllers
                     return Json(new { success = true, suggestions = Array.Empty<object>(), classes = Array.Empty<object>(),
                                       applied = Array.Empty<object>(), hasResultList = false });
 
-                var results = await GetCompetitionResultsInternal(competitionId);
+                var results = await GetResultListRowsInternal(competitionId);
                 if (subCompetitionOnly)
                 {
                     var subIds = GetSubCompetitionMemberIds(competitionId);
@@ -2578,7 +2608,7 @@ namespace HpskSite.Controllers
 
                 // Get all results for this competition; if this is a Deltävling rebuild,
                 // narrow down to the IsSubCompetition members.
-                var results = await GetCompetitionResultsInternal(request.CompetitionId);
+                var results = await GetResultListRowsInternal(request.CompetitionId);
                 if (request.IsSubCompetition)
                 {
                     var subIds = GetSubCompetitionMemberIds(request.CompetitionId);
@@ -2638,12 +2668,12 @@ namespace HpskSite.Controllers
                     }
                     else
                     {
-                        return Json(new { Success = false, Message = "Inga resultat hittades för denna tävling." });
+                        return Json(new { Success = false, Message = EmptyListMessage(request.CompetitionId, "Inga resultat hittades för denna tävling.") });
                     }
                 }
                 else
                 {
-                    return Json(new { Success = false, Message = "Inga resultat hittades för denna tävling." });
+                    return Json(new { Success = false, Message = EmptyListMessage(request.CompetitionId, "Inga resultat hittades för denna tävling.") });
                 }
 
                 // Huvudlistans publiceringsläge behålls (deltävlingen har sitt eget)
@@ -2789,7 +2819,7 @@ namespace HpskSite.Controllers
                         _logger.LogInformation("Loading {Mode} results from database for competition {CompetitionId}",
                             subCompetitionOnly ? "sub-competition" : "preliminary", competitionId);
 
-                        var dbResults = await GetCompetitionResultsInternal(competitionId);
+                        var dbResults = await GetResultListRowsInternal(competitionId);
                         if (subCompetitionOnly && subIds != null)
                         {
                             dbResults = dbResults.Where(r => subIds.Contains(r.MemberId)).ToList();
@@ -2797,7 +2827,7 @@ namespace HpskSite.Controllers
 
                         if (!dbResults.Any())
                         {
-                            return Json(new { Success = false, Message = "Inga resultat finns i databasen ännu.", Exists = false });
+                            return Json(new { Success = false, Message = EmptyListMessage(competitionId, "Inga resultat finns i databasen ännu."), Exists = false });
                         }
 
                         // Read stored merge config from the slot that matches the current mode
@@ -2823,7 +2853,7 @@ namespace HpskSite.Controllers
                     // No result page but showLiveResults is enabled — generate live from database
                     _logger.LogInformation("No result page, generating live results from database for competition {CompetitionId}", competitionId);
 
-                    var dbResults = await GetCompetitionResultsInternal(competitionId);
+                    var dbResults = await GetResultListRowsInternal(competitionId);
                     if (subCompetitionOnly && subIds != null)
                     {
                         dbResults = dbResults.Where(r => subIds.Contains(r.MemberId)).ToList();
@@ -2831,7 +2861,7 @@ namespace HpskSite.Controllers
 
                     if (!dbResults.Any())
                     {
-                        return Json(new { Success = false, Message = "Inga resultat finns i databasen ännu.", Exists = false });
+                        return Json(new { Success = false, Message = EmptyListMessage(competitionId, "Inga resultat finns i databasen ännu."), Exists = false });
                     }
 
                     resultData = await CalculateFinalResults(dbResults, competitionId);
@@ -2974,7 +3004,7 @@ namespace HpskSite.Controllers
                         return Json(new { Success = false, Message = outsideInTeam });
 
                     FreezeOutOfCompetitionDecisions(competition, "publicering");
-                    var dbResults = await GetCompetitionResultsInternal(request.CompetitionId);
+                    var dbResults = await GetResultListRowsInternal(request.CompetitionId);
                     if (dbResults.Any())
                     {
                         // Re-apply the stored class-merge config so the published snapshot keeps
@@ -3096,7 +3126,7 @@ namespace HpskSite.Controllers
                 if (!await CanManageCompetitionResults(competitionId))
                     return Json(new { Success = false, Message = "Du har inte behörighet att hantera resultat för denna tävling." });
 
-                var results = await GetCompetitionResultsInternal(competitionId);
+                var results = await GetResultListRowsInternal(competitionId);
                 if (subCompetitionOnly)
                 {
                     var subIds = GetSubCompetitionMemberIds(competitionId);

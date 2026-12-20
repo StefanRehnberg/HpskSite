@@ -1,0 +1,117 @@
+@model int
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex">
+    <title>Skjutkort att kontrollera – pistol.nu</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        body { background: #f6f7f9; padding: 1rem; }
+        .check-wrap { max-width: 640px; margin: 0 auto; }
+        .card-row { cursor: pointer; }
+        .shots { font-variant-numeric: tabular-nums; }
+    </style>
+</head>
+<body>
+    @Html.AntiForgeryToken()
+    <div class="check-wrap">
+        <div class="mb-3">
+            <h4 class="mb-0"><i class="bi bi-clipboard-check text-primary"></i> Skjutkort att kontrollera</h4>
+            <div class="text-muted small">Kontrollera att serierna på skjutkortet stämmer med det som är inmatat. Resultatet visas först när du godkänt det.</div>
+        </div>
+        <div id="content"><div class="text-center py-4"><div class="spinner-border text-primary"></div></div></div>
+    </div>
+
+    <script>
+        const HOST = @Model;
+        const content = document.getElementById('content');
+
+        const esc = s => s == null ? '' : String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const csrf = () => document.querySelector('input[name="__RequestVerificationToken"]').value;
+        const q = extra => { const p = new URLSearchParams(extra || {}); p.set('c', HOST); return p.toString(); };
+
+        async function api(path, opts) {
+            try {
+                const r = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts || {}));
+                const type = r.headers.get('content-type') || '';
+                const data = type.indexOf('application/json') !== -1 ? await r.json() : null;
+                return { ok: r.ok, status: r.status, data };
+            } catch (e) { return { ok: false, status: 0, data: null }; }
+        }
+        function failure(res, retry) {
+            const msg = res.status === 403 && res.data && res.data.message ? res.data.message
+                : !res.status ? 'Servern gick inte att nå. Kontrollera täckningen och försök igen.'
+                : `Servern svarade med fel ${res.status}. Försök igen.`;
+            content.innerHTML = `<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle"></i> ${esc(msg)}</div>`
+                + (res.status === 403 ? '' : '<div class="d-grid"><button class="btn btn-primary" id="retry">Försök igen</button></div>');
+            const b = document.getElementById('retry'); if (b) b.onclick = retry;
+        }
+        const badge = c => c.state === 'Approved' ? '<span class="badge bg-success">Kontrollerat' + (c.decidedBy ? ' av ' + esc(c.decidedBy) : '') + '</span>'
+            : c.state === 'Rejected' ? '<span class="badge bg-danger">Avvisat, ska rättas</span>'
+            : '<span class="badge text-bg-secondary">Väntar på kontroll</span>';
+
+        async function showList(note) {
+            const res = await api('/hemortens/kontroll/lista?' + q());
+            if (!res.ok || !res.data || !res.data.success) return failure(res, showList);
+            const cards = res.data.cards;
+            if (!cards.length) { content.innerHTML = '<div class="alert alert-info">Det finns inga inmatade skjutkort att kontrollera ännu.</div>'; return; }
+            const waiting = cards.filter(c => c.state !== 'Approved').length;
+            content.innerHTML = (note ? `<div class="alert alert-success py-2" role="status">${esc(note)}</div>` : '')
+                + `<div class="text-muted small mb-2">${waiting} av ${cards.length} återstår</div>`
+                + '<div class="list-group shadow-sm">' + cards.map((c, i) => `
+                <button type="button" class="list-group-item list-group-item-action card-row d-flex justify-content-between align-items-center gap-2" data-i="${i}">
+                    <span><b>${esc(c.name)}</b><br><span class="text-muted small">${esc(c.classLabel)} · ${c.total} · ${c.xs} X${c.sendMirror ? ' · skicka in spegel' : ''}</span></span>
+                    <span class="text-end">${badge(c)}</span>
+                </button>`).join('') + '</div>';
+            content.querySelectorAll('.card-row').forEach(b => b.onclick = () => showCard(cards[+b.dataset.i]));
+        }
+
+        async function showCard(c, error) {
+            const res = await api('/hemortens/kontroll/kort?' + q({ memberId: c.memberId, cardClass: c.cardClass }));
+            if (!res.ok || !res.data || !res.data.success) return failure(res, () => showCard(c));
+            const card = res.data.card;
+            content.innerHTML = `
+                <button type="button" class="btn btn-link px-0 mb-2" id="back"><i class="bi bi-arrow-left"></i> Alla skjutkort</button>
+                <div class="card shadow-sm mb-3"><div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start"><div><b>${esc(card.name)}</b><div class="text-muted small">${esc(card.classLabel)}</div></div>${badge(card)}</div>
+                    ${card.state === 'Rejected' && card.reason ? `<div class="alert alert-danger py-2 mt-2 mb-0 small">Avvisat: ${esc(card.reason)}</div>` : ''}
+                    <table class="table table-sm mt-3 mb-2 shots"><thead><tr><th>Serie</th><th>Skott</th><th class="text-end">Summa</th></tr></thead><tbody>
+                    ${res.data.series.map(s => `<tr><td>${s.number}</td><td>${esc(s.shots)}</td><td class="text-end">${s.sum}</td></tr>`).join('')}
+                    </tbody></table>
+                    <div><b>Total ${card.total} · ${card.xs} X</b>${card.sendMirror ? ' <span class="badge bg-dark ms-2">Skicka in spegel</span>' : ''}</div>
+                </div></div>
+                <div id="err" class="text-danger small mb-2" role="alert">${esc(error || '')}</div>
+                <div id="actions" class="d-flex gap-2">
+                    <button type="button" class="btn btn-success flex-fill btn-lg" id="approve">Godkänn</button>
+                    <button type="button" class="btn btn-outline-danger flex-fill btn-lg" id="reject">Avvisa</button>
+                </div>
+                <div id="rejectBox" class="d-none">
+                    <label class="form-label" for="reason">Vad ska rättas?</label>
+                    <textarea class="form-control mb-2" id="reason" rows="3" maxlength="500" placeholder="T.ex. serie 2 stämmer inte med kortet"></textarea>
+                    <div class="d-flex gap-2"><button type="button" class="btn btn-danger flex-fill" id="sendReject">Avvisa kortet</button><button type="button" class="btn btn-outline-secondary" id="cancelReject">Avbryt</button></div>
+                </div>`;
+            document.getElementById('back').onclick = () => showList();
+            const decide = async (approve, reason) => {
+                content.querySelectorAll('button').forEach(b => b.disabled = true);
+                const body = new URLSearchParams({ memberId: c.memberId, cardClass: c.cardClass, approve: approve, reason: reason || '', hash: res.data.hash || '' });
+                body.set('c', HOST);
+                const r = await api('/hemortens/kontroll/beslut', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': csrf() }, body: body.toString() });
+                if (r.ok && r.data && r.data.success) return showList(approve ? card.name + ' är godkänd.' : card.name + ' är avvisad. Skjutledaren ser vad som ska rättas.');
+                showCard(c, r.data && r.data.message ? r.data.message : 'Beslutet kunde inte sparas. Försök igen.');
+            };
+            document.getElementById('approve').onclick = () => decide(true);
+            document.getElementById('reject').onclick = () => { document.getElementById('actions').classList.add('d-none'); document.getElementById('rejectBox').classList.remove('d-none'); document.getElementById('reason').focus(); };
+            document.getElementById('cancelReject').onclick = () => { document.getElementById('rejectBox').classList.add('d-none'); document.getElementById('actions').classList.remove('d-none'); };
+            document.getElementById('sendReject').onclick = () => decide(false, document.getElementById('reason').value);
+        }
+
+        showList();
+    </script>
+</body>
+</html>

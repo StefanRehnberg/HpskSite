@@ -5401,7 +5401,7 @@ function renderCompetitionsTable() {
                             <td>
                                 <strong>${escapeHtml(comp.competitionName)}</strong>
                             </td>
-                            <td><span class="badge bg-info">${comp.competitionType || 'Precision'}</span></td>
+                            <td><span class="badge bg-info">${comp.competitionType || 'Precision'}</span>${comp.nationalYear ? ' <span class="badge bg-dark">Rikstävling</span>' : ''}</td>
                             <td>${formatCompetitionDate(comp.competitionDate)}</td>
                             <td>${renderShootingClasses(comp.shootingClasses)}</td>
                             <td>${renderPaymentBadge(comp.paymentStatus, comp.paymentAmount)}</td>
@@ -5431,6 +5431,10 @@ function renderCompetitionsTable() {
                                             <li><a class="dropdown-item" href="/betalkvitto/${comp.receiptId}" target="_blank" rel="noopener">
                                                 <i class="bi bi-receipt me-2 text-secondary"></i>Skriv ut kvitto</a></li>
                                         ` : ''}
+                                        ${comp.canMoveStart ? `
+                                            <li><button class="dropdown-item" type="button" onclick="moveNationalStart(${comp.nationalYear})">
+                                                <i class="bi bi-arrow-left-right me-2 text-secondary"></i>Flytta start till annan klubb…</button></li>
+                                        ` : ''}
                                         ${comp.canUnregister ? `
                                             <li><hr class="dropdown-divider"></li>
                                             <li><button class="dropdown-item text-danger" type="button" onclick="unregisterFromCompetition(${comp.competitionId}, '${escapeHtml(comp.competitionName)}', ${comp.paymentStatus === 'paid' ? 'true' : 'false'})">
@@ -5456,7 +5460,7 @@ function renderCompetitionsCards() {
                         <div class="d-flex justify-content-between align-items-start mb-2">
                             <h5 class="card-title mb-0">${escapeHtml(comp.competitionName)}</h5>
                             <div>
-                                <span class="badge bg-info me-1">${comp.competitionType || 'Precision'}</span>
+                                <span class="badge bg-info me-1">${comp.competitionType || 'Precision'}</span>${comp.nationalYear ? '<span class="badge bg-dark me-1">Rikstävling</span>' : ''}
                                 ${renderStatusBadge(comp.competitionStatus)}
                             </div>
                         </div>
@@ -5493,6 +5497,11 @@ function renderCompetitionsCards() {
                                 <a href="/betalkvitto/${comp.receiptId}" target="_blank" rel="noopener" class="btn btn-outline-secondary">
                                     <i class="bi bi-receipt"></i> Skriv ut kvitto
                                 </a>
+                            ` : ''}
+                            ${comp.canMoveStart ? `
+                                <button class="btn btn-outline-secondary" onclick="moveNationalStart(${comp.nationalYear})">
+                                    <i class="bi bi-arrow-left-right"></i> Flytta start till annan klubb…
+                                </button>
                             ` : ''}
                             ${comp.canUnregister ? `
                                 <button class="btn btn-outline-danger" onclick="unregisterFromCompetition(${comp.competitionId}, '${escapeHtml(comp.competitionName)}', ${comp.paymentStatus === 'paid' ? 'true' : 'false'})">
@@ -5766,6 +5775,65 @@ function unregisterFromCompetition(competitionId, competitionName, isPaid) {
         console.error('Error unregistering:', error);
         alert('Kunde inte avanmäla: ' + error.message);
     });
+}
+
+// Rikstävlingen, tavla 3: flytta starten i en vapengrupp till en annan av skyttens klubbar. "Tävlar för" ändras aldrig.
+// Servern prövar medlemskap, lås (inmatad serie) och att klubben finns; dialogen litar på inget av det.
+function moveNationalStart(year) {
+    fetch(`/hemortens/${year}/precision/min-start`, { credentials: 'same-origin' })
+        .then(r => r.ok ? r.json() : Promise.reject(new Error('Kunde inte hämta dina starter.')))
+        .then(d => {
+            const old = document.getElementById('moveNationalStartModal');
+            if (old) old.remove();
+            const clubOpts = sel => d.clubs.map(c => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+            const rows = d.starts.map(s => `
+                <div class="row g-2 align-items-center mb-2">
+                    <div class="col-5"><label class="form-label mb-0" for="mnsClub_${escapeHtml(s.group)}">${escapeHtml(s.label)}</label></div>
+                    <div class="col-7">${s.locked
+                        ? `<span class="text-muted small"><i class="bi bi-lock me-1"></i>Låst: serien är inmatad</span>`
+                        : `<select class="form-select form-select-sm" id="mnsClub_${escapeHtml(s.group)}" data-group="${escapeHtml(s.group)}" data-from="${s.hostClubId}">${clubOpts(s.hostClubId)}</select>`}</div>
+                </div>`).join('');
+            const wrap = document.createElement('div');
+            wrap.innerHTML = `
+                <div class="modal fade" id="moveNationalStartModal" tabindex="-1" aria-labelledby="mnsTitle" aria-hidden="true">
+                  <div class="modal-dialog"><div class="modal-content">
+                    <div class="modal-header"><h5 class="modal-title" id="mnsTitle">Flytta start</h5>
+                      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+                    <div class="modal-body">
+                      ${d.starts.length ? rows : '<p class="mb-0">Du har inga starter att flytta.</p>'}
+                      <p class="text-muted small mt-3 mb-0">Du tävlar för samma klubb som förut. Här väljer du vilken av dina klubbar du skjuter hos, per klass, före första serien.</p>
+                      <div id="mnsError" class="text-danger small mt-2" role="alert"></div>
+                    </div>
+                    <div class="modal-footer">
+                      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button>
+                      <button type="button" class="btn btn-primary" id="mnsSave">Spara</button>
+                    </div>
+                  </div></div>
+                </div>`;
+            document.body.appendChild(wrap.firstElementChild);
+            const el = document.getElementById('moveNationalStartModal');
+            const modal = new bootstrap.Modal(el);
+            el.addEventListener('hidden.bs.modal', () => el.remove());
+            document.getElementById('mnsSave').addEventListener('click', async () => {
+                const err = document.getElementById('mnsError');
+                err.textContent = '';
+                const changed = [...el.querySelectorAll('select[data-group]')].filter(s => s.value !== s.dataset.from);
+                if (!changed.length) { modal.hide(); return; }
+                const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+                const btn = document.getElementById('mnsSave');
+                btn.disabled = true;
+                for (const s of changed) {
+                    const body = new URLSearchParams({ group: s.dataset.group, clubId: s.value, __RequestVerificationToken: token });
+                    const res = await fetch(`/hemortens/${year}/precision/flytta`, { method: 'POST', body, credentials: 'same-origin' })
+                        .then(r => r.json()).catch(() => ({ success: false, message: 'Nätverksfel. Försök igen.' }));
+                    if (!res.success) { err.textContent = res.message || 'Det gick inte att flytta starten.'; btn.disabled = false; return; }
+                }
+                modal.hide();
+                loadCompetitionRegistrations();
+            });
+            modal.show();
+        })
+        .catch(e => alert(e.message));
 }
 
 // ========== PROFILE PICTURE FUNCTIONS ==========

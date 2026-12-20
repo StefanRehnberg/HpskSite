@@ -349,7 +349,8 @@ namespace HpskSite.Controllers
                     return Json(new { success = false, message = "Anmälan måste ha minst en klass." });
 
                 // Samma regel som anmälan — se ClassRegistrationRule.
-                var classRuleError = HpskSite.Models.ClassRegistrationRule.Conflict(
+                var classRuleError = (competition != null ? HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, newClasses.Select(c => c.Class)) : null)
+                    ?? HpskSite.Models.ClassRegistrationRule.Conflict(
                     newClasses.Select(c => c.Class),
                     competition?.AllowDualCClassRegistration ?? false);
                 if (classRuleError != null)
@@ -1031,7 +1032,8 @@ namespace HpskSite.Controllers
 
                 // Samma regel som anmälan — se ClassRegistrationRule. Bockrutorna i disken lät förut
                 // C2 och C Vet Y stå ihop oavsett tävlingens inställning.
-                var lateClassRuleError = HpskSite.Models.ClassRegistrationRule.Conflict(
+                var lateClassRuleError = HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, classEntries.Select(e => e.Class))
+                    ?? HpskSite.Models.ClassRegistrationRule.Conflict(
                     classEntries.Select(e => e.Class),
                     competition.AllowDualCClassRegistration);
                 if (lateClassRuleError != null)
@@ -2520,12 +2522,63 @@ namespace HpskSite.Controllers
                     };
                 }).ToList();
 
-                return Json(new { success = true, teams = result, paymentModel });
+                var allTeams = new List<object>(result);
+                allTeams.AddRange(NationalDeskTeams(competitionId));
+                return Json(new { success = true, teams = allTeams, paymentModel });
             }
             catch (Exception ex)
             {
                 return Json(new { success = false, message = "Ett fel uppstod: " + ex.Message });
             }
+        }
+
+        /// <summary>
+        /// Hemortens: värdklubbens föranmälda lag (rikstävlingens <c>NationalTeam</c>) som rader i Lag-kortet på Anmälningar, så att
+        /// de syns som lagen på en vanlig tävling. De är NATIONELLA och har ingen faktura: lagavgiften är en lagstart i "Att betala
+        /// till förbundet". Radens id är textsorten <c>nat-{id}</c> (aldrig ett tal) så att den inte kan förväxlas med ett vanligt lags id.
+        /// Tom lista när tävlingen inte är en rikstävlingsvärd.
+        /// </summary>
+        private List<object> NationalDeskTeams(int competitionId)
+        {
+            using var db = DatabaseFactory.CreateDatabase();
+            var hostNationalId = db.ExecuteScalar<int>("SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0", competitionId);   // competition-sql-ok: värdtävling, aldrig utkast här
+            if (hostNationalId <= 0) return new List<object>();
+            var hostClubId = db.ExecuteScalar<int>("SELECT ClubId FROM dbo.Competition WHERE Id = @0", competitionId);   // competition-sql-ok: värdtävling
+            var national = HpskSite.Services.Competitions.NationalHostRows.GetCompetition(db, hostNationalId);
+            var teams = HpskSite.Services.Competitions.NationalTeamRows.Teams(db, hostNationalId, hostClubId);
+            if (teams.Count == 0) return new List<object>();
+            var members = HpskSite.Services.Competitions.NationalTeamRows.Members(db, teams.Select(t => t.Id).ToList()).ToLookup(m => m.TeamId);
+            var memberIds = members.SelectMany(g => g).Select(m => m.MemberId).Distinct().ToArray();
+            var names = memberIds.Length == 0 ? new Dictionary<int, string>() : _memberService.GetAllMembers(memberIds).ToDictionary(m => m.Id, m => m.Name ?? "");
+            var clubName = HpskSite.Helpers.ClubNameHelper.Shorten(_clubService.GetClubNameById(hostClubId) ?? $"Klubb {hostClubId}");
+            var rows = new List<object>();
+            foreach (var t in teams)
+            {
+                var kind = HpskSite.Services.Competitions.NationalTeamRules.Kind(t.TeamKind);
+                if (kind == null) continue;
+                rows.Add(new
+                {
+                    id = $"nat-{t.Id}",
+                    national = true,
+                    named = kind.Named,
+                    teamName = HpskSite.Services.Competitions.NationalTeamRules.DisplayName(clubName, kind, t.TeamName),
+                    teamClass = kind.Label,
+                    isRelay = false,
+                    clubId = t.ClubId,
+                    clubName,
+                    members = members[t.Id].OrderBy(m => m.SortOrder).Select(m => new { memberId = m.MemberId, name = names.GetValueOrDefault(m.MemberId, ""), isSpare = m.IsSpare }).ToList(),
+                    memberCount = members[t.Id].Count(),
+                    paymentStatus = "National",
+                    invoiceId = 0,
+                    invoiceNumber = "",
+                    amount = (decimal)(national?.FeePerTeam ?? 0),
+                    paidAmount = 0m,
+                    outstandingAmount = 0m,
+                    feeStatusKey = (string?)null,
+                    feeStatusLabel = (string?)null
+                });
+            }
+            return rows;
         }
 
         /// <summary>

@@ -519,7 +519,8 @@ namespace HpskSite.Controllers
                 }
 
                 // Alla publicerade tävlingar ur tävlingslagringen (C3-planen S3) — de ligger under navet.
-                var allCompetitions = _competitions.List(includeDrafts: true);   // arrangörens egen lista: dolda tävlingar ingår (behörighetsfiltret nedan avgör vem som ser dem)
+                // includeNational: klubbens rikstävlingsrader (värdtävlingarna) hör till arrangörens egen lista; behörighetsfiltret nedan avgör vem som ser dem.
+                var allCompetitions = _competitions.List(includeDrafts: true, includeNational: true);   // national-list-ok: klubbens egen värdtävling hör hemma i klubbens lista. Arrangörens egen lista: dolda tävlingar ingår (behörighetsfiltret nedan avgör vem som ser dem)
 
                 // Build club -> region lookup from published cache (only if needed for region filtering)
                 // Resolved once, not per competition — the filter runs over every node in the hub.
@@ -735,6 +736,9 @@ namespace HpskSite.Controllers
                             isDraft = comp.IsDraft,
                             publishBlocked = comp.IsDraft ? HpskSite.Services.Competitions.CompetitionPublishRules.BlockedReason(comp) : null,
                             isClubOnly = comp.IsClubOnly,
+                            // Rikstävlingens värdtävling (0 = vanlig tävling): listan visar brickan, perioden och "Lägg till tillfälle" i stället för Kopiera/Ta bort.
+                            nationalSeasonId = comp.NationalSeasonId,
+                            nationalOccasionNo = comp.NationalOccasionNo,
                             // Bekräftad nivå eller tomt; listan faller då tillbaka på värdbrickan.
                             competitionLevel = HpskSite.CompetitionTypes.Common.CompetitionLevel.Normalize(comp.CompetitionLevel),
                             isExternal = comp.IsExternal,
@@ -871,6 +875,9 @@ namespace HpskSite.Controllers
                     juniorRegistrationFee = competition.JuniorRegistrationFee ?? "0",
                     subCompetitionFee = competition.SubCompetitionFee ?? "0",
                     subCompetitionFeeMode = competition.SubCompetitionFeeMode ?? "perClass",
+                    // Det som GÄLLER (lagrat, annars förvalet): rutorna visar alltid ett faktiskt val.
+                    shooterIdPolicy = HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(competition.ShooterIdPolicy, competition.NationalSeasonId > 0),
+                    personNumberPolicy = HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(competition.PersonNumberPolicy, competition.NationalSeasonId > 0),
                     competitionDirector = competition.CompetitionDirector ?? "",
                     contactEmail = competition.ContactEmail ?? "",
                     contactPhone = competition.ContactPhone ?? "",
@@ -1481,6 +1488,10 @@ namespace HpskSite.Controllers
                     return Ok(new { success = false, message = "Source competition not found" });
                 }
 
+                // Rikstävlingens värdtävling kopieras aldrig (en kopia skulle sakna säsong och klubbens tillfälle): "Lägg till tillfälle" ersätter det.
+                if (sourceCompetition.NationalSeasonId > 0)
+                    return Ok(new { success = false, message = "Hemortens kan inte kopieras. Använd Lägg till tillfälle." });
+
                 // AUTHORIZATION: redigeringsregeln (C3-planen S2, Stefans beslut 2026-10-14) — tävlingsansvarig
                 // med, skjutledare inte; kretsens admin bara för en kretsvärdad tävling.
                 if (!await _authorizationService.CanEditCompetitionAsync(request.SourceCompetitionId, AdminAuthorizationService.CompetitionRead.Saved))
@@ -1544,6 +1555,34 @@ namespace HpskSite.Controllers
         }
 
         /// <summary>
+        /// Rikstävlingen: klubben lägger till ett tillfälle (en värdtävling till, "… (2)") i stället för att kopiera. Utgår från klubbens egen
+        /// värdtävling; samma behörighet som Redigera tävlingen. Tillfället får perioden som datum och ändras sedan som en vanlig tävling.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HpskSite.Services.Security.InCodeAuth("CanEditCompetitionAsync: samma behörighet som Redigera tävlingen")]
+        public async Task<IActionResult> AddNationalOccasion([FromBody] DeleteCompetitionRequest request)
+        {
+            var source = _competitions.GetSaved(request.CompetitionId);
+            if (source == null || source.NationalSeasonId <= 0 || source.ClubId <= 0)
+                return Ok(new { success = false, message = "Tillfälle kan bara läggas till på klubbens Hemortens-tävling." });
+            if (!await _authorizationService.CanEditCompetitionAsync(request.CompetitionId, AdminAuthorizationService.CompetitionRead.Saved))
+                return Ok(new { success = false, message = "Du har inte behörighet att lägga till ett tillfälle." });
+            try
+            {
+                var hosts = HttpContext.RequestServices.GetRequiredService<HpskSite.Services.Competitions.NationalHostService>();
+                var clubName = HttpContext.RequestServices.GetRequiredService<HpskSite.Services.ClubService>().GetClubNameById(source.ClubId) ?? "";
+                var id = await hosts.AddOccasionAsync(source.NationalSeasonId, source.ClubId, clubName);
+                InvalidateCompetitionCaches();
+                return Ok(new { success = true, id, message = "Tillfället är tillagt." });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Ok(new { success = false, message = ex.Message });
+            }
+        }
+
+        /// <summary>
         /// Delete a competition
         /// </summary>
         [HttpPost]
@@ -1557,6 +1596,10 @@ namespace HpskSite.Controllers
                 {
                     return Ok(new { success = false, message = "Tävlingen finns inte." });
                 }
+
+                // Klubbens första rikstävlingstillfälle är dess värdtävling och tas inte bort; ett tillfälle till (2, 3 …) går bara när det är tomt (kontrollen nedan).
+                if (competition.NationalSeasonId > 0 && competition.NationalOccasionNo <= 1)
+                    return Ok(new { success = false, message = "Klubbens Hemortens-tävling kan inte tas bort." });
 
                 // AUTHORIZATION: borttagningsregeln (C3-planen S2, Stefans beslut 2026-10-14) — klubbadmin för
                 // värdklubben eller kretsens admin för en kretsvärdad tävling. Varken tävlingsansvarig eller

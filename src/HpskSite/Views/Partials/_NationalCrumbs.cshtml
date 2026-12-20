@@ -1,0 +1,29 @@
+@*
+    Brödsmulor överst på varje Hemortens-sida under landningssidan: Hemortens Banor {år} › {gren} › {sidan}. Ger en tydlig väg tillbaka.
+    Läser ViewData: NationalYear, NationalDisciplineName, NationalBase (grenens adress), ActivePage (start | regler | klubbar | resultat).
+*@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    var year = ViewData["NationalYear"] is int y ? y : 0;
+    var disc = ViewData["NationalDisciplineName"] as string ?? "";
+    var b = ViewData["NationalBase"] as string ?? "";
+    var active = ViewData["ActivePage"] as string ?? "";
+    var pageLabel = active switch { "regler" => "Regler & klasser", "klubbar" => "Klubbar som deltar", "resultat" => "Resultat", _ => "" };
+}
+@if (year > 0)
+{
+    <nav aria-label="Du är här" class="nat-crumbs mb-2">
+        <ol class="breadcrumb mb-0">
+            <li class="breadcrumb-item"><a href="/hemortens/@year/">Hemortens Banor @year</a></li>
+            @if (b != "" && pageLabel != "")
+            {
+                <li class="breadcrumb-item"><a href="@b">@disc</a></li>
+                <li class="breadcrumb-item active" aria-current="page">@pageLabel</li>
+            }
+            else
+            {
+                <li class="breadcrumb-item active" aria-current="page">@disc</li>
+            }
+        </ol>
+    </nav>
+}

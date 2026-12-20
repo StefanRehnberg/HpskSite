@@ -1,0 +1,15 @@
+@*
+    Undermeny för en Hemortens-gren (SM-mönstret: riktiga undersidor, den du står på är markerad).
+    Aktiv sida ur ViewData["ActivePage"] (start | regler | klubbar | resultat), grenens adress ur ViewData["NationalBase"] (t.ex. /hemortens/2027/precision/).
+    NB: ingen <style> högst upp i en partial (ger 500). Stilen ligger i /css/sm-springskytte-2026.css, som varje vy länkar.
+*@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    var active = ViewData["ActivePage"] as string ?? "";
+    var b = ViewData["NationalBase"] as string ?? "/hemortens/";
+}
+<nav class="sm-nav" aria-label="Sidor om Hemortens">
+    <a href="@b" class="@(active == "start" ? "active" : "")">Start</a>
+    <a href="@(b)regler/" class="@(active == "regler" ? "active" : "")">Regler &amp; klasser</a>
+    <a href="@(b)klubbar/" class="@(active == "klubbar" ? "active" : "")">Klubbar som deltar</a>
+</nav>

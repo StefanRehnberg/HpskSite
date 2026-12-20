@@ -110,7 +110,7 @@ namespace HpskSite.Tests
                     CompetitionFieldShape.Int => 2,   // inom 0..3 (medalPlaces) och 0..50 (maxPatrolSize): sättarna klämmer och ska inte ändra ett giltigt värde
                     CompetitionFieldShape.Date => new DateTime(2026, 1, 2),
                     // Medaljfälten har CHECK-villkor i databasen och normaliserar i sättaren: ett okänt värde blir null, så de får ett GILTIGT värde här.
-                    _ => f.Alias switch { "medalGroupingMode" => "class", "medalTieRule" => "shared", _ => "x-" + f.Alias },
+                    _ => f.Alias switch { "medalGroupingMode" => "class", "medalTieRule" => "shared", "shooterIdPolicy" => "ask", "personNumberPolicy" => "require", _ => "x-" + f.Alias },
                 });
                 f.Set(c, value);
                 Assert.Equal(value, f.Get(c));
