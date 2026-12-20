@@ -538,7 +538,8 @@
         var natFirst = yearGroup.OrderBy(r => r.PeriodStart ?? DateTime.MaxValue).First();
         var (_, natMeta) = HpskSite.Services.Competitions.NationalHostRows.ListingLine(natFirst, DateTime.Today);
         var natChips = natMeta.Split(" · ", StringSplitOptions.RemoveEmptyEntries);
-        var natDisciplines = yearGroup.Select(r => HpskSite.Services.Competitions.NationalDisciplines.ByKey(r.Discipline)?.Name).Where(x => x != null).Distinct().ToList();
+        // Alla grenar visas alltid, även de som inte är byggda än (de är "Kommer" på landningssidan): bara Precision i bannern ger intrycket att vi bara stödjer den (Stefan 2026-12-20).
+        var natDisciplines = HpskSite.Services.Competitions.NationalDisciplines.All.Select(d => d.Name).ToList();
         <a class="hub-nat" href="/hemortens/@yearGroup.Key/" id="hubNationalBanner">
             <span class="hub-nat-icon" aria-hidden="true"><i class="bi bi-bullseye"></i></span>
             <span class="hub-nat-body">
