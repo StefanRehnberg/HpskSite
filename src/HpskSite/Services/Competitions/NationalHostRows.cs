@@ -62,7 +62,8 @@ ORDER BY PeriodStart DESC, Id DESC", endedAfter < SqlMin ? SqlMin : endedAfter);
         {
             string D(DateTime d) => d.ToString("d MMM", new System.Globalization.CultureInfo("sv-SE")).Replace(".", "");
             var period = n.PeriodStart is DateTime s && n.PeriodEnd is DateTime e ? $"{D(s)} – {D(e)} {e.Year}" : "";
-            var now = n.Status == "Open" && (n.RegistrationClosesAt == null || today <= n.RegistrationClosesAt) ? "Anmälan är öppen"
+            var now = NationalSeasonRules.IsAnnouncedOnly(n) ? "Datum meddelas"
+                : NationalSeasonRules.AcceptsRegistration(n, today) ? "Anmälan är öppen"
                 : NationalListRows.IsPublished(n, today) ? "Resultaten är publicerade" : n.Status == "Open" || n.Status == "Closed" ? "Anmälan är stängd" : "";
             return (NationalDisciplines.PathFor(n), string.Join(" · ", new[] { period, now }.Where(x => x != "")));
         }

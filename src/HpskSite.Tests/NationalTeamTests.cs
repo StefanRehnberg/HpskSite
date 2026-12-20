@@ -91,8 +91,11 @@ namespace HpskSite.Tests
         [Fact]
         public void Anmalan_av_lag_stanger_efter_forbundets_sista_dag_hela_dagen_men_inte_for_sajtadmin()
         {
-            var n = new NationalCompetitionInfo { Status = "Open", RegistrationClosesAt = new DateTime(2027, 4, 15, 23, 59, 59) };
+            var n = new NationalCompetitionInfo { Status = "Open", PeriodStart = new DateTime(2027, 4, 24), PeriodEnd = new DateTime(2027, 6, 6), RegistrationClosesAt = new DateTime(2027, 4, 15, 23, 59, 59) };
             Assert.Null(NationalTeamRules.ClosedText(n, new DateTime(2027, 4, 15, 23, 0, 0)));
+            var utanPeriod = new NationalCompetitionInfo { Status = "Open" };   // visad men datum meddelas: inga lag än
+            Assert.Equal("Anmälan har inte öppnat. Datum meddelas.", NationalTeamRules.ClosedText(utanPeriod, new DateTime(2027, 4, 1)));
+            Assert.Null(NationalTeamRules.ClosedText(utanPeriod, new DateTime(2027, 4, 1), isSiteAdmin: true));
             Assert.Equal("Anmälan av lag stängde 15 apr 2027.", NationalTeamRules.ClosedText(n, new DateTime(2027, 4, 16, 0, 1, 0)));
             Assert.Null(NationalTeamRules.ClosedText(n, new DateTime(2027, 4, 20), isSiteAdmin: true));
             n.Status = "Closed";

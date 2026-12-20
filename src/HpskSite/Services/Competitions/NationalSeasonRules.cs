@@ -49,14 +49,21 @@ namespace HpskSite.Services.Competitions
         public static string? TeamFeeLine(int? feePerTeam) =>
             feePerTeam is int f ? (f == 0 ? "Lagstart: ingen avgift" : $"Lagstart: {f} kr") : null;
 
-        /// <summary>Vad som fattas innan anmälan kan öppnas (tom lista = klart).</summary>
-        public static IReadOnlyList<string> MissingToOpen(NationalCompetitionInfo n)
-        {
-            var m = new List<string>();
-            if (n.PeriodStart == null || n.PeriodEnd == null) m.Add("period");
-            if (n.RegistrationClosesAt == null) m.Add("när anmälan stänger");
-            return m;
-        }
+        /// <summary>Perioden är satt. Utan den går klubbens tävling inte att skapa, så ingen kan anmäla sig.</summary>
+        public static bool HasPeriod(NationalCompetitionInfo n) => n.PeriodStart != null && n.PeriodEnd != null;
+
+        /// <summary>
+        /// Året visas för besökarna (läget Öppen) men datumen är inte satta än: sidan säger "Datum meddelas" och anmälan är stängd tills perioden finns.
+        /// Sajtadmin behöver alltså inte veta datumen för att visa tävlingen (Stefan 2026-12-20).
+        /// </summary>
+        public static bool IsAnnouncedOnly(NationalCompetitionInfo n) => n.Status == Open && !HasPeriod(n);
+
+        /// <summary>
+        /// EN regel för "kan skytten anmäla sig nu": läget Öppen, perioden satt, och förbundets sista anmälningsdag (om satt) inte passerad.
+        /// Sidans knappar, korten, listraden och servern använder den; en egen kopia av villkoret ger sidor som säger olika saker.
+        /// </summary>
+        public static bool AcceptsRegistration(NationalCompetitionInfo n, DateTime now) =>
+            n.Status == Open && HasPeriod(n) && (n.RegistrationClosesAt == null || now <= n.RegistrationClosesAt);
 
         /// <summary>
         /// Tillåtna lägesbyten: Utkast ↔ Öppen. Tillbaka till utkast bara utan anmälda (<paramref name="hasEntries"/>), annars försvinner sidan för
@@ -72,8 +79,7 @@ namespace HpskSite.Services.Competitions
             {
                 case Open:
                     if (n.Status == Published) return null;   // en äldre rad med läget Publicerad kan öppnas igen
-                    var miss = MissingToOpen(n);
-                    if (miss.Count > 0) return "Fyll först i: " + string.Join(", ", miss) + ".";
+                    // Datumen krävs inte: utan period visas tävlingen som "Datum meddelas" och anmälan öppnar när perioden är satt.
                     // Utan regler (serier, åldrar) kan klubbens tävling inte skapas: skytten får "saknar regler" i stället för en anmälan.
                     return HpskSite.Models.NationalRules.For(n.RulesYear) == null
                         ? $"Reglerna för {n.RulesYear} är inte inlagda i sajten än. De läggs in i koden när förbundets inbjudan finns, och först därefter kan anmälan öppnas."

@@ -144,11 +144,12 @@ namespace HpskSite.Controllers
 
         private static (string Status, string Kind, string Period, string Facts) CardTexts(NationalCompetitionInfo? n, NationalDiscipline d)
         {
-            if (n == null) return ("Kommer", "soon", "Datum meddelas när förbundets inbjudan är ute", "Ingen anmälan än");
+            if (n == null || HpskSite.Services.Competitions.NationalSeasonRules.IsAnnouncedOnly(n))
+                return ("Kommer", "soon", "Datum meddelas när förbundets inbjudan är ute", "Ingen anmälan än");
             var sv = new System.Globalization.CultureInfo("sv-SE");
             string D(DateTime x) => x.ToString("d MMMM", sv);
             var period = n.PeriodStart is DateTime s && n.PeriodEnd is DateTime e ? $"{D(s)} – {D(e)} {e.Year}" : "";
-            var open = n.Status == "Open" && (n.RegistrationClosesAt == null || DateTime.Now <= n.RegistrationClosesAt);
+            var open = HpskSite.Services.Competitions.NationalSeasonRules.AcceptsRegistration(n, DateTime.Now);
             var published = NationalListRows.IsPublished(n, DateTime.Now);
             var (status, kind) = published && n.Status != "Open" ? ("Resultat", "done") : open ? ("Anmälan öppen", "open") : ("Anmälan stängd", "closed");
             var facts = open && n.RegistrationClosesAt is DateTime c ? $"Förbundets sista anmälningsdag {D(c)}" : "";
@@ -213,7 +214,7 @@ namespace HpskSite.Controllers
                 .OrderBy(h => h.ClubName, StringComparer.Create(new System.Globalization.CultureInfo("sv-SE"), true)).ToList();
             NationalSeasonSummary? sum;
             using (var scope = _scopes.CreateScope()) { sum = NationalSeasonRows.Summary(scope.Database, d.Key, year); scope.Complete(); }
-            var open = national.Status == "Open" && (national.RegistrationClosesAt == null || DateTime.Now <= national.RegistrationClosesAt);
+            var open = HpskSite.Services.Competitions.NationalSeasonRules.AcceptsRegistration(national, DateTime.Now);
             ViewBag.Title = $"{national.Name} · {d.Name}";
             ViewData["ActivePage"] = active;
             ViewData["NationalBase"] = NationalDisciplines.Path(year, d);
@@ -237,7 +238,7 @@ namespace HpskSite.Controllers
             var back = NationalDisciplines.Path(year, d);
             var memberId = await CurrentMemberIdAsync();
             if (memberId <= 0) return Redirect($"/login-register?returnUrl={Uri.EscapeDataString(back)}");
-            if (national.Status != "Open" || (national.RegistrationClosesAt != null && DateTime.Now > national.RegistrationClosesAt))
+            if (!HpskSite.Services.Competitions.NationalSeasonRules.AcceptsRegistration(national, DateTime.Now))
                 return Redirect($"{back}?notice={Uri.EscapeDataString("Anmälan är inte öppen.")}");
             // Servern prövar medlemskapet; ett klubb-id från formuläret litas aldrig på.
             var member = _memberships.Get(memberId, clubId);

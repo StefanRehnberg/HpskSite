@@ -82,13 +82,15 @@ namespace HpskSite.Controllers
                 publicFromText = n.PeriodEnd is DateTime pe ? pe.AddDays(1).ToString("d MMMM yyyy", Sv) : null,
                 transitions = new[] { NationalSeasonRules.Open, NationalSeasonRules.Draft }
                     .Where(t => t != n.Status)
-                    .Select(t => new { to = t, label = TransitionLabel(n.Status, t), blocked = Why(t) })
+                    .Select(t => new { to = t, label = TransitionLabel(n.Status, t, NationalSeasonRules.HasPeriod(n)), blocked = Why(t) })
                     .ToList()
             };
         }
 
-        private static string TransitionLabel(string from, string to) => to switch
+        private static string TransitionLabel(string from, string to, bool hasPeriod) => to switch
         {
+            // Utan period visas tävlingen med "Datum meddelas"; anmälan öppnar först när perioden är satt.
+            NationalSeasonRules.Open when !hasPeriod => "Visa tävlingen (datum meddelas)",
             NationalSeasonRules.Open => from is NationalSeasonRules.Closed or NationalSeasonRules.Published ? "Öppna anmälan igen" : "Öppna anmälan",
             NationalSeasonRules.Closed => "Stäng anmälan",
             NationalSeasonRules.Published => "Publicera resultaten",
@@ -192,15 +194,11 @@ namespace HpskSite.Controllers
             using var scope = _scopes.CreateScope();
             var s = NationalSeasonRows.Summary(scope.Database, Discipline, year);
             if (s == null) return Fail($"{year} finns inte.");
-            // Ett öppet år kan inte tappa ett datum som anmälan hänger på.
-            // Bara det som TAS BORT stoppas: ett år som redan saknar ett datum (t.ex. äldre rader) ska ändå gå att döpa om eller få ett annat datum rättat.
-            if (s.Info.Status != NationalSeasonRules.Draft)
-            {
-                var before = NationalSeasonRules.MissingToOpen(s.Info);
-                var removed = NationalSeasonRules.MissingToOpen(ApplyInput(s.Info, input)).Except(before).ToList();
-                if (removed.Count > 0)
-                    return Fail("Ett öppnat år kan inte tappa " + string.Join(", ", removed) + ". Gå först tillbaka till utkast.");
-            }
+            // Ett öppet år får sakna datum (visas då som "Datum meddelas"), men tar man bort perioden från ett år som redan har anmälda
+            // försvinner underlaget för deras start: det stoppas.
+            if (s.Info.Status != NationalSeasonRules.Draft && s.Entries > 0
+                && NationalSeasonRules.HasPeriod(s.Info) && !NationalSeasonRules.HasPeriod(ApplyInput(s.Info, input)))
+                return Fail("Året har anmälda skyttar och kan inte tappa sin period. Ändra datumen i stället.");
             var ok = NationalSeasonRows.Update(scope.Database, s.Info.Id, cleanName, input);
             scope.Complete();
             if (!ok) return Fail("Året kunde inte sparas.");

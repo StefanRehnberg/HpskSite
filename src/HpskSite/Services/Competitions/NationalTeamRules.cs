@@ -70,6 +70,7 @@ namespace HpskSite.Services.Competitions
             if (isSiteAdmin) return null;
             if (n.Status != "Open")
                 return n.Status == "Draft" ? "Anmälan har inte öppnat." : $"Anmälan av lag stängde{(n.RegistrationClosesAt is DateTime d0 ? " " + Day(d0) : "")}.";
+            if (!NationalSeasonRules.HasPeriod(n)) return "Anmälan har inte öppnat. Datum meddelas.";
             if (n.RegistrationClosesAt is DateTime close && now.Date > close.Date) return $"Anmälan av lag stängde {Day(close)}.";
             return null;
         }

@@ -33,12 +33,17 @@ namespace HpskSite.Tests
         }
 
         [Fact]
-        public void Anmalan_kan_inte_oppnas_forran_alla_datum_ar_satta()
+        public void Aret_kan_visas_utan_datum_men_anmalan_oppnar_forst_med_period()
         {
-            var why = NationalSeasonRules.CanChangeStatus(Season(full: false), "Open", false, DateTime.Now);
-            Assert.NotNull(why);
-            Assert.Contains("period", why);
-            Assert.Null(NationalSeasonRules.CanChangeStatus(Season(), "Open", false, DateTime.Now));
+            var utanDatum = Season(full: false);
+            Assert.Null(NationalSeasonRules.CanChangeStatus(utanDatum, "Open", false, DateTime.Now));   // datumen krävs inte för att visa tävlingen
+            utanDatum.Status = "Open";
+            Assert.True(NationalSeasonRules.IsAnnouncedOnly(utanDatum));
+            Assert.False(NationalSeasonRules.AcceptsRegistration(utanDatum, DateTime.Now));             // ingen anmälan utan period
+            var med = Season("Open");
+            Assert.False(NationalSeasonRules.IsAnnouncedOnly(med));
+            Assert.True(NationalSeasonRules.AcceptsRegistration(med, med.RegistrationClosesAt!.Value.AddDays(-1)));
+            Assert.False(NationalSeasonRules.AcceptsRegistration(med, med.RegistrationClosesAt!.Value.AddDays(1)));
         }
 
         [Fact]
