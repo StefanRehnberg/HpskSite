@@ -11,14 +11,23 @@
 
 <link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
 @* SM-sidans pillrar får inte brytas; här är texten längre och skulle ge sidoskrollning på telefon. *@
-<style>.sm-hero-facts span { white-space: normal; }</style>
+<style>
+.sm-hero-facts span { white-space: normal; }
+/* Guide-knappen ligger på den mörka rubrikytan: vit text och kant, annars syns blått på blått. */
+.sm-hero-filmrad .btn-outline-primary { color: #fff; border-color: rgba(255,255,255,.7); }
+.sm-hero-filmrad .btn-outline-primary:hover, .sm-hero-filmrad .btn-outline-primary:focus { color: #0d3b82; background: #fff; border-color: #fff; }
+</style>
 
 <div class="container sm-page my-4">
     <header class="sm-hero">
         <div class="sm-kicker">Tävling</div>
         <h1>Hemortens Banor @m.Year</h1>
         <p class="sm-hero-sub">Förbundets tävlingar som du skjuter på din klubbs vanliga bana. Välj tävling nedan.</p>
-        <div class="sm-hero-facts"><span>📋 Listorna på pistol.nu är inofficiella. Förbundet publicerar de officiella.@(await Html.PartialAsync("_NationalInfo", "inofficiell"))</span></div>
+        @* Filmen om Hemortens (tutorial-noden Tutorial-Hemortens). Stavningen är nodens egenskap tutorialId, och uppslaget skiljer på versaler. *@
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 sm-hero-filmrad">
+            <div class="sm-hero-facts" style="margin-top:0"><span>📋 Listorna på pistol.nu är inofficiella. Förbundet publicerar de officiella.@(await Html.PartialAsync("_NationalInfo", "inofficiell"))</span></div>
+            @await Html.PartialAsync("_GuideButton", new HpskSite.Models.GuideButtonModel("Tutorial-Hemortens", "Se filmen om Hemortens Banor på pistol.nu", ExtraClass: "ms-auto"))
+        </div>
     </header>
 
     <section class="sm-section" id="grenar">
