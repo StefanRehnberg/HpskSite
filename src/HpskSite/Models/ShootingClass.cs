@@ -23,7 +23,7 @@ namespace HpskSite.Models
         public ClassCategory Category { get; set; }
 
         /// <summary>
-        /// Competence level 1–3 (nybörjare / guldmärkesskytt / riksmästare), or null when the class
+        /// Competence level 1–3 (högst silvermärke / guldmärkesskytt / riksmästare), or null when the class
         /// has no level: the veteran and junior classes, and ⚠️ M1–M9, which are different WEAPONS,
         /// not competence levels.
         /// </summary>
@@ -72,10 +72,10 @@ namespace HpskSite.Models
 
         public static readonly List<ShootingClass> All = new List<ShootingClass>
         {
-            new ShootingClass("A1", "A1", "Vapenklass A för nybörjare", WeaponClass.A, Open, 1),
+            new ShootingClass("A1", "A1", "Vapenklass A, Klass 1 (högst silvermärke)", WeaponClass.A, Open, 1),
             new ShootingClass("A2", "A2", "Vapenklass A för Guldmärkesskyttar", WeaponClass.A, Open, 2),
             new ShootingClass("A3", "A3", "Vapenklass A för Riksmästare", WeaponClass.A, Open, 3),
-            new ShootingClass("A_opt_1", "A Opt 1", "Vapenklass A optisk för nybörjare", WeaponClass.A_Opt, Open, 1),
+            new ShootingClass("A_opt_1", "A Opt 1", "Vapenklass A optisk, Klass 1 (högst silvermärke)", WeaponClass.A_Opt, Open, 1),
             new ShootingClass("A_opt_2", "A Opt 2", "Vapenklass A optisk för Guldmärkesskyttar", WeaponClass.A_Opt, Open, 2),
             new ShootingClass("A_opt_3", "A Opt 3", "Vapenklass A optisk för Riksmästare", WeaponClass.A_Opt, Open, 3),
             // Optional A-family subgroups, only offered when a competition explicitly opts in.
@@ -83,28 +83,28 @@ namespace HpskSite.Models
             // with A), but pooled into a single "A family" ranking for percentage-based standard
             // medal calculation per SPSF rules. Level (1-3) follows the same competence ladder as
             // regular A, so existing precisionShooterClass / handicap settings apply unchanged.
-            new ShootingClass("A_m_1", "AM1", "Vapenklass AM (militära pistoler, äldre modell) för nybörjare", WeaponClass.A_M, Open, 1),
+            new ShootingClass("A_m_1", "AM1", "Vapenklass AM (militära pistoler, äldre modell), Klass 1 (högst silvermärke)", WeaponClass.A_M, Open, 1),
             new ShootingClass("A_m_2", "AM2", "Vapenklass AM (militära pistoler, äldre modell) för Guldmärkesskyttar", WeaponClass.A_M, Open, 2),
             new ShootingClass("A_m_3", "AM3", "Vapenklass AM (militära pistoler, äldre modell) för Riksmästare", WeaponClass.A_M, Open, 3),
-            new ShootingClass("A_p_1", "AP1", "Vapenklass AP (fickmodell, t.ex. Walther PP/PPK) för nybörjare", WeaponClass.A_P, Open, 1),
+            new ShootingClass("A_p_1", "AP1", "Vapenklass AP (fickmodell, t.ex. Walther PP/PPK), Klass 1 (högst silvermärke)", WeaponClass.A_P, Open, 1),
             new ShootingClass("A_p_2", "AP2", "Vapenklass AP (fickmodell, t.ex. Walther PP/PPK) för Guldmärkesskyttar", WeaponClass.A_P, Open, 2),
             new ShootingClass("A_p_3", "AP3", "Vapenklass AP (fickmodell, t.ex. Walther PP/PPK) för Riksmästare", WeaponClass.A_P, Open, 3),
-            new ShootingClass("A_g_1", "AG1", "Vapenklass AG (moderna tjänstepistoler, t.ex. Glock 17/19) för nybörjare", WeaponClass.A_G, Open, 1),
+            new ShootingClass("A_g_1", "AG1", "Vapenklass AG (moderna tjänstepistoler, t.ex. Glock 17/19), Klass 1 (högst silvermärke)", WeaponClass.A_G, Open, 1),
             new ShootingClass("A_g_2", "AG2", "Vapenklass AG (moderna tjänstepistoler, t.ex. Glock 17/19) för Guldmärkesskyttar", WeaponClass.A_G, Open, 2),
             new ShootingClass("A_g_3", "AG3", "Vapenklass AG (moderna tjänstepistoler, t.ex. Glock 17/19) för Riksmästare", WeaponClass.A_G, Open, 3),
-            new ShootingClass("B1", "B1", "Vapenklass B för nybörjare", WeaponClass.B, Open, 1),
+            new ShootingClass("B1", "B1", "Vapenklass B, Klass 1 (högst silvermärke)", WeaponClass.B, Open, 1),
             new ShootingClass("B2", "B2", "Vapenklass B för Guldmärkesskyttar", WeaponClass.B, Open, 2),
             new ShootingClass("B3", "B3", "Vapenklass B för Riksmästare", WeaponClass.B, Open, 3),
-            new ShootingClass("C1", "C1", "Vapenklass C öppen för nybörjare", WeaponClass.C, Open, 1),
+            new ShootingClass("C1", "C1", "Vapenklass C öppen, Klass 1 (högst silvermärke)", WeaponClass.C, Open, 1),
             new ShootingClass("C2", "C2", "Vapenklass C öppen för Guldmärkesskyttar", WeaponClass.C, Open, 2),
             new ShootingClass("C3", "C3", "Vapenklass C öppen för Riksmästare", WeaponClass.C, Open, 3),
             new ShootingClass("C_Vet_Y", "C Vet Y", "Vapenklass C Veteran Yngre", WeaponClass.C, VetY),
             new ShootingClass("C_Vet_A", "C Vet Ä", "Vapenklass C Veteran Äldre", WeaponClass.C, VetA),
             new ShootingClass("C_Jun", "C Jun", "Vapenklass C Juniorer", WeaponClass.C, Jun),
-            new ShootingClass("C1_Dam", "C1 Dam", "Vapenklass C Dam för nybörjare", WeaponClass.C, Dam, 1),
+            new ShootingClass("C1_Dam", "C1 Dam", "Vapenklass C Dam, Klass 1 (högst silvermärke)", WeaponClass.C, Dam, 1),
             new ShootingClass("C2_Dam", "C2 Dam", "Vapenklass C Dam för Guldmärkesskyttar", WeaponClass.C, Dam, 2),
             new ShootingClass("C3_Dam", "C3 Dam", "Vapenklass C Dam för Riksmästare", WeaponClass.C, Dam, 3),
-            new ShootingClass("R1", "R1", "Vapenklass R för nybörjare", WeaponClass.R, Open, 1),
+            new ShootingClass("R1", "R1", "Vapenklass R, Klass 1 (högst silvermärke)", WeaponClass.R, Open, 1),
             new ShootingClass("R2", "R2", "Vapenklass R för Guldmärkesskyttar", WeaponClass.R, Open, 2),
             new ShootingClass("R3", "R3", "Vapenklass R för Riksmästare", WeaponClass.R, Open, 3),
             // ⚠️ M1–M9 are different weapons, not competence levels — Level stays null.
@@ -117,13 +117,13 @@ namespace HpskSite.Models
             new ShootingClass("M7", "M7", "Revolver 357-44", WeaponClass.M),
             new ShootingClass("M8", "M8", "Revolver 38-45", WeaponClass.M),
             new ShootingClass("M9", "M9", "Vapenklass A", WeaponClass.M),
-            new ShootingClass("L1", "L1", "Luftpistol för nybörjare", WeaponClass.L, Open, 1),
+            new ShootingClass("L1", "L1", "Luftpistol, Klass 1 (högst silvermärke)", WeaponClass.L, Open, 1),
             new ShootingClass("L2", "L2", "Luftpistol för Guldmärkesskyttar", WeaponClass.L, Open, 2),
             new ShootingClass("L3", "L3", "Luftpistol för Riksmästare", WeaponClass.L, Open, 3),
             new ShootingClass("L_Vet_Y", "L Vet Y", "Luftpistol Veteran Yngre", WeaponClass.L, VetY),
             new ShootingClass("L_Vet_A", "L Vet Ä", "Luftpistol Veteran Äldre", WeaponClass.L, VetA),
             new ShootingClass("L_Jun", "L Jun", "Luftpistol Juniorer", WeaponClass.L, Jun),
-            new ShootingClass("L1_Dam", "L1 Dam", "Luftpistol Dam för nybörjare", WeaponClass.L, Dam, 1),
+            new ShootingClass("L1_Dam", "L1 Dam", "Luftpistol Dam, Klass 1 (högst silvermärke)", WeaponClass.L, Dam, 1),
             new ShootingClass("L2_Dam", "L2 Dam", "Luftpistol Dam för Guldmärkesskyttar", WeaponClass.L, Dam, 2),
             new ShootingClass("L3_Dam", "L3 Dam", "Luftpistol Dam för Riksmästare", WeaponClass.L, Dam, 3),
         };

@@ -506,6 +506,7 @@ namespace HpskSite.Services
 
             var all = new HashSet<int>(registeredGroups.Keys);
             all.UnionWith(resultGroups.Keys);
+            var uncheckedNational = GetUncheckedNationalHosts(memberId, resultGroups.Keys);
 
             var competitions = LoadCompetitions(all);
             var entries = new List<MemberActivityEntry>();
@@ -530,11 +531,17 @@ namespace HpskSite.Services
                 if (groups.Count > 0)
                     detail.Add(string.Join(", ", groups.OrderBy(g => g, StringComparer.Ordinal)));
 
+                // Hemortens: startdagen räknas (polisens PM 551.24 kräver deltagande, inte kontrollerade resultat), men ett kort som
+                // kontrollanten inte godkänt är inget "Officiellt resultat" — det märks ut.
+                bool uncheckedCard = hasResult && uncheckedNational.Contains(id);
+                if (uncheckedCard) detail.Add("Hemortens, ej kontrollerad");
+
                 entries.Add(new MemberActivityEntry
                 {
                     Date = comp.Date,
                     Kind = ActivityKind.Competition,
-                    Evidence = hasResult ? ActivityEvidence.OfficialResult : ActivityEvidence.RegisteredOnly,
+                    Evidence = uncheckedCard ? ActivityEvidence.SelfReported
+                             : hasResult ? ActivityEvidence.OfficialResult : ActivityEvidence.RegisteredOnly,
                     Title = comp.Name,
                     Detail = detail.Count > 0 ? string.Join(" · ", detail) : null,
                     SourceId = id,
@@ -668,6 +675,38 @@ namespace HpskSite.Services
                 var group = ResolveWeaponGroup(row.ShootingClass);
                 if (!string.IsNullOrWhiteSpace(group)) set.Add(group);
             }
+            return result;
+        }
+
+        /// <summary>
+        /// Hemortens-värdtävlingar där medlemmen har resultatrader men minst ett kort (skytt + klass) saknar kontrollantens godkännande
+        /// eller har ändrats sedan det. Fel vid läsning ger tom mängd: raden märks då som förut ("Officiellt resultat" kräver att listan visats).
+        /// </summary>
+        private HashSet<int> GetUncheckedNationalHosts(int memberId, IEnumerable<int> competitionIds)
+        {
+            var result = new HashSet<int>();
+            var ids = competitionIds.Where(i => i > 0).Distinct().ToList();
+            if (ids.Count == 0) return result;
+            try
+            {
+                using var scope = _scopeProvider.CreateScope(autoComplete: true);
+                var db = scope.Database;
+                foreach (var batch in ids.Chunk(500))
+                {
+                    var hosts = db.Fetch<int>("SELECT Id FROM dbo.Competition WHERE NationalSeasonId > 0 AND Id IN (@0)", batch.ToList());
+                    foreach (var host in hosts)
+                    {
+                        var approved = HpskSite.Services.Competitions.NationalCardRows.ApprovedCards(db, host);
+                        var classes = db.Fetch<string>(
+                            @"SELECT ShootingClass FROM PrecisionResultEntry WHERE CompetitionId = @0 AND MemberId = @1
+                              UNION SELECT ShootingClass FROM MagnumPrecisionResultEntry WHERE CompetitionId = @0 AND MemberId = @1
+                              UNION SELECT ShootingClass FROM MilsnabbResultEntry WHERE CompetitionId = @0 AND MemberId = @1", host, memberId);
+                        if (classes.Any(c => !approved.Contains((memberId, HpskSite.Services.Competitions.NationalCardRows.Norm(c ?? "")))))
+                            result.Add(host);
+                    }
+                }
+            }
+            catch { return new HashSet<int>(); }
             return result;
         }
 
