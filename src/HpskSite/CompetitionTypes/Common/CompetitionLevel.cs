@@ -72,10 +72,10 @@ namespace HpskSite.CompetitionTypes.Common
                 "Godkänd av Förbundet efter ansökan via kretsen. Kan ge standardmedaljer och räknas för märkesprov och riksmästarklass.",
                 RequiresClub: false),
             new Option(Nationell, "Nationell tävling", "Nationell",
-                "Godkänd av Förbundet efter ansökan via kretsen och publicerad i Förbundets tävlingsprogram. Kan ge standardmedaljer och räknas för märkesprov och riksmästarklass.",
+                "Godkänd av Förbundet efter ansökan via kretsen och publicerad i Förbundets tävlingsprogram, t.ex. ett SM. Kan ge standardmedaljer och räknas för märkesprov och riksmästarklass.",
                 RequiresClub: false),
             new Option(Riks, "Rikstävling", "Rikstävling",
-                "Anordnas av Förbundet eller på Förbundets uppdrag, t.ex. ett SM.",
+                "Anordnas av Förbundet eller på Förbundets uppdrag, t.ex. Hemortens banor.",
                 RequiresClub: false),
         };
 
