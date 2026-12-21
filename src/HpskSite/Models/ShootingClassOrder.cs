@@ -74,6 +74,24 @@ namespace HpskSite.Models
             var weaponIndex = Array.IndexOf(weaponOrder, sc.Weapon);
             if (weaponIndex < 0) weaponIndex = weaponOrder.Length;
 
+            // Hemortens Klass 1 (utan märke / brons / silver) är tre klasser utan registrets nivå: de sorteras på nivå 1 efter den
+            // ordinarie A1/C1, i märkesordning, och Junior 2–3 följer sin klassnummer. Veteran ligger kvar sist.
+            if (sc.IsRiksClass && NationalClasses.GetById(sc.Id) is { } riks)
+            {
+                var wi = Array.IndexOf(weaponOrder, sc.Weapon);
+                if (wi < 0) wi = weaponOrder.Length;
+                var (slot, tier) = riks.Kind switch
+                {
+                    NationalClassKind.Class1NoBadge => (1, 0),
+                    NationalClassKind.Class1Bronze => (1, 1),
+                    NationalClassKind.Class1Silver => (1, 2),
+                    NationalClassKind.Class2 => (2, 0),
+                    NationalClassKind.Class3 => (3, 0),
+                    _ => (4, 0)
+                };
+                return wi * 1000 + slot * 20 + 12 + tier + (merged ? 1 : 0);
+            }
+
             int levelSlot;
             if (sc.Weapon == WeaponClass.M)
                 levelSlot = int.TryParse(sc.Id.Substring(1), out var m) ? m : 9; // M1–M9 by number

@@ -139,6 +139,42 @@ namespace HpskSite.Tests
         }
 
         [Fact]
+        public void Every_legacy_id_maps_to_its_new_id_and_the_mapping_is_what_the_rewrite_script_uses()
+        {
+            // Omskrivningsskriptet (Migrations/rewrite-national-class-ids-2026-12-21.sql) är genererat med samma regler; här pinnas hela tabellen.
+            var map = NationalClasses.Precision.ToDictionary(c => c.LegacyId, c => c.Id);
+            Assert.Equal(61, map.Count);
+            foreach (var (legacy, id) in map)
+            {
+                Assert.StartsWith("RT_", legacy);
+                Assert.Equal(id, NationalClasses.GetById(legacy)!.Id);
+            }
+            var expected = new Dictionary<string, string>
+            {
+                ["RT_C_2"] = "C2", ["RT_C_3"] = "C3", ["RT_C_Dam_2"] = "C2_Dam", ["RT_C_Dam_3"] = "C3_Dam", ["RT_C_VetY"] = "C_Vet_Y", ["RT_C_VetA"] = "C_Vet_A",
+                ["RT_A_2"] = "A2", ["RT_A_Opt_3"] = "A_opt_3", ["RT_A_M_2"] = "A_m_2", ["RT_A_P_3"] = "A_p_3", ["RT_A_G_2"] = "A_g_2", ["RT_B_3"] = "B3",
+                ["RT_C_1u"] = "C_1u", ["RT_C_Dam_VetY"] = "C_Dam_VetY", ["RT_C_Junior_1b"] = "C_Junior_1b", ["RT_C_Junior_3"] = "C_Junior_3",
+                ["RT_A_VetA"] = "A_VetA", ["RT_A_Opt_1s"] = "A_opt_1s", ["RT_A_M_1b"] = "A_m_1b"
+            };
+            foreach (var (legacy, id) in expected) Assert.Equal(id, map[legacy]);
+        }
+
+        [Fact]
+        public void The_rewrite_script_has_exactly_the_mapping_of_the_code_when_the_script_exists_locally()
+        {
+            // Migreringsmappen är gitignorerad: i en ren klon finns skriptet inte och provet gör ingenting. På Stefans och min dator pinnar det skriptet mot koden.
+            var path = Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "HpskSite", "Migrations", "rewrite-national-class-ids-2026-12-21.sql");
+            if (!File.Exists(path)) return;
+            var pairs = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(path), @"\(N'(RT_[A-Za-z0-9_]+)', N'([A-Za-z0-9_]+)'\)")
+                .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
+            var expected = NationalClasses.Precision.ToDictionary(c => c.LegacyId, c => c.Id);
+            Assert.Equal(expected.Count, pairs.Count);
+            foreach (var (legacy, id) in expected) Assert.Equal(id, pairs[legacy]);
+        }
+
+        private static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string p = "") => p;
+
+        [Fact]
         public void A_result_row_stores_the_registry_name_and_it_finds_the_class_again()
         {
             // Resultatraden lagrar ToCanonicalName: ordinarie klass = "C2 Dam", ny klass = etiketten.

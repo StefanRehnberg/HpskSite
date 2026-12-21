@@ -44,6 +44,9 @@ namespace HpskSite.Models
         /// False när Hemortens-klassen ÄR en ordinarie klass (A2, C2, C2 Dam, C Vet Y …): samma klass, räknas i märken och guldserier.
         /// </summary>
         public bool IsRiksOnly => NationalClasses.ReusedId(Weapon, Category, Kind) == null;
+
+        /// <summary>Id-formen före Deploy 1 ("RT_C_Dam_1b"). Bara för aliasläsning och omskrivningsskriptet — aldrig något som lagras.</summary>
+        public string LegacyId => NationalClasses.LegacyIdOf(Weapon, Category, Kind);
     }
 
     /// <summary>
@@ -147,7 +150,7 @@ namespace HpskSite.Models
             ?? Prefix(weapon) + (category == NationalCategory.Open ? "" : "_" + category) + "_" + KindCode(kind);
 
         /// <summary>Id-formen före Deploy 1 ("RT_C_Dam_1b"). Bara ett alias som läses en release; skrivs aldrig.</summary>
-        private static string LegacyIdOf(WeaponClass weapon, NationalCategory category, NationalClassKind kind) =>
+        internal static string LegacyIdOf(WeaponClass weapon, NationalCategory category, NationalClassKind kind) =>
             "RT_" + weapon + (category == NationalCategory.Open ? "" : "_" + category) + "_" + KindCode(kind);
 
         private static readonly Lazy<IReadOnlyDictionary<string, NationalClass>> LegacyAliases = new(() =>
