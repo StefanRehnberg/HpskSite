@@ -6,7 +6,7 @@ namespace HpskSite.Tests
 {
     /// <summary>
     /// Rikstävlingen K1 mot den riktiga databasen (HPSK_TEST_SQL, transaktion som rullas tillbaka): en skytt kan ha en vapengrupp hos EN värd.
-    /// Unik-nyckeln <c>UX_NationalStart_NationalMemberGroup</c> är det som håller; släpps den ska provet falla.
+    /// Unik-nyckeln <c>UX_NationalStart_NationalMemberSlot</c> (NationalId, MemberId, StartSlot) är det som håller; släpps den ska provet falla.
     /// </summary>
     [Collection(SiteSqlCollection.Name)]
     public class NationalStartSqlTests
@@ -32,7 +32,7 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalSeasonId);
             Assert.Equal(1, Rows(f, a));
 
             var ex = Assert.Throws<SqlException>(() => SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "C2" }));
-            Assert.Contains("UX_NationalStart_NationalMemberGroup", ex.Message);
+            Assert.Contains("UX_NationalStart_NationalMemberSlot", ex.Message);
             Assert.Equal(0, Rows(f, b));
 
             // Annan vapengrupp hos B är tillåten.

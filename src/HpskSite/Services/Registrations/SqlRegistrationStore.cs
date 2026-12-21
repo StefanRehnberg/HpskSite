@@ -240,7 +240,7 @@ VALUES (@0, @1, @2, @3, @4, @5)",
                 throw new InvalidOperationException($"{r.MemberName} är redan anmäld till tävlingen.", ex);
             }
             catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627
-                                                                    && ex.Message.Contains("UX_NationalStart_NationalMemberGroup"))
+                                                                    && ex.Message.Contains("UX_NationalStart_NationalMemberSlot"))
             {
                 // K1: en skytt skjuter en vapengrupp hos EN klubb i rikstävlingen.
                 throw new InvalidOperationException(
@@ -399,8 +399,8 @@ VALUES (@0, @1, @2, @3, NULL, @6, @4, NULL, @5)", competitionId, registrationId,
             db.Execute("DELETE FROM dbo.NationalStart WHERE HostCompetitionId = @0 AND MemberId = @1", competitionId, memberId);
             foreach (var (group, classKey) in NationalStartProjection.Project(classKeys))
                 db.Execute(@"
-INSERT INTO dbo.NationalStart (NationalId, MemberId, WeaponGroup, ClassKey, HostCompetitionId)
-VALUES (@0, @1, @2, @3, @4)", nationalId, memberId, group, classKey, competitionId);
+INSERT INTO dbo.NationalStart (NationalId, MemberId, WeaponGroup, StartSlot, ClassKey, HostCompetitionId)
+VALUES (@0, @1, @2, @2, @3, @4)", nationalId, memberId, group, classKey, competitionId);   // StartSlot = vapengruppen (Magnums M1–M9 kommer med Magnum-steget)
         }
 
         public bool Delete(int competitionId, int registrationId)
