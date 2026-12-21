@@ -357,6 +357,11 @@ namespace HpskSite.Controllers
                             if (!string.IsNullOrEmpty(nodeRegion))
                                 clubRegionLookup[node.Id] = nodeRegion;
                         }
+                        // Kretsarna med landsdel — en landsdelstävling visas i hela värdens landsdel (CompetitionReach).
+                        var regionAreas = allNodes.OfType<IPublishedContent>()
+                            .Where(n => n.ContentType.Alias == "regionalPage")
+                            .Select(n => (Code: n.Value<string>("regionCode") ?? "", Area: (string?)n.Value<string>("area")))
+                            .Where(r => r.Code != "").ToList();
 
                         // Tävlingarna ur tävlingslagringen (C3-planen S3); noden bara för adressen.
                         foreach (var publishedComp in _competitions.List())
@@ -397,7 +402,12 @@ namespace HpskSite.Controllers
                                 if (string.IsNullOrEmpty(compRegion) && compClubId > 0)
                                     clubRegionLookup.TryGetValue(compClubId, out compRegion);
 
-                                include = string.Equals(compRegion ?? "", clubRegion, StringComparison.OrdinalIgnoreCase);
+                                // Var tävlingen visas avgör TÄVLINGSNIVÅN (SM, nationell och rikstävling: hela landet; landsdelstävling:
+                                // hela landsdelen), inte arrangören.
+                                var level = HpskSite.CompetitionTypes.Common.CompetitionReach.LevelOf(publishedComp.CompetitionLevel,
+                                    publishedComp.CompetitionScope, isClubOnly, compClubId > 0, !string.IsNullOrEmpty(compRegion));
+                                include = HpskSite.CompetitionTypes.Common.CompetitionReach.Reaches(
+                                    HpskSite.CompetitionTypes.Common.CompetitionReach.ReachOf(level, compRegion, regionAreas), clubRegion);
                             }
 
                             if (include)

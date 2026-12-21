@@ -40,7 +40,7 @@
     if (isClubLocked)
         items = items.Where(i => i.ClubId == lockedClubId);
     else if (isLocked)
-        items = items.Where(i => string.Equals(i.RegionCode, lockedCode, StringComparison.OrdinalIgnoreCase));
+        items = items.Where(i => i.ReachesRegion(lockedCode));
     // Händelsens egen synlighet (ReadVisibility) prövas HÄR, per besökare: flödet är cachat och delas. En rad besökaren inte får se tas bort helt.
     var eventViewer = await EventViewers.CurrentAsync();
     var itemList = items.Where(i => i.Source != FeedSource.ClubEvent
@@ -151,7 +151,7 @@
                 {
                     foreach (var item in ongoing)
                     {
-                        <div class="wh-ev @EdgeClass(item.Source) @(CanLink(item) ? "wh-link" : "")" data-region="@item.RegionCode" data-club="@item.ClubId" data-training="@(IsTraining(item) ? "1" : "0")">
+                        <div class="wh-ev @EdgeClass(item.Source) @(CanLink(item) ? "wh-link" : "")" data-region="@item.RegionCode" data-reach="@item.Reach" data-club="@item.ClubId" data-training="@(IsTraining(item) ? "1" : "0")">
                             @if (CanLink(item))
                             {
                                 <a class="stretched-link" href="@item.Url" aria-label="@item.Title"></a>
@@ -183,7 +183,7 @@
                     var daysAhead = (item.Start.Date - today).Days;
                     var label = RowLabel(item, full);
                     var whenClass = daysAhead == 0 ? "wh-today" : daysAhead == 1 ? "wh-tomorrow" : "";
-                    <div class="wh-ev @EdgeClass(item.Source) @whenClass @(CanLink(item) ? "wh-link" : "")" data-region="@item.RegionCode" data-club="@item.ClubId" data-training="@(IsTraining(item) ? "1" : "0")" data-days="@daysAhead" data-date="@item.Start.ToString("yyyy-MM-dd")" data-label="@label">
+                    <div class="wh-ev @EdgeClass(item.Source) @whenClass @(CanLink(item) ? "wh-link" : "")" data-region="@item.RegionCode" data-reach="@item.Reach" data-club="@item.ClubId" data-training="@(IsTraining(item) ? "1" : "0")" data-days="@daysAhead" data-date="@item.Start.ToString("yyyy-MM-dd")" data-label="@label">
                         @if (CanLink(item))
                         {
                             <a class="stretched-link" href="@item.Url" aria-label="@label"></a>
@@ -283,7 +283,11 @@
         if (row.dataset.training === '1' && !myClubs[club]) return false;
         // Klubbsidan: raderna är redan valda på servern — bara klubbens egna.
         if (region.indexOf('club:') === 0) return club === region.slice(5);
-        return region === 'hela' || (row.dataset.region || '') === region;
+        if (region === 'hela') return true;
+        // Tävlingar går efter tävlingsnivån (data-reach: "*" = hela landet, annars kretskoder); allt annat efter kretsen.
+        var reach = row.dataset.reach || '';
+        if (reach) return reach === '*' || reach.split(',').indexOf(region) >= 0;
+        return (row.dataset.region || '') === region;
     }
 
     function ongoingCount(region) {

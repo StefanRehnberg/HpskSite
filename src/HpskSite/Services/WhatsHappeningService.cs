@@ -89,7 +89,8 @@ namespace HpskSite.Services
                                 {
                                     Code = code,
                                     Name = node.Value<string>("regionName") ?? node.Name ?? code,
-                                    Url = node.Url()
+                                    Url = node.Url(),
+                                    Area = node.Value<string>("area") ?? ""
                                 };
                             break;
                     }
@@ -130,6 +131,12 @@ namespace HpskSite.Services
                     if (clubId > 0 && clubInfo.TryGetValue(clubId, out var ci)) { regionCode = ci.Region; clubName = ci.Name; }
                     if (string.IsNullOrWhiteSpace(regionCode)) regionCode = node.RegionalFederation ?? "";
 
+                    // Var tävlingen VISAS avgör tävlingsnivån, inte arrangören: ett SM som en enda klubb arrangerar syns i hela landet.
+                    var level = HpskSite.CompetitionTypes.Common.CompetitionReach.LevelOf(node.CompetitionLevel, node.CompetitionScope,
+                        isClubOnly, clubId > 0, !string.IsNullOrWhiteSpace(regionCode));
+                    var reach = HpskSite.CompetitionTypes.Common.CompetitionReach.ReachOf(level, regionCode,
+                        regionByCode.Values.Select(rg => (rg.Code, (string?)rg.Area)));
+
                     // competitionType may be a content-picker (IPublishedContent) OR a plain string
                     // (FlexibleDropdown / textstring storing the discipline name, e.g. "Precision").
                     // Read untyped + type-switch — Value<string>() would throw on a FlexibleDropdown.
@@ -144,6 +151,7 @@ namespace HpskSite.Services
                         ShowTime = false,
                         RegionCode = regionCode,
                         RegionName = RegionName(regionCode),
+                        Reach = reach,
                         Masked = isClubOnly,
                         // Bärs vidare så vyn kan avgöra om just den här besökaren får
                         // öppna raden — en klubbintern tävling är bara klickbar för
@@ -175,6 +183,7 @@ namespace HpskSite.Services
                             ShowTime = false,
                             RegionCode = "",
                             RegionName = "",
+                            Reach = HpskSite.CompetitionTypes.Common.CompetitionReach.Nationwide,   // rikstävlingen hör till hela landet
                             Masked = false,
                             ClubId = 0,
                             SourceLabel = "Rikstävling",

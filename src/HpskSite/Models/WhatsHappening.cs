@@ -40,6 +40,17 @@ namespace HpskSite.Models
         public string RegionName { get; set; } = "";
 
         /// <summary>
+        /// Tävlingar: vilka kretsar raden visas i, avgjort av tävlingsnivån (<see cref="HpskSite.CompetitionTypes.Common.CompetitionReach"/>):
+        /// "*" = hela landet, annars kretskoder (komma). Tom = raden hör bara till <see cref="RegionCode"/> (alla andra källor).
+        /// </summary>
+        public string Reach { get; set; } = "";
+
+        /// <summary>Visas raden för kretsen <paramref name="code"/>? Tävlingar går efter <see cref="Reach"/>, allt annat efter <see cref="RegionCode"/>.</summary>
+        public bool ReachesRegion(string? code) => Reach != ""
+            ? HpskSite.CompetitionTypes.Common.CompetitionReach.Reaches(Reach, code)
+            : string.Equals(RegionCode, code, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
         /// The owning club's content-node id, 0 when the item has none (a region-hosted competition).
         ///
         /// ⚠️ Exists so the view can answer "may THIS viewer open this row?" — a masked item is only
@@ -87,6 +98,8 @@ namespace HpskSite.Models
         public string Name { get; set; } = "";
         public int ClubCount { get; set; }
         public string Url { get; set; } = "";
+        /// <summary>Kretsens landsdel (regionalPage.area); tom om den saknas. Används bara för landsdelstävlingar.</summary>
+        public string Area { get; set; } = "";
     }
 
     /// <summary>Cached, login-independent aggregate. Masking + region filtering happen at render time.</summary>

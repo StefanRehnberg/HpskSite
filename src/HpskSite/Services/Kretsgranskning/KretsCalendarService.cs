@@ -68,10 +68,11 @@ namespace HpskSite.Services.Kretsgranskning
             _events = events;
         }
 
-        public record RegionInfo(int Id, string Code, string Name, string Url);
+        public record RegionInfo(int Id, string Code, string Name, string Url, string Area = "");
 
+        /// <summary><c>Reach</c> = var tävlingen visas, avgjort av tävlingsnivån (<see cref="CompetitionReach"/>): "*" hela landet, annars kretskoder.</summary>
         private record CompRow(int Id, string Name, DateTime Date, DateTime? EndDate, string Discipline, string Level,
-            string Scope, int ClubId, string RegionCode, bool IsClubOnly, string Url, string Venue);
+            string Scope, int ClubId, string RegionCode, bool IsClubOnly, string Url, string Venue, string Reach);
 
         private record EventRow(int RegionId, int Id, string Name, DateTime Date, DateTime? EndDate, string Venue, string Url, HpskSite.Services.SitePages.SiteVisibility ReadVisibility);
 
@@ -186,7 +187,9 @@ namespace HpskSite.Services.Kretsgranskning
                 var own = c.RegionCode.Equals(region.Code, StringComparison.OrdinalIgnoreCase);
                 var isNeighbour = !own && neighbours.Any(n => n.Code.Equals(c.RegionCode, StringComparison.OrdinalIgnoreCase));
                 var isSm = c.Scope == CompetitionScopeHelper.SvensktMasterskap;
-                if (!own && !isNeighbour && !isSm) continue;
+                // Tävlingsnivån avgör: nationell/rikstävling (hela landet) och landsdelstävling i den här landsdelen visas även utan att vara grannens.
+                var reaches = !own && !isNeighbour && CompetitionReach.Reaches(c.Reach, region.Code);
+                if (!own && !isNeighbour && !isSm && !reaches) continue;
 
                 var rinfo = regionByCode.GetValueOrDefault(c.RegionCode);
                 list.Add(new KretsCalendarEntry
@@ -199,7 +202,7 @@ namespace HpskSite.Services.Kretsgranskning
                     Place = c.Venue, Url = c.Url,
                     Status = KretsCalendarStatus.Tavling, StatusLabel = KretsCalendarStatus.Label(KretsCalendarStatus.Tavling),
                     RegionCode = c.RegionCode, RegionName = rinfo?.Name ?? c.RegionCode,
-                    IsNeighbour = isNeighbour || (!own && isSm), IsSm = isSm
+                    IsNeighbour = isNeighbour || (!own && (isSm || reaches)), IsSm = isSm
                 });
             }
 
@@ -381,7 +384,7 @@ namespace HpskSite.Services.Kretsgranskning
                 foreach (var r in root.Children().Where(c => c.ContentType.Alias == "regionalPage"))
                 {
                     var code = r.Value<string>("regionCode") ?? "";
-                    idx.Regions[r.Id] = new RegionInfo(r.Id, code, r.Value<string>("regionName") ?? r.Name ?? code, r.Url());
+                    idx.Regions[r.Id] = new RegionInfo(r.Id, code, r.Value<string>("regionName") ?? r.Name ?? code, r.Url(), r.Value<string>("area") ?? "");
 
                     foreach (var club in r.Descendants().Where(d => d.ContentType.Alias == "club"))
                     {
@@ -415,13 +418,17 @@ namespace HpskSite.Services.Kretsgranskning
                     // ⚠️ En serieomgång utan egen värd ÄRVER seriens krets (som i kretsavgiften).
                     if (string.IsNullOrEmpty(regionCode) && c.SeriesId is int sid)
                         regionCode = _series.Get(sid)?.RegionalFederation ?? "";
-                    if (string.IsNullOrEmpty(regionCode)) continue;
+                    // Var tävlingen VISAS avgör tävlingsnivån: ett SM utan kretsvärd (eller med en klubb som arrangör) når hela landet.
+                    var effLevel = CompetitionReach.LevelOf(c.CompetitionLevel, c.CompetitionScope, c.IsClubOnly, clubId > 0, !string.IsNullOrEmpty(regionCode));
+                    var reach = CompetitionReach.ReachOf(effLevel, regionCode, idx.Regions.Values.Select(rg => (rg.Code, (string?)rg.Area)));
+                    if (string.IsNullOrEmpty(regionCode) && reach != CompetitionReach.Nationwide) continue;
 
                     var realDate = c.CompetitionDate;
                     var realEnd = c.CompetitionEndDate;
                     var name = c.CompetitionName ?? c.Name ?? "";
-                    // Every competition, active or not, for CompetitionRegion (the review gate).
-                    idx.CompetitionRegion[c.Id] = new CompetitionRegionInfo(c.Id, regionCode ?? "", realDate, realEnd, name);
+                    // Every competition, active or not, for CompetitionRegion (the review gate) — den behöver en krets.
+                    if (!string.IsNullOrEmpty(regionCode))
+                        idx.CompetitionRegion[c.Id] = new CompetitionRegionInfo(c.Id, regionCode ?? "", realDate, realEnd, name);
 
                     if (realDate is null) continue;
                     if (!c.IsVisible) continue;
@@ -437,7 +444,8 @@ namespace HpskSite.Services.Kretsgranskning
                         regionCode ?? "",
                         c.IsClubOnly,
                         _links.Url(c.Id), // C3-planen §5d: utan nod
-                        c.Venue ?? ""));
+                        c.Venue ?? "",
+                        reach));
                 }
             }
             catch (Exception ex)
