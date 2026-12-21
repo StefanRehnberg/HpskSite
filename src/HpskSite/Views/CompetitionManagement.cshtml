@@ -204,7 +204,9 @@
         // Det lagrade värdet (JSON-array eller äldre CSV), som den publicerade textsträngen gav.
         shootingClassIds = compPost.ShootingClassIds ?? "";
         // Hemortens-värdtävling: rikstävlingens klasser i de vapengrupper tillfället erbjuder (tom lista = alla sju).
-        if (compPost.NationalSeasonId > 0)
+        if (HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(compPost.NationalSeasonId, compPost.CompetitionType))
+            shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.MagnumIds);   // Magnum: M1–M9
+        else if (compPost.NationalSeasonId > 0)
             shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.OfferedNational(compPost.ShootingClassIds).Select(c => c.Id));
 
         // Parse shooting class IDs - handle JSON array format
@@ -1061,7 +1063,8 @@ window.CompetitionConfig = {
             { "AllowDualCClassRegistration", allowDualCClassRegistration },
 			{ "ShooterIdPolicy", HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(compPost.ShooterIdPolicy, compPost.NationalSeasonId > 0) },
 			{ "PersonNumberPolicy", HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(compPost.PersonNumberPolicy, compPost.NationalSeasonId > 0) },
-			{ "NationalHost", compPost.NationalSeasonId > 0 }
+			{ "NationalHost", compPost.NationalSeasonId > 0 },
+			{ "MagnumHost", HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(compPost.NationalSeasonId, compPost.CompetitionType) }
         })
     }
 

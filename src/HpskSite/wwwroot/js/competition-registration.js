@@ -139,6 +139,13 @@ function initializeRegistrationModal() {
             });
 
             radio.addEventListener('change', function() {
+                // Hemortens Magnumprecision: M1–M9 är kryssrutor, nio starter. Ingen ömsesidig uteslutning inom gruppen.
+                if (this.type === 'checkbox') {
+                    if (!this.checked) { delete classPreferences[this.value]; delete classJoin[this.value]; }
+                    updateClassAvailability();
+                    updateSubmitButton();
+                    return;
+                }
                 if (this.checked) {
                     // Manually enforce mutual exclusivity within same radio group
                     const radioName = this.name;
@@ -651,13 +658,13 @@ async function submitRegistrationForm() {
 
         // Collect all selected classes and their preferences
         radioGroups.forEach(groupName => {
-            const checkedRadio = document.querySelector(`input[name="${groupName}"]:checked`);
-            if (checkedRadio) {
+            // Alla ikryssade i gruppen: en radiogrupp har högst en, Magnums M-kryssrutor (nio starter) flera.
+            document.querySelectorAll(`input[name="${groupName}"]:checked`).forEach(checkedRadio => {
                 const classId = checkedRadio.value;
                 selectedClasses.push(classId);
                 // Bara det skytten faktiskt ställt in skickas med; övriga klasser behåller sitt befintliga önskemål på servern.
                 if (classPreferences[classId] !== undefined) startPreferencesMap[classId] = classPreferences[classId];
-            }
+            });
         });
 
         if (selectedClasses.length === 0) {
@@ -1969,7 +1976,7 @@ function addExistingRegistrationBadges() {
         if (reg.shootingClasses && Array.isArray(reg.shootingClasses)) {
             reg.shootingClasses.forEach(classEntry => {
                 const classId = classEntry.class;
-                const radios = document.querySelectorAll(`input[type="radio"][value="${classId}"]`);
+                const radios = document.querySelectorAll(`input[type="radio"][value="${classId}"], input[type="checkbox"][name="selectedMClass"][value="${classId}"]`);
 
                 radios.forEach(radio => {
                     radio.checked = true;
@@ -2030,7 +2037,7 @@ function hasSelectionChanged(original) {
                        'selectedLRegular', 'selectedLVet', 'selectedLDam', 'selectedLJun',
                        'selectedMClass'];
 
-    document.querySelectorAll('input[type="radio"]:checked').forEach(radio => {
+    document.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"][name="selectedMClass"]:checked').forEach(radio => {
         const name = radio.getAttribute('name');
         if (radioGroups.includes(name)) {
             currentClasses.push(radio.value);
@@ -2605,8 +2612,7 @@ async function registerAndJoinPatrol() {
         var radioGroups = ['selectedAClass', 'selectedAOptClass', 'selectedAMClass', 'selectedAPClass', 'selectedAGClass', 'selectedBClass', 'selectedRClass', 'selectedCRegular', 'selectedCVet', 'selectedCDam', 'selectedCJun', 'selectedLRegular', 'selectedLVet', 'selectedLDam', 'selectedLJun', 'selectedMClass'];
         var selectedClasses = [];
         radioGroups.forEach(function(groupName) {
-            var checked = document.querySelector('input[name="' + groupName + '"]:checked');
-            if (checked) selectedClasses.push(checked.value);
+            document.querySelectorAll('input[name="' + groupName + '"]:checked').forEach(function(checked) { selectedClasses.push(checked.value); });
         });
 
         if (selectedClasses.length === 0) {
@@ -2834,10 +2840,7 @@ function onDpClassSelectionChanged() {
     const selectedClasses = [];
 
     radioGroups.forEach(groupName => {
-        const checkedRadio = document.querySelector(`input[name="${groupName}"]:checked`);
-        if (checkedRadio) {
-            selectedClasses.push(checkedRadio.value);
-        }
+        document.querySelectorAll(`input[name="${groupName}"]:checked`).forEach(checkedRadio => selectedClasses.push(checkedRadio.value));
     });
 
     // The skjutlag choice is rendered INLINE, directly under the class radio it belongs to.

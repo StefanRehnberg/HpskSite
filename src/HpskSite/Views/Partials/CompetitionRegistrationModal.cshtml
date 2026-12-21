@@ -23,6 +23,8 @@
     var allowDualCClassRegistration = ViewData["AllowDualCClassRegistration"] != null && (bool)ViewData["AllowDualCClassRegistration"];
     // Hemortens (rikstävlingen på hemortens banor): EN klass per vapengrupp, en start per klass, högst sju starter.
     var nationalHost = ViewData["NationalHost"] is true;
+    // Hemortens Magnumprecision: M1–M9 är nio starter, en per M-klass. Kryssrutor i stället för en radioknapp (samma fältnamn: selectedMClass).
+    var magnumHost = ViewData["MagnumHost"] is true;
     // Vad anmälan frågar efter om skytten (off/ask/require). Raden visas direkt bara när tävlingen frågar och den inloggade saknar värdet.
     var shooterIdPolicy = ViewData["ShooterIdPolicy"] as string ?? "off";
     var personNumberPolicy = ViewData["PersonNumberPolicy"] as string ?? "off";
@@ -33,7 +35,7 @@
 {
     @* Startpreferens (klockslag) finns inte i en periodtävling. *@
     <style>#registrationModal button[onclick^="openPreferenceModal"] { display: none; }</style>
-    <script>window.HPSK_NATIONAL_HOST = true;</script>
+    <script>window.HPSK_NATIONAL_HOST = true;@(magnumHost ? " window.HPSK_MAGNUM_HOST = true;" : "")</script>
 }
 
 <!-- Registration Modal -->
@@ -630,7 +632,7 @@
 								{
 									<div class="row align-items-center gx-1 py-0">
 										<div class="col-1">
-											<input class="form-check-input" type="radio" name="selectedMClass" value="@shootingClass.Id" id="class_M_@shootingClass.Id">
+											<input class="form-check-input" type="@(magnumHost ? "checkbox" : "radio")" name="selectedMClass" value="@shootingClass.Id" id="class_M_@shootingClass.Id">
 										</div>
 										<div class="col-9">
 											<label class="form-check-label" for="class_M_@shootingClass.Id">

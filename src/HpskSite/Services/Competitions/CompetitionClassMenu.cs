@@ -55,6 +55,10 @@ namespace HpskSite.Services.Competitions
             return ShootingClasses.GetById(id) ?? (NationalAsShooting.TryGetValue(id.Trim(), out var m) ? m : null);
         }
 
+        /// <summary>M1–M9 i registrets ordning: klasserna en Hemortens Magnumprecision-värd erbjuder (alla nio, en start var).</summary>
+        public static IReadOnlyList<string> MagnumIds =>
+            ShootingClasses.All.Where(c => c.Weapon == WeaponClass.M).Select(c => c.Id).ToList();
+
         /// <summary>De sju vapengrupperna i förbundets ordning.</summary>
         public static IReadOnlyList<WeaponClass> NationalGroups => NationalClasses.PrecisionWeaponGroups;
 

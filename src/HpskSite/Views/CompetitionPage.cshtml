@@ -206,7 +206,13 @@
         }
         if (natTeamInfo != null && (natTeamInfo.IsArchived || natTeamInfo.Status == "Draft")) natTeamInfo = null;
     }
-    if (isNationalHost)
+    var isMagnumHost = HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(compPost.NationalSeasonId, compPost.CompetitionType);
+    if (isMagnumHost)
+    {
+        // Magnum: registrets egna M1–M9 (nio starter), aldrig rikstävlingens Precision-klasser.
+        shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.MagnumIds);
+    }
+    else if (isNationalHost)
     {
         shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.OfferedNational(compPost.ShootingClassIds).Select(c => c.Id));
     }
@@ -1952,7 +1958,8 @@
 			{ "PersonNumberPolicy", HpskSite.CompetitionTypes.Common.RegistrationIdentityPolicy.Effective(compPost.PersonNumberPolicy, compPost.NationalSeasonId > 0) },
 			{ "MyHasShooterId", myHasShooterId },
 			{ "MyHasPersonNumber", myHasPersonNumber },
-			{ "NationalHost", compPost.NationalSeasonId > 0 }
+			{ "NationalHost", compPost.NationalSeasonId > 0 },
+			{ "MagnumHost", isMagnumHost }
 		})
 	}
 
