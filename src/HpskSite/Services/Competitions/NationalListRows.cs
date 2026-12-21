@@ -80,7 +80,7 @@ namespace HpskSite.Services.Competitions
         {
             var entries = db.Fetch<EntryRow>(@"
 SELECT e.CompetitionId, e.MemberId, e.ShootingClass, e.SeriesNumber, e.Shots
-FROM dbo.PrecisionResultEntry e
+FROM " + NationalResultTables.AllEntries + @" e
 JOIN dbo.Competition c ON c.Id = e.CompetitionId
 WHERE c.NationalSeasonId = @0", nationalId);
             var checks = db.Fetch<CheckRow>(@"
@@ -100,7 +100,7 @@ WHERE c.NationalSeasonId = @0 AND k.Status = 'Approved'", nationalId)
                 if (series.Count < requiredSeries) continue;
                 if (NationalCardRows.StateOf(check.Status, check.ResultHash, NationalCardRows.Hash(series)) != NationalCardState.Approved) continue;
                 // Resultatraden bär registrets namn; listan, exporten och sidorna arbetar med klassens id.
-                var classId = NationalClasses.GetById(g.First().ShootingClass)?.Id;
+                var classId = NationalResultTables.ClassIdOf(g.First().ShootingClass);
                 if (classId == null) continue;
                 var scores = series.Select(s => NationalCardRows.SumOf(s.Shots)).ToList();
                 rows.Add(new NationalListRow(g.Key.MemberId, classId, g.Key.CompetitionId, scores.Sum(), series.Sum(s => NationalCardRows.XOf(s.Shots)),

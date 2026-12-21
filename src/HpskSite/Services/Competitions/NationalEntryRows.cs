@@ -41,7 +41,7 @@ ORDER BY s.WeaponGroup", nationalId, memberId);
         /// förlorar en serie. Skärps i steg 4 när klassnamnet i resultatraden är känt.
         /// </summary>
         public static bool SeriesEntered(IDatabase db, int hostCompetitionId, int memberId) =>
-            db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.PrecisionResultEntry WHERE CompetitionId = @0 AND MemberId = @1", hostCompetitionId, memberId) > 0;
+            db.ExecuteScalar<int>("SELECT COUNT(*) FROM " + NationalResultTables.AllEntries + " r WHERE CompetitionId = @0 AND MemberId = @1", hostCompetitionId, memberId) > 0;
 
         /// <summary>
         /// Är skyttens start i EN klass låst (finns inmatade serier för just den klassen)? Skärpningen av <see cref="SeriesEntered(IDatabase,int,int)"/>
@@ -49,7 +49,7 @@ ORDER BY s.WeaponGroup", nationalId, memberId);
         /// rikstävlingsklass låser grovt (som förut) — ett falskt upplåst lås förlorar en serie, ett falskt lås är ofarligt.
         /// </summary>
         public static bool SeriesEntered(IDatabase db, int hostCompetitionId, int memberId, string classKey) =>
-            LockedFor(classKey, db.Fetch<string>("SELECT DISTINCT ShootingClass FROM dbo.PrecisionResultEntry WHERE CompetitionId = @0 AND MemberId = @1", hostCompetitionId, memberId));
+            LockedFor(classKey, db.Fetch<string>("SELECT DISTINCT ShootingClass FROM " + NationalResultTables.AllEntries + " r WHERE CompetitionId = @0 AND MemberId = @1", hostCompetitionId, memberId));
 
         /// <summary>Rena regler för <see cref="SeriesEntered(IDatabase,int,int,string)"/>: klassnamnen skytten har inmatade rader i.</summary>
         public static bool LockedFor(string classKey, IEnumerable<string?> enteredClasses)
@@ -58,7 +58,7 @@ ORDER BY s.WeaponGroup", nationalId, memberId);
             foreach (var c in enteredClasses)
             {
                 if (NationalCardRows.Norm(c ?? "") == want) return true;          // just den här klassen
-                if (HpskSite.Models.NationalClasses.GetById((c ?? "").Trim()) == null) return true;   // okänt klassnamn: lås grovt
+                if (NationalResultTables.ClassIdOf((c ?? "").Trim()) == null) return true;   // okänt klassnamn: lås grovt
             }
             return false;
         }

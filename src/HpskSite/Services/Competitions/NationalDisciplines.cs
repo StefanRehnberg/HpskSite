@@ -15,7 +15,7 @@ namespace HpskSite.Services.Competitions
         public static readonly IReadOnlyList<NationalDiscipline> All = new[]
         {
             new NationalDiscipline("precision", "Precision", "Precision", true, "Precision"),
-            new NationalDiscipline("magnum", "Magnumprecision", "Magnumprecision", false, "MagnumPrecision"),
+            new NationalDiscipline("magnum", "Magnumprecision", "Magnumprecision", true, "MagnumPrecision"),
             new NationalDiscipline("milsnabb", "MilSnabb", "Militär snabbmatch", false, "Milsnabb"),
         };
 

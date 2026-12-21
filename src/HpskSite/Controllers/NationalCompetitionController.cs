@@ -81,7 +81,14 @@ namespace HpskSite.Controllers
             if (!d.Supported) return true;   // "Kommer"-sida: inget år att slå upp
             national = Find(year, d, out var h);
             hosts = h;
-            if (national == null) { early = NotFound(); return false; }
+            if (national == null)
+            {
+                // En byggd gren utan eget synligt år visar "Inbjudan kommer" så länge en annan gren har året (landningssidans kort länkar hit);
+                // ett år utan någon synlig gren finns inte.
+                var thisKey = found.Key;
+                var otherVisible = NationalDisciplines.All.Where(x => x.Supported && x.Key != thisKey).Any(x => Find(year, x, out _) != null);
+                if (!otherVisible) { early = NotFound(); return false; }
+            }
             return true;
         }
 
@@ -327,16 +334,24 @@ namespace HpskSite.Controllers
             var all = cached.Rows;
 
             var byClass = all.GroupBy(r => r.ClassId).ToDictionary(g => g.Key, g => g.Count());
-            var groups = HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => new
-            {
-                group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
-                classes = HpskSite.Models.NationalClasses.ForWeapon(w).Select(c => new { id = c.Id, name = c.Name, count = byClass.GetValueOrDefault(c.Id) }).ToList()
-            }).ToList();
+            var isMagnum = string.Equals(national.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
+            // Magnum: EN grupp med M1–M9 (klassen är startplatsen); Precision: en grupp per vapengrupp.
+            var groups = isMagnum
+                ? HpskSite.Services.Competitions.CompetitionClassMenu.MagnumIds.Select(id => (object)new
+                {
+                    group = "Magnum",
+                    classes = new[] { new { id, name = id, count = byClass.GetValueOrDefault(id) } }
+                }).ToList()
+                : HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => (object)new
+                {
+                    group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
+                    classes = HpskSite.Models.NationalClasses.ForWeapon(w).Select(c => new { id = c.Id, name = c.Name, count = byClass.GetValueOrDefault(c.Id) }).ToList()
+                }).ToList();
 
             var memberId = await CurrentMemberIdAsync();
             var mine = memberId <= 0 ? null : all.Where(r => r.MemberId == memberId).Select(r => new
             {
-                classId = r.ClassId, label = HpskSite.Models.NationalClasses.GetById(r.ClassId)?.Label ?? r.ClassId,
+                classId = r.ClassId, label = HpskSite.Services.Competitions.NationalResultTables.LabelOf(r.ClassId),
                 place = r.Place, of = byClass.GetValueOrDefault(r.ClassId), total = r.Total, xs = r.Xs
             }).ToList();
 

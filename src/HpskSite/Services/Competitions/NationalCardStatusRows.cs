@@ -32,7 +32,7 @@ namespace HpskSite.Services.Competitions
         public static List<NationalCardNotice> ForMember(IDatabase db, int memberId)
         {
             var hosts = db.Fetch<int>(@"
-SELECT DISTINCT e.CompetitionId FROM dbo.PrecisionResultEntry e
+SELECT DISTINCT e.CompetitionId FROM " + NationalResultTables.AllEntries + @" e
 JOIN dbo.Competition c ON c.Id = e.CompetitionId AND c.NationalSeasonId > 0
 WHERE e.MemberId = @0", memberId);
             var list = new List<NationalCardNotice>();

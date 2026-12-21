@@ -28,7 +28,11 @@
         new[] { "B", "Pistoler och revolvrar som inte hänförs till vapengrupp A. Kaliber 7,6–11,4 mm (.30–.45)." },
         new[] { "C", "Pistoler och revolvrar med kaliber 5,6 mm (.22 long)." }
     };
-    ViewBag.MetaDescription = $"{n.Name}, {m.Discipline.Name}: regler, klasser och vapengrupper.";
+    var isMagnum = string.Equals(n.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
+    var magnumClasses = ShootingClasses.All.Where(c => c.Weapon == WeaponClass.M).ToList();
+    ViewBag.MetaDescription = isMagnum
+        ? $"{n.Name}, {m.Discipline.Name}: regler och klasser M1–M9."
+        : $"{n.Name}, {m.Discipline.Name}: regler, klasser och vapengrupper.";
 }
 
 <link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
@@ -49,6 +53,64 @@
         Om något skiljer sig, eller om du är osäker, gäller förbundets inbjudan och SHB. Fråga din klubb eller förbundet.
     </div>
 
+    @if (isMagnum)
+    {
+        <section class="sm-section" id="hitta-klass">
+            <h2>Hitta din klass</h2>
+            <p>I Magnumprecision finns inga märkesklasser. Du väljer klass efter ditt vapen, och du kan starta i flera klasser (högst nio starter, en per klass). Är du osäker, fråga din klubb eller förbundet: sidan avgör ingenting åt dig.</p>
+        </section>
+
+        <section class="sm-section" id="sa-gar-det-till">
+            <h2>Så går det till</h2>
+            <ul id="natRules">
+                <li>Du skjuter på den skjutbana där din förenings skyttar regelmässigt utför sina skjutningar, vid något av klubbens tillfällen under perioden@(period != "" ? " " + period : ""). Klubben bestämmer hur många tillfällen den ordnar.</li>
+                @if (rules != null)
+                {
+                    <li>Skjutningen är <strong>@rules.Series serier om @rules.ShotsPerSeries skott</strong> (@rules.TotalShots skott, högst @rules.MaxPoints poäng), efter provskott på en särskild spegel.</li>
+                }
+                <li>Varje start är en klass. Skjuter du i flera klasser anmäler du varje klass för sig och skjuter ett eget skjutkort per klass.</li>
+                <li>En skjutledare leder skjutningen och en kontrollant är med. I pistol.nu visas ett resultat först när kontrollanten har godkänt skjutkortet. Innertior markeras med X.</li>
+                <li>Vid lika poäng avgörs placeringen på samma sätt som i övrig precisionsskjutning: antal innertior först, därefter poängen i sista serien och bakåt. Skyttar som inte kan åtskiljas får samma placering. Listan på pistol.nu är inofficiell.</li>
+            </ul>
+        </section>
+
+        @if (NationalMirrorLimits.MagnumTable(n.RulesYear).Count > 0)
+        {
+            <section class="sm-section" id="speglar">
+                <h2>Spegel att skicka in</h2>
+                <p>Har du minst så många poäng som tabellen visar ska klubben skicka in din spegel till förbundet senast @NationalMirrorLimits.Deadline(n.SeasonYear).ToString("d MMMM", sv), utan att förbundet ber om den. Spegeln märks med förening, skytt, klass, poäng per serie och summa. Vik eller rulla den inte, och skicka den inte i samma försändelse som skjutkorten. Tabellen är en sammanfattning av förbundets inbjudan.</p>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle text-nowrap" id="natMirrorTable">
+                        <thead><tr><th scope="col">Klass</th><th scope="col" class="text-end">Minst poäng</th></tr></thead>
+                        <tbody>
+                            @foreach (var (classId, limit) in NationalMirrorLimits.MagnumTable(n.RulesYear))
+                            {
+                                <tr><th scope="row">@classId</th><td class="text-end">@limit</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+
+        <section class="sm-section" id="klasser">
+            <h2>Klasser <small class="text-muted fs-6">@magnumClasses.Count klasser</small></h2>
+            <p>Välj klass efter ditt vapen. Det finns inga märkesfrågor.</p>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle" id="natWeaponTable">
+                    <thead><tr><th scope="col">Klass</th><th scope="col">Vapen</th></tr></thead>
+                    <tbody>
+                        @foreach (var mc in magnumClasses)
+                        {
+                            <tr><th scope="row" class="text-nowrap">@mc.Id</th><td>@mc.Description</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+    else
+    {
     <section class="sm-section" id="hitta-klass">
         <h2>Hitta din klass</h2>
         <p>Din klass bestäms av tre saker. Är du osäker, fråga din klubb eller förbundet: sidan avgör ingenting åt dig.</p>
@@ -155,4 +217,5 @@
             }
         </div>
     </section>
+    }
 </div>

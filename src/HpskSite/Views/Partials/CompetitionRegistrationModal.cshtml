@@ -141,6 +141,16 @@
 @if (nationalHost)
 {
 	<div class="alert alert-info py-1 px-2 mb-2" id="nationalClassIntro">
+		@if (magnumHost)
+		{
+			<small>
+				<i class="bi bi-info-circle"></i>
+				Kryssa för <strong>de klasser du vill skjuta</strong>, efter ditt vapen. Varje klass är en start, och du kan starta i alla nio.
+				Det finns inga märkesklasser i Magnumprecision. Osäker? Fråga din klubb.
+			</small>
+		}
+		else
+		{
 		<small>
 			<i class="bi bi-info-circle"></i>
 			Välj <strong>en klass i varje vapengrupp</strong> du vill skjuta. Varje klass är en start, och du kan starta i högst en klass per vapengrupp.
@@ -151,6 +161,7 @@
 			Klass 1 delas efter märke (utan märke, brons, silver). Klass 2 är guldmärkesskytt. Klass 3 är riksmästarklassen. Märke och ålder avgörs
 			av förbundets regler, inte av pistol.nu. Osäker? Fråga din klubb.
 		</div>
+		}
 	</div>
 }
 						@* A Classes Group *@

@@ -15,6 +15,7 @@
     string period = n.PeriodStart != null && n.PeriodEnd != null
         ? $"{n.PeriodStart.Value.ToString("d MMMM", sv)} – {n.PeriodEnd.Value.ToString("d MMMM yyyy", sv)}"
         : "";
+    var isMagnum = string.Equals(n.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
     var feeLine = HpskSite.Services.Competitions.NationalSeasonRules.FeeLine(n.FeePerStart);
     var teamFeeLine = HpskSite.Services.Competitions.NationalSeasonRules.TeamFeeLine(n.FeePerTeam);
     ViewBag.MetaDescription = $"{n.Name}, {m.Discipline.Name}: skjut på din klubbs vanliga bana under perioden {period}. Anmäl dig och se regler och klasser.";
@@ -78,7 +79,7 @@
         }
         else
         {
-            <p>@(m.MyStarts.Count > 0 ? "Vill du anmäla dig i fler vapengrupper? " : "")Välj klubben du tävlar för. Du kommer till klubbens tävlingssida, där du väljer klass och anmäler dig.</p>
+            <p>@(m.MyStarts.Count > 0 ? (isMagnum ? "Vill du anmäla dig i fler klasser? " : "Vill du anmäla dig i fler vapengrupper? ") : "")Välj klubben du tävlar för. Du kommer till klubbens tävlingssida, där du väljer klass och anmäler dig.</p>
             <div class="d-flex flex-wrap gap-2">
                 @foreach (var c in m.MyClubs)
                 {
@@ -142,7 +143,7 @@
             <div class="col-md-6">
                 <a class="sm-card" href="@(baseUrl)regler/">
                     <h3>📋 Regler &amp; klasser</h3>
-                    <p>Hitta din klass, vapengrupperna och när speglar ska skickas in.</p>
+                    <p>@(isMagnum ? "Hitta din klass (M1–M9) och när speglar ska skickas in." : "Hitta din klass, vapengrupperna och när speglar ska skickas in.")</p>
                     <span class="sm-card-more">Läs reglerna →</span>
                 </a>
             </div>

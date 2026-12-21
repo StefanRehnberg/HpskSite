@@ -58,6 +58,7 @@ namespace HpskSite.Tests
             "Services/ClassMergingService.cs", "Services/Competitions/CompetitionDeleteGuard.cs", "Services/Competitions/NationalCardResultGate.cs",
             "Services/Competitions/NationalCardRows.cs", "Services/Competitions/NationalCardStatusRows.cs",   // statusraden: skyttens EGNA kort, visar bara läget, räknar inget
 "Services/Competitions/NationalEntryRows.cs", "Services/Competitions/NationalListRows.cs",
+            "Services/Competitions/NationalResultTables.cs",   // bara tabellnamnen (UNION av Precisions och Magnums rader); läsarna ovan grindar godkända kort
             "Services/CompetitionTeamService.cs", "Services/Hosting/StoredTimeBasis.cs", "Services/MarkenCandidateService.cs",
             "Services/MemberDataPresenceService.cs", "Services/MemberDataPurgeService.cs", "Services/RegistrationClassChangeService.cs",
             "Services/Staffing/PatrolPlanService.cs", "Services/StartListCleanup/FaltskytteStartListCleanupSource.cs",

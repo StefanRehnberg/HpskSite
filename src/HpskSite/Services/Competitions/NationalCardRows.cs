@@ -76,7 +76,7 @@ namespace HpskSite.Services.Competitions
         public static IReadOnlyList<Card> Cards(IDatabase db, int hostCompetitionId)
         {
             var entries = db.Fetch<EntryRow>(
-                "SELECT MemberId, ShootingClass, SeriesNumber, Shots FROM dbo.PrecisionResultEntry WHERE CompetitionId = @0 ORDER BY ShootingClass, MemberId, SeriesNumber", hostCompetitionId);
+                "SELECT MemberId, ShootingClass, SeriesNumber, Shots FROM " + NationalResultTables.AllEntries + " r WHERE CompetitionId = @0 ORDER BY ShootingClass, MemberId, SeriesNumber", hostCompetitionId);
             var checks = db.Fetch<CheckRow>(
                 "SELECT MemberId, CardClass, Status, ResultHash, Reason, DecidedByName, DecidedAt FROM dbo.NationalCardCheck WHERE HostCompetitionId = @0", hostCompetitionId)
                 .ToDictionary(c => (c.MemberId, Norm(c.CardClass)));

@@ -231,20 +231,22 @@ namespace HpskSite.Controllers
                     direktplaceringConfig = content.DirektplaceringConfig ?? "",
                     // Rikstävlingens värdtävling: dialogen visas i ett begränsat läge och klasserna kommer från rikstävlingen (skrivskyddat).
                     nationalSeasonId = content.NationalSeasonId,
-                    nationalClassGroups = content.NationalSeasonId > 0
-                        ? HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => new
-                        {
-                            group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
-                            classes = HpskSite.Models.NationalClasses.ForWeapon(w).Select(c => c.Name).ToArray()
-                        }).ToArray()
-                        : null,
+                    // Magnum-värd: klasserna är M1–M9 (alltid alla nio) och inga vapengrupper att välja bland.
+                    nationalClassGroups = content.NationalSeasonId <= 0 ? null
+                        : HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(content.NationalSeasonId, content.CompetitionType)
+                            ? new[] { new { group = "Magnum", classes = HpskSite.Services.Competitions.CompetitionClassMenu.MagnumIds.ToArray() } }
+                            : HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => new
+                            {
+                                group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
+                                classes = HpskSite.Models.NationalClasses.ForWeapon(w).Select(c => c.Name).ToArray()
+                            }).ToArray(),
                     // Avgiften: förbundets del (årets inställning) och klubbens påslag. Skytten betalar klubben summan.
                     nationalFee = content.NationalSeasonId > 0 ? NationalFeeDto(content.NationalSeasonId, content.ClubId) : null,
                     // Vapengrupperna tillfället erbjuder (enum-namn) och alla sju att välja bland, i förbundets ordning.
-                    nationalWeaponGroups = content.NationalSeasonId > 0
+                    nationalWeaponGroups = content.NationalSeasonId > 0 && !HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(content.NationalSeasonId, content.CompetitionType)
                         ? HpskSite.Services.Competitions.CompetitionClassMenu.OfferedGroups(content.ShootingClassIds).Select(w => w.ToString()).ToArray()
                         : null,
-                    nationalWeaponGroupOptions = content.NationalSeasonId > 0
+                    nationalWeaponGroupOptions = content.NationalSeasonId > 0 && !HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(content.NationalSeasonId, content.CompetitionType)
                         ? HpskSite.Services.Competitions.CompetitionClassMenu.NationalGroups.Select(w => new
                         {
                             key = w.ToString(),
@@ -484,7 +486,10 @@ namespace HpskSite.Controllers
                     // så en manipulerad förfrågan kan inte ändra reglerna, avgifter, klasser eller anmälan (Stefan 2026-12-17).
                     HpskSite.Services.Competitions.NationalCompetitionRules.RestrictFormFields(request.Fields);
                     // Vapengrupperna tillfället erbjuder (klubben delar upp Hemortens i flera tävlingar): ersätts av klassidlistan i shootingClassIds.
-                    if (HpskSite.Services.Competitions.NationalCompetitionRules.ApplyWeaponGroups(request.Fields) is { } groupsError)
+                    // Magnum-värd: klasserna är alltid M1–M9, så vapengrupper ignoreras (annars skulle Precisions klasser skrivas på en Magnum-tävling).
+                    if (HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(content.NationalSeasonId, content.CompetitionType))
+                        request.Fields.Remove(HpskSite.Services.Competitions.NationalCompetitionRules.WeaponGroupsKey);
+                    else if (HpskSite.Services.Competitions.NationalCompetitionRules.ApplyWeaponGroups(request.Fields) is { } groupsError)
                         return Ok(new { success = false, message = groupsError });
                     // Klubbens påslag är ingen tävlingsegenskap: prövas här, tas ur fältpåsen och sparas på värdraden efter den vanliga sparningen.
                     if (request.Fields.Remove(HpskSite.Services.Competitions.NationalCompetitionRules.SurchargeKey, out var surchargeRaw))

@@ -7,11 +7,11 @@ namespace HpskSite.Tests
     public class NationalDisciplinesTests
     {
         [Fact]
-        public void Tre_grenar_med_unika_adresser_och_bara_Precision_ar_byggd()
+        public void Tre_grenar_med_unika_adresser_och_Precision_och_Magnum_ar_byggda()
         {
             Assert.Equal(new[] { "precision", "magnum", "milsnabb" }, NationalDisciplines.All.Select(d => d.Slug));
             Assert.Equal(3, NationalDisciplines.All.Select(d => d.Key).Distinct().Count());
-            Assert.Equal(new[] { "Precision" }, NationalDisciplines.All.Where(d => d.Supported).Select(d => d.Key));
+            Assert.Equal(new[] { "Precision", "Magnumprecision" }, NationalDisciplines.All.Where(d => d.Supported).Select(d => d.Key));
         }
 
         /// <summary>

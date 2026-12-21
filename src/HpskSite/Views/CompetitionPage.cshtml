@@ -969,12 +969,12 @@
 								@if (hasShootingClasses)
 								{
 									<div class="mb-2">
-										@foreach (var shootingClass in (isNationalHost ? competitionShootingClasses.GroupBy(c => c.Weapon).Select(g => g.First()).ToList() : competitionShootingClasses))
+										@foreach (var shootingClass in (isNationalHost && !isMagnumHost ? competitionShootingClasses.GroupBy(c => c.Weapon).Select(g => g.First()).ToList() : competitionShootingClasses))
 										{
 											<span class="badge bg-primary me-2"
 												  data-bs-toggle="tooltip"
 												  data-bs-placement="top"
-												  title="@(isNationalHost ? "Vapengrupp " + HpskSite.Models.ShootingClasses.WeaponGroupLabel(shootingClass.Weapon) + ": en klass per vapengrupp, en start per klass" : shootingClass.Description)">@(isNationalHost ? "Vapengrupp " + HpskSite.Models.ShootingClasses.WeaponGroupLabel(shootingClass.Weapon) : shootingClass.Name)</span>
+												  title="@(isNationalHost && !isMagnumHost ? "Vapengrupp " + HpskSite.Models.ShootingClasses.WeaponGroupLabel(shootingClass.Weapon) + ": en klass per vapengrupp, en start per klass" : shootingClass.Description)">@(isNationalHost && !isMagnumHost ? "Vapengrupp " + HpskSite.Models.ShootingClasses.WeaponGroupLabel(shootingClass.Weapon) : shootingClass.Name)</span>
 										}
 									</div>
 								}
@@ -2019,7 +2019,8 @@
 			{ "RegRole", regRole },
 			{ "RegRegionCode", regRegionCode },
 			{ "ClubsWithRegionsJson", clubsWithRegionsJson },
-			{ "IsRegionalAdmin", isRegionalAdmin }
+			{ "IsRegionalAdmin", isRegionalAdmin },
+			{ "MagnumHost", isMagnumHost }
 		})
 	}
 
