@@ -111,7 +111,7 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalId, clubId, kindKey, teamName);
 
         /// <summary>Föreningens skyttar i rikstävlingen med alla sina starter (en rad per skytt och vapengrupp): anmälda för föreningen via <c>NationalEntry.RepresentedClubId</c>.</summary>
         public static IReadOnlyList<ShooterStart> ClubShooters(IDatabase db, int nationalId, int clubId) => db.Fetch<ShooterStart>(@"
-SELECT s.MemberId, s.WeaponGroup, s.StartSlot, s.ClassKey, s.HostCompetitionId, ISNULL(c.Name, N'') AS HostName, ISNULL(c.ClubId, 0) AS HostClubId
+SELECT s.MemberId, s.WeaponGroup, COALESCE(NULLIF(s.StartSlot, ''), s.WeaponGroup) AS StartSlot, s.ClassKey, s.HostCompetitionId, ISNULL(c.Name, N'') AS HostName, ISNULL(c.ClubId, 0) AS HostClubId
 FROM dbo.NationalEntry e
 JOIN dbo.NationalStart s ON s.NationalId = e.NationalId AND s.MemberId = e.MemberId
 LEFT JOIN dbo.Competition c ON c.Id = s.HostCompetitionId   -- competition-sql-ok: värdtävlingar är aldrig utkast

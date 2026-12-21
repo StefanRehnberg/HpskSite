@@ -5464,7 +5464,7 @@ function renderCompetitionsTable() {
                                                 <i class="bi bi-receipt me-2 text-secondary"></i>Skriv ut kvitto</a></li>
                                         ` : ''}
                                         ${comp.canMoveStart ? `
-                                            <li><button class="dropdown-item" type="button" onclick="moveNationalStart(${comp.nationalYear})">
+                                            <li><button class="dropdown-item" type="button" onclick="moveNationalStart(${comp.nationalYear}, '${comp.nationalSlug || 'precision'}')">
                                                 <i class="bi bi-arrow-left-right me-2 text-secondary"></i>Flytta start till annan klubb…</button></li>
                                         ` : ''}
                                         ${comp.canUnregister ? `
@@ -5531,7 +5531,7 @@ function renderCompetitionsCards() {
                                 </a>
                             ` : ''}
                             ${comp.canMoveStart ? `
-                                <button class="btn btn-outline-secondary" onclick="moveNationalStart(${comp.nationalYear})">
+                                <button class="btn btn-outline-secondary" onclick="moveNationalStart(${comp.nationalYear}, '${comp.nationalSlug || 'precision'}')">
                                     <i class="bi bi-arrow-left-right"></i> Flytta start till annan klubb…
                                 </button>
                             ` : ''}
@@ -5811,8 +5811,9 @@ function unregisterFromCompetition(competitionId, competitionName, isPaid) {
 
 // Rikstävlingen, tavla 3: flytta starten i en vapengrupp till en annan av skyttens klubbar. "Tävlar för" ändras aldrig.
 // Servern prövar medlemskap, lås (inmatad serie) och att klubben finns; dialogen litar på inget av det.
-function moveNationalStart(year) {
-    fetch(`/hemortens/${year}/precision/min-start`, { credentials: 'same-origin' })
+function moveNationalStart(year, slug) {
+    slug = slug || 'precision';
+    fetch(`/hemortens/${year}/${slug}/min-start`, { credentials: 'same-origin' })
         .then(r => r.ok ? r.json() : Promise.reject(new Error('Kunde inte hämta dina starter.')))
         .then(d => {
             const old = document.getElementById('moveNationalStartModal');
@@ -5856,7 +5857,7 @@ function moveNationalStart(year) {
                 btn.disabled = true;
                 for (const s of changed) {
                     const body = new URLSearchParams({ group: s.dataset.group, clubId: s.value, __RequestVerificationToken: token });
-                    const res = await fetch(`/hemortens/${year}/precision/flytta`, { method: 'POST', body, credentials: 'same-origin' })
+                    const res = await fetch(`/hemortens/${year}/${slug}/flytta`, { method: 'POST', body, credentials: 'same-origin' })
                         .then(r => r.json()).catch(() => ({ success: false, message: 'Nätverksfel. Försök igen.' }));
                     if (!res.success) { err.textContent = res.message || 'Det gick inte att flytta starten.'; btn.disabled = false; return; }
                 }

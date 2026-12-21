@@ -31,7 +31,7 @@ namespace HpskSite.Services.Competitions
             // Skyttarnas starter (för "Väntar på kontroll": kortet finns men är inte godkänt).
             var memberIds = members.SelectMany(g => g).Select(m => m.MemberId).Distinct().ToList();
             var starts = memberIds.Count == 0 ? new List<StartRow>() : db.Fetch<StartRow>(
-                "SELECT MemberId, WeaponGroup, StartSlot, ClassKey, HostCompetitionId FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId IN (@memberIds)", nationalId, new { memberIds });
+                "SELECT MemberId, WeaponGroup, COALESCE(NULLIF(StartSlot, ''), WeaponGroup) AS StartSlot, ClassKey, HostCompetitionId FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId IN (@memberIds)", nationalId, new { memberIds });
             var discipline = db.ExecuteScalar<string>("SELECT Discipline FROM dbo.NationalCompetition WHERE Id = @0", nationalId);
             var isMagnum = string.Equals(discipline, NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
             var cardStates = starts.Select(s => s.HostCompetitionId).Distinct().ToDictionary(h => h, h => NationalTeamRows.CardStates(db, h));

@@ -1917,6 +1917,9 @@ namespace HpskSite.Controllers
                             RegistrationFee = compFee,
                             CanUnregister = CanUnregister(competitionDate, paymentInfo.Item1),
                             NationalYear = nationalYear,
+                            // Grenens adressdel (precision/magnum): Flytta start-dialogen anropar grenens egna sidor.
+                            NationalSlug = HpskSite.Services.Competitions.NationalDisciplines.All
+                                .FirstOrDefault(d => string.Equals(d.TypeId, competition.CompetitionType, StringComparison.Ordinal))?.Slug ?? HpskSite.Services.Competitions.NationalDisciplines.Precision.Slug,
                             CanMoveStart = nationalYear > 0 && competitionDate.Date >= DateTime.Today.AddYears(-1) && HasSeveralClubs(memberIdInt),
                             RegistrationDate = reg.CreatedDate,
                             PaymentModel = paymentModel,
@@ -3363,6 +3366,8 @@ namespace HpskSite.Controllers
         public int NationalYear { get; set; }
         /// <summary>Menyvalet "Flytta start till annan klubb": bara en rikstävlingsrad, och bara för den som är medlem i fler än en klubb.</summary>
         public bool CanMoveStart { get; set; }
+        /// <summary>Hemortens-grenens adressdel ("precision", "magnum"); Flytta start går mot grenens egna adresser.</summary>
+        public string NationalSlug { get; set; } = "precision";
         public DateTime RegistrationDate { get; set; }
 
         /// <summary>"ledger" = avgiften i liggaren (P3/P4); betalning och kvitto går då genom

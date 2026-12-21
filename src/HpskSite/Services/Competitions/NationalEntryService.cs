@@ -87,7 +87,9 @@ namespace HpskSite.Services.Competitions
             if (old == null) return NationalEntryResult.Fail("Anmälan hos den gamla klubben hittades inte.");
             // En skytt som anmälde sig före NationalEntry skrevs på alla vägar saknar raden: tävlar för = klubben anmälan bär.
             if (representedClub <= 0) representedClub = old.ClubId;
-            old.Classes = old.Classes.Where(c => !string.Equals(c.Class, classKey, StringComparison.OrdinalIgnoreCase)).ToList();
+            // Klassen jämförs som kanonisk nyckel: startraden bär registrets id ("C_1u") medan en äldre anmälan kan bära det gamla "RT_C_1u" eller klartext.
+            var movedKey = NationalCardRows.Norm(classKey);
+            old.Classes = old.Classes.Where(c => NationalCardRows.Norm(c.Class ?? "") != movedKey).ToList();
             // Är inga rikstävlingsklasser kvar tas hela anmälan bort (delete städar även NationalStart), annars sparas resten.
             if (old.Classes.Count(c => IsStartClass(c.Class, moveMagnum)) == 0) _registrations.Delete(oldHostId, old.Id);
             else _registrations.Save(old);
