@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using HpskSite.Models;
 using NPoco;
 
 namespace HpskSite.Services.Competitions
@@ -131,7 +132,12 @@ ELSE
         }
 
         /// <summary>Klassnamnet utan blanksteg och skiftläge: resultatraden och kontrollen kan skriva det olika ("C 1" och "C1").</summary>
-        public static string Norm(string s) => (s ?? "").Replace(" ", "").ToUpperInvariant();
+        /// <summary>
+        /// Nyckeln för en klass när ett skjutkort, en start och en kontrollantpost ska hitta varandra. ⚠️ En resultatrad lagrar registrets NAMN ("C Klass 1 utan märke",
+        /// "C2 Dam"), en start och ett kort kan bära ID ("C_1u") eller det gamla "RT_…"-id:t — alla fyra formerna ger samma nyckel (registrets kanoniska namn). Okänd text
+        /// jämförs som förut: utan mellanslag och skiftläge.
+        /// </summary>
+        public static string Norm(string s) => ShootingClasses.NormalizeKey(s ?? "").Replace(" ", "").ToUpperInvariant();
 
         private static string Trunc(string s, int max) => s.Length <= max ? s : s[..max];
     }

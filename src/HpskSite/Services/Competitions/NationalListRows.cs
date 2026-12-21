@@ -99,8 +99,9 @@ WHERE c.NationalSeasonId = @0 AND k.Status = 'Approved'", nationalId)
                 var series = g.OrderBy(e => e.SeriesNumber).Select(e => (e.SeriesNumber, e.Shots)).ToList();
                 if (series.Count < requiredSeries) continue;
                 if (NationalCardRows.StateOf(check.Status, check.ResultHash, NationalCardRows.Hash(series)) != NationalCardState.Approved) continue;
-                var classId = g.First().ShootingClass;
-                if (NationalClasses.GetById(classId) == null) continue;
+                // Resultatraden bär registrets namn; listan, exporten och sidorna arbetar med klassens id.
+                var classId = NationalClasses.GetById(g.First().ShootingClass)?.Id;
+                if (classId == null) continue;
                 var scores = series.Select(s => NationalCardRows.SumOf(s.Shots)).ToList();
                 rows.Add(new NationalListRow(g.Key.MemberId, classId, g.Key.CompetitionId, scores.Sum(), series.Sum(s => NationalCardRows.XOf(s.Shots)),
                     clubs.TryGetValue(g.Key.MemberId, out var club) ? club : 0, scores, 0));

@@ -1,3 +1,4 @@
+using Rows = HpskSite.Services.Competitions.NationalCardRows;
 using HpskSite.Models;
 using Xunit;
 
@@ -157,6 +158,25 @@ namespace HpskSite.Tests
                 ["RT_A_VetA"] = "A_VetA", ["RT_A_Opt_1s"] = "A_opt_1s", ["RT_A_M_1b"] = "A_m_1b"
             };
             foreach (var (legacy, id) in expected) Assert.Equal(id, map[legacy]);
+        }
+
+        [Fact]
+        public void The_card_key_is_the_same_for_id_registry_name_label_and_old_RT_id()
+        {
+            // Resultatraden lagrar namnet, en start och ett kort kan bära id:t: kontrollantens kort måste hitta skjutkortet i alla former.
+            foreach (var c in NationalClasses.Precision)
+            {
+                var reg = ShootingClasses.GetById(c.Id)!;
+                var key = Rows.Norm(c.Id);
+                Assert.Equal(key, Rows.Norm(reg.Name));
+                Assert.Equal(key, Rows.Norm(c.Label));
+                Assert.Equal(key, Rows.Norm(c.LegacyId));
+                Assert.Equal(key, Rows.Norm(" " + c.Id.ToLowerInvariant() + " "));
+            }
+            // Två olika klasser får aldrig samma nyckel.
+            Assert.Equal(61, NationalClasses.Precision.Select(c => Rows.Norm(c.Id)).Distinct().Count());
+            // Okänd text jämförs som förut.
+            Assert.Equal("C1", Rows.Norm("c 1"));
         }
 
         [Fact]
