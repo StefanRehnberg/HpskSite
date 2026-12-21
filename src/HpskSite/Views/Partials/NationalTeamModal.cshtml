@@ -402,7 +402,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const bad = c.ordinary > kind.coreMembers || c.spares > kind.maxSpares;
         let text = c.total === 0
             ? `Välj ${kind.coreMembers} ordinarie skyttar och upp till ${kind.maxSpares} reserver.`
-            : `Valda: ${c.total} av ${kind.coreMembers}–${kind.maxTotal} (${c.spares} ${c.spares === 1 ? 'reserv' : 'reserver'}).`;
+            : `Valda: ${c.total} av ${kind.coreMembers}–${kind.coreMembers + kind.maxSpares} (${c.spares} ${c.spares === 1 ? 'reserv' : 'reserver'}).`;
         if (c.ordinary > kind.coreMembers) text += ` Högst ${kind.coreMembers} ordinarie: markera resten som reserver.`;
         else if (c.spares > kind.maxSpares) text += ` Högst ${kind.maxSpares} reserver.`;
         else if (c.total > 0 && c.ordinary < kind.coreMembers) text += ` Laget sparas ändå men är ofullständigt (saknar ${kind.coreMembers - c.ordinary}).`;
