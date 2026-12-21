@@ -76,25 +76,78 @@ namespace HpskSite.Tests
         }
 
         [Fact]
-        public void Ids_are_unique_prefixed_and_never_in_the_ordinary_registry()
+        public void Every_indelning_is_a_registry_class_with_the_same_weapon_group()
         {
             var ids = NationalClasses.Precision.Select(c => c.Id).ToList();
             Assert.Equal(ids.Count, ids.Distinct(StringComparer.OrdinalIgnoreCase).Count());
             foreach (var cls in NationalClasses.Precision)
             {
-                Assert.StartsWith("RT_", cls.Id);
-                // New class ids apply ONLY to the rikstävling (Stefan 2026-12-16).
-                Assert.Null(ShootingClasses.Resolve(cls.Id));
+                Assert.DoesNotContain("RT_", cls.Id);
+                var reg = ShootingClasses.GetById(cls.Id);
+                Assert.NotNull(reg);
+                Assert.Equal(cls.Weapon, reg!.Weapon);
                 Assert.Same(cls, NationalClasses.GetById(cls.Id));
+                // En klass är en Hemortens-klass bara när registret säger det; "C2" är ordinarie.
+                Assert.Equal(cls.IsRiksOnly, reg.IsRiksClass);
             }
         }
 
         [Fact]
-        public void The_ordinary_registry_is_untouched()
+        public void Exactly_43_classes_are_new_and_the_other_18_are_ordinary_classes()
         {
+            var riks = NationalClasses.Precision.Where(c => c.IsRiksOnly).ToList();
+            Assert.Equal(43, riks.Count);
+            Assert.Equal(18, NationalClasses.Precision.Count - riks.Count);
+            Assert.Equal(43, ShootingClasses.RiksOnly.Count);
+            // De återanvända är exakt de som Stefan pekade ut: Klass 2/3 i alla grupper, C Dam 2–3, C Vet Y/Ä.
+            foreach (var c in NationalClasses.Precision.Where(c => !c.IsRiksOnly))
+                Assert.True(c.Kind is K2 or K3 || (c.Weapon == WeaponClass.C && c.Category == NationalCategory.Open && c.IsVeteran), c.Id);
+            // Klass 1 är alltid tre NYA klasser, aldrig registrets nivå 1.
+            Assert.All(NationalClasses.Precision.Where(c => c.Kind is U or B or S), c => Assert.True(c.IsRiksOnly, c.Id));
+        }
+
+        [Fact]
+        public void The_ordinary_lists_never_contain_a_riks_class_but_the_complete_lookups_do()
+        {
+            Assert.DoesNotContain(ShootingClasses.All, c => c.IsRiksClass);
+            Assert.DoesNotContain(ShootingClasses.GetActive(), c => c.IsRiksClass);
             Assert.DoesNotContain(ShootingClasses.All, c => c.Id.StartsWith("RT_"));
-            // No veteran class outside C and L, as before.
+            Assert.Equal(ShootingClasses.All.Count + 43, ShootingClasses.AllIncludingRiks.Count);
+            var ids = ShootingClasses.AllIncludingRiks.Select(c => c.Id).ToList();
+            var names = ShootingClasses.AllIncludingRiks.Select(c => c.Name).ToList();
+            Assert.Equal(ids.Count, ids.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.Equal(names.Count, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            foreach (var c in ShootingClasses.RiksOnly)
+            {
+                Assert.NotNull(ShootingClasses.Resolve(c.Id));
+                Assert.NotNull(ShootingClasses.Resolve(c.Name));
+                Assert.Equal(c.Weapon, ShootingClasses.GetWeaponClass(c.Id));
+                Assert.Equal(c.Name, ShootingClasses.ToCanonicalName(c.Id));
+            }
+            // No veteran class outside C and L among the ORDINARY classes, as before.
             Assert.DoesNotContain(ShootingClasses.All, c => c.IsVeteran && c.Weapon != WeaponClass.C && c.Weapon != WeaponClass.L);
+        }
+
+        [Fact]
+        public void The_old_RT_ids_are_read_as_aliases_for_one_release_and_never_written()
+        {
+            Assert.Equal("C_Dam_1b", NationalClasses.GetById("RT_C_Dam_1b")!.Id);
+            Assert.Equal("C2", NationalClasses.GetById("RT_C_2")!.Id);
+            Assert.Equal("C2", ShootingClasses.ToCanonicalName("RT_C_2"));
+            Assert.Equal("A_opt_VetY", NationalClasses.GetById("RT_A_Opt_VetY")!.Id);
+            Assert.Null(NationalClasses.GetById("RT_X_Y"));
+        }
+
+        [Fact]
+        public void A_result_row_stores_the_registry_name_and_it_finds_the_class_again()
+        {
+            // Resultatraden lagrar ToCanonicalName: ordinarie klass = "C2 Dam", ny klass = etiketten.
+            var cDam2 = NationalClasses.Find(WeaponClass.C, NationalCategory.Dam, K2)!;
+            Assert.Equal("C2 Dam", ShootingClasses.ToCanonicalName(cDam2.Id));
+            Assert.Same(cDam2, NationalClasses.GetById("C2 Dam"));
+            var bronze = NationalClasses.Find(WeaponClass.C, NationalCategory.Dam, B)!;
+            Assert.Equal("C Dam Klass 1 Bronsmärke", ShootingClasses.ToCanonicalName(bronze.Id));
+            Assert.Same(bronze, NationalClasses.GetById("C Dam Klass 1 Bronsmärke"));
         }
 
         [Theory]

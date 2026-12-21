@@ -28,21 +28,21 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalSeasonId);
             var a = NewCompetition(f, 1);
             var b = NewCompetition(f, 1);
 
-            SqlRegistrationStore.ProjectNationalStarts(f.Db, a, Member, new[] { "RT_C_2" });
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, a, Member, new[] { "C2" });
             Assert.Equal(1, Rows(f, a));
 
-            var ex = Assert.Throws<SqlException>(() => SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "RT_C_2" }));
+            var ex = Assert.Throws<SqlException>(() => SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "C2" }));
             Assert.Contains("UX_NationalStart_NationalMemberGroup", ex.Message);
             Assert.Equal(0, Rows(f, b));
 
             // Annan vapengrupp hos B är tillåten.
-            SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "RT_B_3" });
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "B3" });
             Assert.Equal(1, Rows(f, b));
 
             // Avanmälan hos A (tom klasslista) frigör gruppen.
             SqlRegistrationStore.ProjectNationalStarts(f.Db, a, Member, new string[0]);
             Assert.Equal(0, Rows(f, a));
-            SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "RT_C_2", "RT_B_3" });
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, b, Member, new[] { "C2", "B3" });
             Assert.Equal(2, Rows(f, b));
         }
 
@@ -85,11 +85,11 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalSeasonId);
             var occasion2 = NewHost(f, nat, club, 2);
             var foreign = NewHost(f, nat, otherClub, 1);
             // Stefan 2026-12-19: en start = en skytt i EN klass per vapengrupp. Tre grupper (C, A, AM) plus en AP hos ett annat tillfalle = 4 starter.
-            Register(f, occasion1, Member, "RT_C_2", "RT_A_2", "RT_A_M_3");
-            Register(f, occasion2, Member + 2, "RT_A_P_1u");
-            Register(f, occasion2, Member + 3, "RT_C_2");   // en avanmäld (inaktiv) anmälan räknas inte
+            Register(f, occasion1, Member, "C2", "A2", "A_m_3");
+            Register(f, occasion2, Member + 2, "A_p_1u");
+            Register(f, occasion2, Member + 3, "C2");   // en avanmäld (inaktiv) anmälan räknas inte
             f.Db.Execute("UPDATE dbo.CompetitionRegistration SET IsActive = 0 WHERE CompetitionId = @0 AND MemberId = @1", occasion2, Member + 3);
-            Register(f, foreign, Member + 1, "RT_C_2");
+            Register(f, foreign, Member + 1, "C2");
             Assert.Equal(4, HpskSite.Services.Competitions.NationalHostRows.ClubStarts(f.Db, nat, club));
             Assert.Equal(1, HpskSite.Services.Competitions.NationalHostRows.ClubStarts(f.Db, nat, otherClub));
             Assert.Equal(400, HpskSite.Services.Competitions.NationalFeeRules.PayableToFederation(4, 100));   // 4 × förbundets 100 kr, påslaget ingår inte
@@ -118,17 +118,17 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", clubId, nationalId, occasion);
             var host = NewCompetition(f, nat);
             HpskSite.Services.Competitions.NationalHostRows.ClaimHost(f.Db, nat, club);
             HpskSite.Services.Competitions.NationalHostRows.SetDefaultCompetition(f.Db, nat, club, host);
-            SqlRegistrationStore.ProjectNationalStarts(f.Db, host, Member, new[] { "RT_C_2", "RT_B_3" });
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, host, Member, new[] { "C2", "B3" });
 
             var starts = HpskSite.Services.Competitions.NationalEntryRows.StartsFor(f.Db, nat, Member);
             Assert.Equal(2, starts.Count);
             Assert.All(starts, s => { Assert.Equal(host, s.HostCompetitionId); Assert.Equal(club, s.HostClubId); });
-            Assert.Equal("RT_C_2", HpskSite.Services.Competitions.NationalEntryRows.ClassForGroup(f.Db, nat, Member, "C"));
+            Assert.Equal("C2", HpskSite.Services.Competitions.NationalEntryRows.ClassForGroup(f.Db, nat, Member, "C"));
             Assert.Null(HpskSite.Services.Competitions.NationalEntryRows.ClassForGroup(f.Db, nat, Member, "A"));
 
             // Inmatad serie hos värden = låst; utan resultatrad = öppet.
             Assert.False(HpskSite.Services.Competitions.NationalEntryRows.SeriesEntered(f.Db, host, Member));
-            f.Db.Execute("INSERT INTO dbo.PrecisionResultEntry (CompetitionId, SeriesNumber, MemberId, TeamNumber, Position, ShootingClass, Shots, EnteredBy, EnteredAt, LastModified) VALUES (@0, 1, @1, 0, 0, 'RT_C_2', '', 0, SYSDATETIME(), SYSDATETIME())", host, Member);
+            f.Db.Execute("INSERT INTO dbo.PrecisionResultEntry (CompetitionId, SeriesNumber, MemberId, TeamNumber, Position, ShootingClass, Shots, EnteredBy, EnteredAt, LastModified) VALUES (@0, 1, @1, 0, 0, 'C2', '', 0, SYSDATETIME(), SYSDATETIME())", host, Member);
             Assert.True(HpskSite.Services.Competitions.NationalEntryRows.SeriesEntered(f.Db, host, Member));
         }
 
@@ -150,7 +150,7 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", clubId, nationalId, occasion);
             var ordinary = NewCompetition(f, 0);
             var host = NewCompetition(f, 1);
 
-            SqlRegistrationStore.ProjectNationalStarts(f.Db, ordinary, Member, new[] { "RT_C_2" });
+            SqlRegistrationStore.ProjectNationalStarts(f.Db, ordinary, Member, new[] { "C2" });
             Assert.Equal(0, Rows(f, ordinary));
 
             // Samma filter som SqlCompetitionStore.List utan includeNational.

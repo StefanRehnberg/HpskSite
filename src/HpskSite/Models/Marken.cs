@@ -280,8 +280,9 @@
         public static string? WeaponGroup(string? shootingClass)
         {
             if (string.IsNullOrWhiteSpace(shootingClass)) return null;
-            // Hemortens-klasser ("RT_C_3") börjar på R men är inte revolvergrupp R: vapengruppen läses ur registret (A_M/A_P/A_G/A_Opt = A).
-            // En okänd RT_-klass ger null, aldrig R. Tas bort när klass-id:na blir registerformade (Deploy 1).
+            // Hemortens-klasser har sedan Deploy 1 registerformade id ("C3", "C_Dam_1b", "A_opt_VetY") som börjar på vapengruppens bokstav.
+            // En gammal rad med "RT_C_3" börjar på R men är inte revolvergrupp R: den läses som alias (A_M/A_P/A_G/A_Opt = A).
+            // En okänd RT_-klass ger null, aldrig R. Grenen kan tas bort när inga RT_-rader finns kvar (efter omskrivningsskriptet).
             if (shootingClass.TrimStart().StartsWith("RT_", StringComparison.OrdinalIgnoreCase))
             {
                 var nc = NationalClasses.GetById(shootingClass.Trim());

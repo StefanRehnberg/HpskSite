@@ -252,7 +252,7 @@
 
         foreach (var id in ids)
         {
-            var shootingClass = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id);
+            var shootingClass = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id, isNationalHost);
             if (shootingClass != null)
             {
                 competitionShootingClasses.Add(shootingClass);

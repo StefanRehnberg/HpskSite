@@ -26,12 +26,12 @@ namespace HpskSite.Tests
         }
 
         [Theory]
-        [InlineData("RT_C_1u", new[] { "RT_C_1u" }, true)]            // just den klassen
-        [InlineData("RT_C_1u", new[] { "RT_B_2" }, false)]            // en annan rikstävlingsklass låser inte
-        [InlineData("RT_C_1u", new string[0], false)]                 // inga rader
-        [InlineData("RT_C_1u", new[] { "C 1" }, true)]                // okänt klassnamn: grovt lås
-        [InlineData("RT_C_1u", new[] { "rt_c_1u" }, true)]            // skiftläge spelar ingen roll
-        [InlineData("RT_C_1u", new[] { "RT_B_2", "" }, true)]         // en tom klass är okänd: grovt lås
+        [InlineData("C_1u", new[] { "C_1u" }, true)]            // just den klassen
+        [InlineData("C_1u", new[] { "B2" }, false)]            // en annan rikstävlingsklass låser inte
+        [InlineData("C_1u", new string[0], false)]                 // inga rader
+        [InlineData("C_1u", new[] { "C 1" }, true)]                // okänt klassnamn: grovt lås
+        [InlineData("C_1u", new[] { "c_1u" }, true)]            // skiftläge spelar ingen roll
+        [InlineData("C_1u", new[] { "B2", "" }, true)]         // en tom klass är okänd: grovt lås
         public void Startens_las_galler_den_egna_klassen_och_okanda_klassnamn_lasar_grovt(string key, string[] entered, bool locked) =>
             Assert.Equal(locked, NationalEntryRows.LockedFor(key, entered));
 
@@ -39,10 +39,10 @@ namespace HpskSite.Tests
         public void Lasat_per_klass_mot_SQL()
         {
             using var f = new SiteSqlFixture();
-            Enter(f, Host, Anna, "RT_C_1u", 1, "10 10 10 9 9");
-            Assert.True(NationalEntryRows.SeriesEntered(f.Db, Host, Anna, "RT_C_1u"));
-            Assert.False(NationalEntryRows.SeriesEntered(f.Db, Host, Anna, "RT_B_2"));
-            Assert.False(NationalEntryRows.SeriesEntered(f.Db, Host, Bo, "RT_C_1u"));
+            Enter(f, Host, Anna, "C_1u", 1, "10 10 10 9 9");
+            Assert.True(NationalEntryRows.SeriesEntered(f.Db, Host, Anna, "C_1u"));
+            Assert.False(NationalEntryRows.SeriesEntered(f.Db, Host, Anna, "B2"));
+            Assert.False(NationalEntryRows.SeriesEntered(f.Db, Host, Bo, "C_1u"));
         }
 
         [SqlFact]
@@ -50,18 +50,18 @@ namespace HpskSite.Tests
         {
             using var f = new SiteSqlFixture();
             f.Db.Execute("INSERT INTO dbo.NationalClubHost (NationalId, ClubId, DefaultCompetitionId) VALUES (2147480900, 2147480901, @0)", Host);
-            Enter(f, Host, Anna, "RT_C_1u", 1, "10 10 10 9 9"); Enter(f, Host, Bo, "RT_C_1u", 1, "9 9 9 9 9");
-            Enter(f, Plain, Anna, "RT_C_1u", 1, "10 10 10 9 9");
+            Enter(f, Host, Anna, "C_1u", 1, "10 10 10 9 9"); Enter(f, Host, Bo, "C_1u", 1, "9 9 9 9 9");
+            Enter(f, Plain, Anna, "C_1u", 1, "10 10 10 9 9");
 
             // Inget godkänt: listan på värden är tom, men en vanlig tävling rörs inte.
             Assert.Empty(NationalCardResultGate.OnlyApprovedIfNationalHost(f.Db, Host, Rows(f, Host)));
             Assert.Single(NationalCardResultGate.OnlyApprovedIfNationalHost(f.Db, Plain, Rows(f, Plain)));
 
-            Assert.True(NationalCardRows.Decide(f.Db, Host, Anna, "RT_C_1u", true, Checker, "Olle", null).Ok);
+            Assert.True(NationalCardRows.Decide(f.Db, Host, Anna, "C_1u", true, Checker, "Olle", null).Ok);
             Assert.Equal(new[] { Anna }, NationalCardResultGate.OnlyApprovedIfNationalHost(f.Db, Host, Rows(f, Host)).Select(r => r.MemberId));
 
             // Avvisat räknas inte som visat.
-            Assert.True(NationalCardRows.Decide(f.Db, Host, Bo, "RT_C_1u", false, Checker, "Olle", "Serie 1 stämmer inte").Ok);
+            Assert.True(NationalCardRows.Decide(f.Db, Host, Bo, "C_1u", false, Checker, "Olle", "Serie 1 stämmer inte").Ok);
             Assert.Equal(new[] { Anna }, NationalCardResultGate.OnlyApprovedIfNationalHost(f.Db, Host, Rows(f, Host)).Select(r => r.MemberId));
 
             // Ändras Annas serie efter godkännandet är hon dold igen.

@@ -6,7 +6,7 @@ namespace HpskSite.Tests
     public class NationalCardStatusRowsTests
     {
         private static NationalCardRows.Card Card(NationalCardState s, DateTime? decidedAt = null, string? reason = null) =>
-            new() { MemberId = 1, CardClass = "RT_C_1u", State = s, DecidedAt = decidedAt, Reason = reason };
+            new() { MemberId = 1, CardClass = "C_1u", State = s, DecidedAt = decidedAt, Reason = reason };
 
         [Fact]
         public void Godkant_kort_ger_ingen_rad() => Assert.Null(NationalCardStatusRows.Describe(Card(NationalCardState.Approved, DateTime.Now)));

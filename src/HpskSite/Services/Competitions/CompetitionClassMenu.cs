@@ -44,9 +44,16 @@ namespace HpskSite.Services.Competitions
         /// Category alltid Open så att alla C-klasser hamnar i EN radiogrupp = en klass per vapengrupp, Level null).
         /// ⚠️ Bara för att visa. Aldrig för att avgöra regler: vapengrupp och kind hämtas ur <see cref="NationalClasses"/>.
         /// </summary>
-        public static ShootingClass? Find(string? id) =>
-            string.IsNullOrWhiteSpace(id) ? null
-            : ShootingClasses.GetById(id) ?? (NationalAsShooting.TryGetValue(id.Trim(), out var n) ? n : null);
+        /// <param name="hosted">
+        /// True för en Hemortens-värdtävling. "C2" är då Hemortens "C Klass 2" (etikett, Category Open för en radiogrupp), inte den ordinarie C2:an;
+        /// utan <paramref name="hosted"/> slås id:t upp i registret som förut.
+        /// </param>
+        public static ShootingClass? Find(string? id, bool hosted = false)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            if (hosted && NationalAsShooting.TryGetValue(id.Trim(), out var n)) return n;
+            return ShootingClasses.GetById(id) ?? (NationalAsShooting.TryGetValue(id.Trim(), out var m) ? m : null);
+        }
 
         /// <summary>De sju vapengrupperna i förbundets ordning.</summary>
         public static IReadOnlyList<WeaponClass> NationalGroups => NationalClasses.PrecisionWeaponGroups;
@@ -90,7 +97,7 @@ namespace HpskSite.Services.Competitions
             var national = list.Select(c => (Raw: c, Cls: NationalClasses.FindByIdOrLabel(c))).ToList();
 
             if (competition.NationalSeasonId <= 0)
-                return national.Any(x => x.Cls != null)
+                return national.Any(x => x.Cls is { IsRiksOnly: true })
                     ? "Klassen hör till Hemortens Banor och kan inte väljas på den här tävlingen."
                     : null;
 

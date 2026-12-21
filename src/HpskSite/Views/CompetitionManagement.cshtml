@@ -239,7 +239,7 @@
 
             foreach (var id in parsedShootingClassIds)
             {
-                var shootingClass = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id);
+                var shootingClass = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id, compPost.NationalSeasonId > 0);
                 if (shootingClass != null)
                 {
                     competitionShootingClasses.Add(shootingClass);
@@ -586,7 +586,7 @@
                     var availableShootingClasses = parsedShootingClassIds
                         .Select(id => new {
                             id,
-                            name = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id)?.Name ?? id
+                            name = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id, compPost.NationalSeasonId > 0)?.Name ?? id
                         })
                         .ToList();
                     var regViewData = new ViewDataDictionary(ViewData) { { "CompetitionId", competitionId } };

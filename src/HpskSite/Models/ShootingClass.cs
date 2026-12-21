@@ -29,8 +29,15 @@ namespace HpskSite.Models
         /// </summary>
         public int? Level { get; set; }
 
+        /// <summary>
+        /// True för klasser som bara finns i Hemortens Banor (Klass 1 utan märke/brons/silver, Veteran i A/B, Dam Veteran, Junior 2–3 …). De ligger INTE i
+        /// <see cref="ShootingClasses.All"/> och ska aldrig nå en ordinarie tävlings väljare; <see cref="ShootingClasses.AllIncludingRiks"/> har dem.
+        /// Hemortens Klass 2/3 m.fl. är ordinarie klasser och har false.
+        /// </summary>
+        public bool IsRiksClass { get; set; }
+
         public ShootingClass(string id, string name, string description, WeaponClass weapon,
-            ClassCategory category = ClassCategory.Open, int? level = null)
+            ClassCategory category = ClassCategory.Open, int? level = null, bool isRiksClass = false)
         {
             Id = id;
             Name = name;
@@ -38,6 +45,7 @@ namespace HpskSite.Models
             Weapon = weapon;
             Category = category;
             Level = level;
+            IsRiksClass = isRiksClass;
         }
 
         /// <summary>True for Veteran yngre and Veteran äldre — one category where registration rules are concerned.</summary>
@@ -120,6 +128,33 @@ namespace HpskSite.Models
             new ShootingClass("L3_Dam", "L3 Dam", "Luftpistol Dam för Riksmästare", WeaponClass.L, Dam, 3),
         };
 
+        /// <summary>
+        /// De klasser som bara finns i Hemortens (<see cref="ShootingClass.IsRiksClass"/>), byggda ur <see cref="NationalClasses"/>. Namnet är etiketten
+        /// ("C Dam Klass 1 Bronsmärke"), det som lagras på en resultatrad och det en person läser.
+        /// </summary>
+        public static readonly IReadOnlyList<ShootingClass> RiksOnly = NationalClasses.RiksOnly
+            .Select(c => new ShootingClass(c.Id, c.Label, "Hemortens Banor: " + c.Label, c.Weapon, RiksCategory(c), null, isRiksClass: true))
+            .ToList();
+
+        // Dam × Veteran går inte att uttrycka i ClassCategory: Dam vinner, åldersgruppen bärs av NationalClass.Kind.
+        private static ClassCategory RiksCategory(NationalClass c) => c.Category switch
+        {
+            NationalCategory.Dam => Dam,
+            NationalCategory.Junior => Jun,
+            _ => c.Kind switch
+            {
+                NationalClassKind.VeteranYounger => VetY,
+                NationalClassKind.VeteranOlder => VetA,
+                _ => Open
+            }
+        };
+
+        /// <summary>
+        /// Ordinarie klasser plus Hemortens-klasserna. ⚠️ Bara för uppslag av en klass som redan finns (<see cref="GetById"/>, <see cref="GetByName"/>,
+        /// <see cref="Resolve"/>, <see cref="GetWeaponClass"/>, <see cref="ToCanonicalName"/>). Väljare, regler och grupperingar läser <see cref="All"/>.
+        /// </summary>
+        public static readonly IReadOnlyList<ShootingClass> AllIncludingRiks = All.Concat(RiksOnly).ToList();
+
         /// <summary>Id or Name → the class, or null. The one resolver every helper below uses.</summary>
         public static ShootingClass? Resolve(string? idOrName)
         {
@@ -198,23 +233,22 @@ namespace HpskSite.Models
         public static ShootingClass? GetById(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
-            return All.FirstOrDefault(sc => sc.Id.Equals(id.Trim(), StringComparison.OrdinalIgnoreCase));
+            return AllIncludingRiks.FirstOrDefault(sc => sc.Id.Equals(id.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
         public static ShootingClass? GetByName(string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
-            return All.FirstOrDefault(sc => sc.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+            return AllIncludingRiks.FirstOrDefault(sc => sc.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
         /// Display name for a class given as Id or Name — what a PERSON should read. Unknown input
         /// (Springskytte's "C-H 50", a merged "C2+Dam") is returned trimmed and unchanged.
-        /// For the ordinary classes the same thing as <see cref="ToCanonicalName"/>. ⚠️ NOT for a Hemortens (rikstävling) class: its stored form is the
-        /// id ("RT_C_2", see ToCanonicalName) while a person reads the label ("C Klass 2"). Never use DisplayName as a key or store it.
+        /// The same thing as <see cref="ToCanonicalName"/>: a Hemortens-only class has its label as Name ("C Dam Klass 1 Bronsmärke"), and a reused
+        /// ordinary class ("C2") reads as the ordinary class. Hemortens' own screens show <see cref="NationalClass.Label"/>.
         /// </summary>
-        public static string DisplayName(string? idOrName) =>
-            NationalClasses.FindByIdOrLabel(idOrName) is { } riks ? riks.Label : ToCanonicalName(idOrName);
+        public static string DisplayName(string? idOrName) => ToCanonicalName(idOrName);
 
         public static List<ShootingClass> GetActive()
         {
@@ -266,11 +300,12 @@ namespace HpskSite.Models
         {
             if (string.IsNullOrWhiteSpace(shootingClassIdOrName)) return string.Empty;
             var key = shootingClassIdOrName.Trim();
-            var ordinary = (GetById(key) ?? GetByName(key))?.Name;
-            if (ordinary != null) return ordinary;
-            // ⚠️ Rikstävlingens klasser (Hemortens) lagras som ID ("RT_C_Dam_2"), aldrig som visningsnamn: skjutkort, spegelgränser, nationella
-            // listan och kontrollen slår upp raden med NationalClasses.GetById. Ges etiketten ("C Dam Klass 2") blir det ändå id:t. Visning = DisplayName.
-            return NationalClasses.FindByIdOrLabel(key)?.Id ?? key;
+            var known = (GetById(key) ?? GetByName(key))?.Name;
+            if (known != null) return known;
+            // Det gamla Hemortens-id:t ("RT_C_Dam_2") och etiketten ("C Dam Klass 2") för en återanvänd klass ("C2 Dam") läses som aliasen de är.
+            // Ett alias skrivs aldrig: svaret är registrets namn. Tas bort när inga RT_-rader finns kvar.
+            var alias = NationalClasses.FindByIdOrLabel(key);
+            return alias == null ? key : (GetById(alias.Id)?.Name ?? key);
         }
 
         /// <summary>

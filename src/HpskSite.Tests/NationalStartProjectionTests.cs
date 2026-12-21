@@ -8,8 +8,8 @@ namespace HpskSite.Tests
         [Fact]
         public void One_row_per_weapon_group_first_class_wins()
         {
-            var p = NationalStartProjection.Project(new[] { "RT_C_2", "RT_C_Dam_2", "RT_B_3" });
-            Assert.Equal(new[] { ("C", "RT_C_2"), ("B", "RT_B_3") }, p);
+            var p = NationalStartProjection.Project(new[] { "C2", "C2_Dam", "B3" });
+            Assert.Equal(new[] { ("C", "C2"), ("B", "B3") }, p);
         }
 
         [Fact]

@@ -15,16 +15,20 @@ namespace HpskSite.Tests
         private static CompetitionInfo Ordinary() => new() { ShootingClassIds = "[\"A1\",\"C1\"]" };
 
         [Fact]
-        public void Lagringsformen_ar_id_och_visningen_ar_etiketten()
+        public void Lagringsformen_ar_registrets_namn_och_ids_och_namn_hittar_samma_klass()
         {
             foreach (var c in NationalClasses.Precision)
             {
-                Assert.Equal(c.Id, ShootingClasses.ToCanonicalName(c.Id));
-                Assert.Equal(c.Id, ShootingClasses.ToCanonicalName(c.Label));   // en etikett blir aldrig lagrad
-                Assert.Equal(c.Id.ToLowerInvariant(), ShootingClasses.NormalizeKey(c.Label));
-                Assert.Equal(c.Label, ShootingClasses.DisplayName(c.Id));
-                Assert.Equal(c.Label, ShootingClasses.DisplayName(c.Label));
-                Assert.Same(NationalClasses.GetById(c.Id), NationalClasses.FindByIdOrLabel(c.Id));
+                var reg = ShootingClasses.GetById(c.Id)!;
+                Assert.Equal(reg.Name, ShootingClasses.ToCanonicalName(c.Id));
+                Assert.Equal(reg.Name, ShootingClasses.ToCanonicalName(reg.Name));
+                Assert.Equal(reg.Name, ShootingClasses.DisplayName(c.Id));
+                Assert.Equal(reg.Name.ToLowerInvariant(), ShootingClasses.NormalizeKey(c.Id));
+                Assert.Same(c, NationalClasses.GetById(reg.Name));
+                Assert.Same(c, NationalClasses.FindByIdOrLabel(c.Id));
+                Assert.Same(c, NationalClasses.FindByIdOrLabel(c.Label));
+                // Etiketten ("C Klass 2") hittar klassen men blir aldrig lagrad: svaret är registrets namn.
+                Assert.Equal(reg.Name, ShootingClasses.ToCanonicalName(c.Label));
             }
         }
 
@@ -45,14 +49,16 @@ namespace HpskSite.Tests
                 Assert.Equal(c.Name, ShootingClasses.DisplayName(c.Id));
             }
             Assert.DoesNotContain(ShootingClasses.All, c => c.Id.StartsWith("RT_", StringComparison.Ordinal));
-            Assert.Null(ShootingClasses.GetById("RT_C_2"));   // riksklasserna är fortfarande inte i registret
+            Assert.Null(ShootingClasses.GetById("RT_C_2"));   // aliaset finns bara i NationalClasses, aldrig som registerrad
         }
 
         [Fact]
         public void Sidans_visningsklass_hittar_bade_ordinarie_och_riksklass()
         {
             Assert.Equal("A1", CompetitionClassMenu.Find("A1")!.Name);
-            var rt = CompetitionClassMenu.Find("RT_C_Dam_2")!;
+            // Utan värdtävling är "C2_Dam" den ordinarie klassen; på en Hemortens-värd är det Hemortens "C Dam Klass 2".
+            Assert.Equal("C2 Dam", CompetitionClassMenu.Find("C2_Dam")!.Name);
+            var rt = CompetitionClassMenu.Find("C2_Dam", hosted: true)!;
             Assert.Equal("C Dam Klass 2", rt.Name);
             Assert.Equal(WeaponClass.C, rt.Weapon);
             Assert.Equal(ClassCategory.Open, rt.Category);   // alla C-klasser i EN radiogrupp = en klass per vapengrupp
@@ -81,20 +87,20 @@ namespace HpskSite.Tests
         [Fact]
         public void En_klass_per_vapengrupp_och_C_med_Vet_Y_nekas()
         {
-            Assert.Null(CompetitionClassMenu.Refusal(Host(), new[] { "RT_C_2", "RT_A_2", "RT_A_M_3" }));   // tre starter i tre grupper
-            var two = CompetitionClassMenu.Refusal(Host(), new[] { "RT_C_2", "RT_C_VetY" });               // Stefans första tolkning: avvisas
+            Assert.Null(CompetitionClassMenu.Refusal(Host(), new[] { "C2", "A2", "A_m_3" }));   // tre starter i tre grupper
+            var two = CompetitionClassMenu.Refusal(Host(), new[] { "C2", "C_Vet_Y" });          // Stefans första tolkning: avvisas
             Assert.NotNull(two);
             Assert.Contains("en klass i C", two!, StringComparison.OrdinalIgnoreCase);
-            Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "RT_C_2", "RT_C_Dam_2" }));       // öppen + dam i C = två klasser
-            Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "RT_A_2", "RT_A_2" }));           // samma klass två gånger
+            Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "C2", "C2_Dam" }));    // öppen + dam i C = två klasser
+            Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "A2", "A2" }));        // samma klass två gånger
         }
 
         [Fact]
         public void Bara_erbjudna_vapengrupper_och_bara_riksklasser_pa_vardtavlingen()
         {
             var onlyA = Host(CompetitionClassMenu.StoreForGroups(new[] { WeaponClass.A }));
-            Assert.Null(CompetitionClassMenu.Refusal(onlyA, new[] { "RT_A_2" }));
-            Assert.NotNull(CompetitionClassMenu.Refusal(onlyA, new[] { "RT_C_2" }));   // tillfället har inte vapengrupp C
+            Assert.Null(CompetitionClassMenu.Refusal(onlyA, new[] { "A2" }));
+            Assert.NotNull(CompetitionClassMenu.Refusal(onlyA, new[] { "C2" }));   // tillfället har inte vapengrupp C
             Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "A1" }));       // en ordinarie klass på en värd
             Assert.NotNull(CompetitionClassMenu.Refusal(Host(), new[] { "RT_nonsens" }));
         }
@@ -102,8 +108,11 @@ namespace HpskSite.Tests
         [Fact]
         public void Riksklass_pa_ordinarie_tavling_nekas_men_ordinarie_klasser_ar_orort()
         {
-            Assert.NotNull(CompetitionClassMenu.Refusal(Ordinary(), new[] { "RT_C_2" }));
-            Assert.NotNull(CompetitionClassMenu.Refusal(Ordinary(), new[] { "C Klass 2" }));   // även etiketten
+            Assert.NotNull(CompetitionClassMenu.Refusal(Ordinary(), new[] { "C_Dam_1b" }));
+            Assert.NotNull(CompetitionClassMenu.Refusal(Ordinary(), new[] { "C Dam Klass 1 Bronsmärke" }));   // även etiketten
+            Assert.NotNull(CompetitionClassMenu.Refusal(Ordinary(), new[] { "A_VetY" }));                      // Veteran i A finns bara i Hemortens
+            // Hemortens Klass 2/3, C Dam 2–3 och C Vet Y/Ä ÄR ordinarie klasser och får väljas på en ordinarie tävling.
+            Assert.Null(CompetitionClassMenu.Refusal(Ordinary(), new[] { "C2", "A3", "C2_Dam", "C_Vet_A" }));
             Assert.Null(CompetitionClassMenu.Refusal(Ordinary(), new[] { "A1", "C1", "C_Vet_Y" }));   // dubbel-C och annat hanteras av ClassRegistrationRule, inte här
             Assert.Null(CompetitionClassMenu.Refusal(Ordinary(), new[] { "C-H 50" }));         // springskyttets sammansatta klasser rörs inte
         }
@@ -124,8 +133,9 @@ namespace HpskSite.Tests
         [Fact]
         public void Veteranklasser_utanfor_C_finns_bara_i_rikstavlingen()
         {
-            Assert.NotNull(NationalClasses.GetById("RT_A_VetY"));
-            Assert.Null(ShootingClasses.GetById("RT_A_VetY"));
+            Assert.NotNull(NationalClasses.GetById("A_VetY"));
+            Assert.True(ShootingClasses.GetById("A_VetY")!.IsRiksClass);
+            Assert.DoesNotContain(ShootingClasses.All, c => c.Id == "A_VetY");
             Assert.DoesNotContain(ShootingClasses.All, c => c.IsVeteran && c.Weapon is not (WeaponClass.C or WeaponClass.L));
         }
     }

@@ -13,7 +13,7 @@ namespace HpskSite.Tests
         private const int Season = 2147480920, OtherSeason = 2147480921, Checker = 2147480930;
         private const int A = 2147480931, B = 2147480932, C = 2147480933, D = 2147480934, E = 2147480935;
 
-        private static NationalListRow Row(int member, int total, int xs, string cls = "RT_C_1u") =>
+        private static NationalListRow Row(int member, int total, int xs, string cls = "C_1u") =>
             new(member, cls, 1, total, xs, 0, new[] { total }, 0);
 
         [Fact]
@@ -35,7 +35,7 @@ namespace HpskSite.Tests
             var ranked = NationalListRows.Rank(new[]
             {
                 Row(1, 280, 5), Row(2, 290, 1), Row(3, 280, 7), Row(4, 280, 5), Row(5, 100, 0),
-                Row(6, 295, 9, "RT_C_2"),
+                Row(6, 295, 9, "C2"),
             });
             int Place(int member) => ranked.Single(r => r.MemberId == member).Place;
             Assert.Equal(1, Place(2));
@@ -49,7 +49,7 @@ namespace HpskSite.Tests
         [Fact]
         public void Vid_lika_poang_och_innertior_avgor_aterrakningen_fran_sista_serien()
         {
-            static NationalListRow R(int member, params int[] series) => new(member, "RT_C_1u", 1, series.Sum(), 4, 0, series, 0);
+            static NationalListRow R(int member, params int[] series) => new(member, "C_1u", 1, series.Sum(), 4, 0, series, 0);
             var ranked = NationalListRows.Rank(new[]
             {
                 // Alla fem: 294 poäng och 4 innertior. Återräkningen läser serierna från sista och bakåt.
@@ -140,15 +140,15 @@ namespace HpskSite.Tests
             var host2 = Host(f, Season, 2);                 // tillfälle 2: står inte i NationalClubHost men räknas
             var elsewhere = Host(f, OtherSeason, 1);        // ett annat år
 
-            Card(f, host1, A, "RT_C_1u", Full("[\"10\",\"10\",\"9\",\"X\",\"8\"]"));   // godkänt, JSON-format som SaveResult skriver
-            Card(f, host2, B, "RT_C_1u", Full("X X 10 10 9"));                           // godkänt på tillfälle 2
-            Card(f, host1, C, "RT_C_1u", Full("10 10 10 10 10"));                        // väntar på kontroll
-            Card(f, host1, D, "RT_C_1u", Full("10 10 10 10 9"));                         // godkänt, ändras sedan
-            Card(f, host1, E, "RT_C_1u", new[] { "10 10 10 10 10", "10 10 10 10 10" });   // godkänt men bara två serier
-            Card(f, elsewhere, A, "RT_C_1u", Full("10 10 10 10 10"));                    // godkänt men i ett annat år
+            Card(f, host1, A, "C_1u", Full("[\"10\",\"10\",\"9\",\"X\",\"8\"]"));   // godkänt, JSON-format som SaveResult skriver
+            Card(f, host2, B, "C_1u", Full("X X 10 10 9"));                           // godkänt på tillfälle 2
+            Card(f, host1, C, "C_1u", Full("10 10 10 10 10"));                        // väntar på kontroll
+            Card(f, host1, D, "C_1u", Full("10 10 10 10 9"));                         // godkänt, ändras sedan
+            Card(f, host1, E, "C_1u", new[] { "10 10 10 10 10", "10 10 10 10 10" });   // godkänt men bara två serier
+            Card(f, elsewhere, A, "C_1u", Full("10 10 10 10 10"));                    // godkänt men i ett annat år
 
             foreach (var (host, member) in new[] { (host1, A), (host2, B), (host1, D), (host1, E), (elsewhere, A) })
-                Assert.True(NationalCardRows.Decide(f.Db, host, member, "RT_C_1u", true, Checker, "Olle", null).Ok);
+                Assert.True(NationalCardRows.Decide(f.Db, host, member, "C_1u", true, Checker, "Olle", null).Ok);
             f.Db.Execute("UPDATE dbo.PrecisionResultEntry SET Shots = N'9 9 9 9 9' WHERE CompetitionId = @0 AND MemberId = @1 AND SeriesNumber = 3", host1, D);
 
             var list = NationalListRows.Load(f.Db, Season, 6);
