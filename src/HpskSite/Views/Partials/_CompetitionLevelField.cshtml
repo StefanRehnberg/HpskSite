@@ -1,6 +1,7 @@
 @model string
 @using HpskSite.CompetitionTypes.Common
 @inject Umbraco.Cms.Core.Services.IContentTypeService LevelContentTypeService
+@inject HpskSite.Services.AdminAuthorizationService LevelAuth
 @*
     TÄVLINGSNIVÅ — vad tävlingen är godkänd som (SHB C.3.1), delad av
     tävlingsguiden, redigeringsmodalen och Springskyttemodalen. Modellen är dialogens
@@ -36,6 +37,8 @@
     }
     catch { levelPropertyExists = false; }
     var selectId = prefix + CompetitionLevel.PropertyAlias;
+    // Rikstävling kan bara sättas av en sajtadministratör (CompetitionLevel.RoleRefusal prövar det på servern; här bara valet i listan).
+    var canSetRiks = await LevelAuth.IsCurrentUserAdminAsync();
     var scriptIncluded = Context.Items.ContainsKey("hpskCompetitionLevelScript");
     Context.Items["hpskCompetitionLevelScript"] = true;
 }
@@ -49,7 +52,9 @@
         <select class="form-select" id="@selectId" name="@CompetitionLevel.PropertyAlias">
             @foreach (var o in CompetitionLevel.All)
             {
-                <option value="@o.Value">@o.Label</option>
+                var riksLocked = o.Value == CompetitionLevel.Riks && !canSetRiks;
+                @* En redan sparad rikstävling visas som vald, men valet kan inte väljas av någon annan än en sajtadministratör. *@
+                <option value="@o.Value" disabled="@riksLocked">@o.Label@(riksLocked ? " (bara sajtadministratör)" : "")</option>
             }
         </select>
         <div class="form-text" id="@(prefix)competitionLevelExplain"></div>
@@ -82,6 +87,7 @@
         var LEVELS = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
             CompetitionLevel.All.Select(o => new { value = o.Value, label = o.Label, explanation = o.Explanation, requiresClub = o.RequiresClub })));
         var SCOPE_TO_LEVEL = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(CompetitionLevel.ScopeSuggestions));
+        var CAN_SET_RIKS = @(canSetRiks ? "true" : "false");
         var FORENING = '@CompetitionLevel.Forening', KRETS = '@CompetitionLevel.Krets', NATIONELL = '@CompetitionLevel.Nationell';
 
         function el(prefix, name) { return document.getElementById(prefix + name); }
@@ -121,6 +127,8 @@
             if (cb && cb.checked && club) return FORENING;
             var result;
             var fromScope = SCOPE_TO_LEVEL[scopeValue(prefix)];
+            // En rikstävling kan bara sajtadmin sätta: för alla andra föreslår dialogen den närmaste nivån de får välja.
+            if (fromScope === '@CompetitionLevel.Riks' && !CAN_SET_RIKS) fromScope = NATIONELL;
             if (fromScope) result = (fromScope === FORENING && !club) ? KRETS : fromScope;
             else if (club) result = FORENING;
             else if (hasRegion(prefix)) result = KRETS;
@@ -146,7 +154,10 @@
 
                 for (var i = 0; i < sel.options.length; i++) {
                     var o = level(sel.options[i].value);
-                    sel.options[i].disabled = !!(o && o.requiresClub && !club && sel.options[i].value !== sel.value);
+                    var needsClub = !!(o && o.requiresClub && !club);
+                    // Rikstävling kan bara en sajtadministratör sätta; en redan vald (sparad) rikstävling står kvar som vald.
+                    var riksLocked = sel.options[i].value === '@CompetitionLevel.Riks' && !CAN_SET_RIKS;
+                    sel.options[i].disabled = (needsClub || riksLocked) && sel.options[i].value !== sel.value;
                 }
 
                 var cur = level(sel.value);

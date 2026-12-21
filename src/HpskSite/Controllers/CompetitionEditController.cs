@@ -423,6 +423,10 @@ namespace HpskSite.Controllers
                     var levelRaw = ReadFieldOrContentAsString(request.Fields, HpskSite.CompetitionTypes.Common.CompetitionLevel.PropertyAlias, content);
                     if (!HpskSite.CompetitionTypes.Common.CompetitionLevel.IsValid(levelRaw))
                         return Ok(new { success = false, message = $"Okänd tävlingsnivå: \"{levelRaw}\"." });
+                    var levelRoleError = HpskSite.CompetitionTypes.Common.CompetitionLevel.RoleRefusal(
+                        levelRaw, content.CompetitionLevel, await _authorizationService.IsCurrentUserAdminAsync());
+                    if (levelRoleError != null)
+                        return Ok(new { success = false, message = levelRoleError });
                     var levelError = HpskSite.CompetitionTypes.Common.CompetitionLevel.ConsistencyError(
                         levelRaw,
                         ReadFieldOrContentAsBool(request.Fields, "isClubOnly", content),

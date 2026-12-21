@@ -152,6 +152,17 @@ namespace HpskSite.CompetitionTypes.Common
         }
 
         /// <summary>
+        /// Rikstävling är Förbundets uppdrag (SHB C.3.1.2) och söks inte hos kretsen: ingen godkänner den. Därför kan bara en sajtadministratör
+        /// SÄTTA den (Stefan 2026-12-21). En tävling som redan är en rikstävling får stå kvar när någon annan redigerar något annat.
+        /// Null = i ordning. <paramref name="current"/> är det sparade värdet (tomt vid skapande).
+        /// ⚠️ Prövas på servern i båda sparvägarna; att dölja valet i dialogen räcker inte.
+        /// </summary>
+        public static string? RoleRefusal(string? requested, string? current, bool isSiteAdmin)
+            => !isSiteAdmin && Normalize(requested) == Riks && Normalize(current) != Riks
+                ? "Rikstävling kan bara sättas av en sajtadministratör. Rikstävlingar anordnas av Förbundet eller på Förbundsstyrelsens uppdrag."
+                : null;
+
+        /// <summary>
         /// Kategorin får inte säga emot "endast klubbens egna medlemmar", kräva en klubb som
         /// saknas eller vara föreningstävling med standardmedaljer. Null = i ordning.
         /// Bara en BEKRÄFTAD (icke-tom) kategori prövas.

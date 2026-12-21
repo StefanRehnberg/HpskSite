@@ -1016,6 +1016,11 @@ namespace HpskSite.Controllers
                 {
                     return Ok(new { success = false, message = $"Okänd tävlingsnivå: \"{_level}\"." });
                 }
+                var _levelRoleError = HpskSite.CompetitionTypes.Common.CompetitionLevel.RoleRefusal(_level, null, await _authorizationService.IsCurrentUserAdminAsync());
+                if (_levelRoleError != null)
+                {
+                    return Ok(new { success = false, message = _levelRoleError });
+                }
                 var _rangeTimeError = HpskSite.Models.CompetitionRangeTimes.Validate(
                     ReadFieldAsString(request.Fields, "rangeStartTime"), ReadFieldAsString(request.Fields, "rangeEndTime"));
                 if (_rangeTimeError != null)
