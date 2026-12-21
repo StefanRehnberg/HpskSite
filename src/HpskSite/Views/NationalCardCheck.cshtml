@@ -66,7 +66,7 @@
                 + `<div class="text-muted small mb-2">${waiting} av ${cards.length} återstår</div>`
                 + '<div class="list-group shadow-sm">' + cards.map((c, i) => `
                 <button type="button" class="list-group-item list-group-item-action card-row d-flex justify-content-between align-items-center gap-2" data-i="${i}">
-                    <span><b>${esc(c.name)}</b><br><span class="text-muted small">${esc(c.classLabel)} · ${c.total} · ${c.xs} X${c.sendMirror ? ' · skicka in spegel' : ''}</span></span>
+                    <span><b>${esc(c.name)}</b><br><span class="text-muted small">${esc(c.classLabel)} · ${c.total} · ${c.xs} X${c.sendMirror ? ' · skicka in speglar' : ''}</span></span>
                     <span class="text-end">${badge(c)}</span>
                 </button>`).join('') + '</div>';
             content.querySelectorAll('.card-row').forEach(b => b.onclick = () => showCard(cards[+b.dataset.i]));
@@ -84,7 +84,7 @@
                     <table class="table table-sm mt-3 mb-2 shots"><thead><tr><th>Serie</th><th>Skott</th><th class="text-end">Summa</th></tr></thead><tbody>
                     ${res.data.series.map(s => `<tr><td>${s.number}</td><td>${esc(s.shots)}</td><td class="text-end">${s.sum}</td></tr>`).join('')}
                     </tbody></table>
-                    <div><b>Total ${card.total} · ${card.xs} X</b>${card.sendMirror ? ' <span class="badge bg-dark ms-2">Skicka in spegel</span>' : ''}</div>
+                    <div><b>Total ${card.total} · ${card.xs} X</b>${card.sendMirror ? ' <span class="badge bg-dark ms-2">Skicka in speglar</span>' : ''}</div>
                 </div></div>
                 <div id="err" class="text-danger small mb-2" role="alert">${esc(error || '')}</div>
                 <div id="actions" class="d-flex gap-2">
