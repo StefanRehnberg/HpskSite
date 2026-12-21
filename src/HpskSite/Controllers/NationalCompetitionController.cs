@@ -115,7 +115,7 @@ namespace HpskSite.Controllers
             if (memberId <= 0) return new();
             using var scope = _scopes.CreateScope();
             var starts = NationalEntryRows.StartsFor(scope.Database, national.Id, memberId)
-                .Select(s => new NationalMyStart(HpskSite.Models.NationalClasses.GetById(s.ClassKey)?.Label ?? s.ClassKey,
+                .Select(s => new NationalMyStart(HpskSite.Services.Competitions.NationalResultTables.LabelOf(s.ClassKey),
                     _clubs.GetClubNameById(s.HostClubId) ?? "", _links.Url(s.HostCompetitionId))).ToList();
             scope.Complete();
             return starts;
@@ -276,8 +276,8 @@ namespace HpskSite.Controllers
             var starts = NationalEntryRows.StartsFor(scope.Database, national.Id, memberId)
                 .Select(s => new
                 {
-                    group = s.WeaponGroup,
-                    label = HpskSite.Models.NationalClasses.GetById(s.ClassKey)?.Label ?? s.ClassKey,
+                    group = s.StartSlot,   // startplatsen: Precisions vapengrupp, Magnums M-klass (flytten nycklar på den)
+                    label = HpskSite.Services.Competitions.NationalResultTables.LabelOf(s.ClassKey),
                     hostClubId = s.HostClubId,
                     locked = NationalEntryRows.SeriesEntered(scope.Database, s.HostCompetitionId, memberId, s.ClassKey)
                 }).ToList();
@@ -337,11 +337,11 @@ namespace HpskSite.Controllers
             var isMagnum = string.Equals(national.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
             // Magnum: EN grupp med M1–M9 (klassen är startplatsen); Precision: en grupp per vapengrupp.
             var groups = isMagnum
-                ? HpskSite.Services.Competitions.CompetitionClassMenu.MagnumIds.Select(id => (object)new
+                ? new List<object> { new
                 {
                     group = "Magnum",
-                    classes = new[] { new { id, name = id, count = byClass.GetValueOrDefault(id) } }
-                }).ToList()
+                    classes = HpskSite.Services.Competitions.CompetitionClassMenu.MagnumIds.Select(id => new { id, name = id, count = byClass.GetValueOrDefault(id) }).ToList()
+                } }
                 : HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => (object)new
                 {
                     group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),

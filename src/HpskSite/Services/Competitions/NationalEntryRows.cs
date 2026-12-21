@@ -17,6 +17,8 @@ IF NOT EXISTS (SELECT 1 FROM dbo.NationalEntry WITH (UPDLOCK, HOLDLOCK) WHERE Na
         public sealed class StartRow
         {
             public string WeaponGroup { get; set; } = "";
+            /// <summary>Startplatsen: Precision = vapengruppen, Magnum = klassen (M1..M9). Äldre rader utan värde bär vapengruppen.</summary>
+            public string StartSlot { get; set; } = "";
             public string ClassKey { get; set; } = "";
             public int HostCompetitionId { get; set; }
             public int HostClubId { get; set; }
@@ -24,15 +26,15 @@ IF NOT EXISTS (SELECT 1 FROM dbo.NationalEntry WITH (UPDLOCK, HOLDLOCK) WHERE Na
 
         /// <summary>Skyttens starter i rikstävlingen med värdklubben (via <c>NationalClubHost</c>).</summary>
         public static IReadOnlyList<StartRow> StartsFor(IDatabase db, int nationalId, int memberId) => db.Fetch<StartRow>(@"
-SELECT s.WeaponGroup, s.ClassKey, s.HostCompetitionId, ISNULL(h.ClubId, 0) AS HostClubId
+SELECT s.WeaponGroup, COALESCE(NULLIF(s.StartSlot, ''), s.WeaponGroup) AS StartSlot, s.ClassKey, s.HostCompetitionId, ISNULL(h.ClubId, 0) AS HostClubId
 FROM dbo.NationalStart s
 LEFT JOIN dbo.NationalClubHost h ON h.NationalId = s.NationalId AND h.DefaultCompetitionId = s.HostCompetitionId
 WHERE s.NationalId = @0 AND s.MemberId = @1
-ORDER BY s.WeaponGroup", nationalId, memberId);
+ORDER BY s.WeaponGroup, COALESCE(NULLIF(s.StartSlot, ''), s.WeaponGroup)", nationalId, memberId);
 
-        /// <summary>Klassen (RT_…) skytten har i vapengruppen, eller null.</summary>
+        /// <summary>Klassen skytten har på startplatsen (<paramref name="weaponGroup"/> = Precisions vapengrupp eller Magnums M-klass), eller null.</summary>
         public static string? ClassForGroup(IDatabase db, int nationalId, int memberId, string weaponGroup) =>
-            db.ExecuteScalar<string?>("SELECT ClassKey FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId = @1 AND WeaponGroup = @2",
+            db.ExecuteScalar<string?>("SELECT ClassKey FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId = @1 AND COALESCE(NULLIF(StartSlot, ''), WeaponGroup) = @2",
                 nationalId, memberId, weaponGroup);
 
         /// <summary>
@@ -65,7 +67,7 @@ ORDER BY s.WeaponGroup", nationalId, memberId);
 
         /// <summary>Värdtävlingen skytten redan skjuter vapengruppen hos, eller 0.</summary>
         public static int HostForGroup(IDatabase db, int nationalId, int memberId, string weaponGroup) =>
-            db.ExecuteScalar<int?>("SELECT HostCompetitionId FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId = @1 AND WeaponGroup = @2",
+            db.ExecuteScalar<int?>("SELECT HostCompetitionId FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId = @1 AND COALESCE(NULLIF(StartSlot, ''), WeaponGroup) = @2",
                 nationalId, memberId, weaponGroup) ?? 0;
     }
 }

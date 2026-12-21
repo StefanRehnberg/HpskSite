@@ -1844,7 +1844,7 @@ namespace HpskSite.Controllers
             {
                 using var db = _umbracoDatabaseFactory.CreateDatabase();
                 if (HpskSite.Services.Competitions.NationalCardCheckerRows.IsNationalHost(db, competitionId)
-                    && db.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.PrecisionResultEntry WHERE CompetitionId = @0", competitionId) > 0)
+                    && db.ExecuteScalar<int>("SELECT COUNT(*) FROM " + HpskSite.Services.Competitions.NationalResultTables.AllEntries + " r WHERE CompetitionId = @0", competitionId) > 0)
                     return "Resultatlistan är tom eftersom inga skjutkort är godkända än. Korten visas när kontrollanten har godkänt dem (se Skjutkort under Nästa steg).";
             }
             catch (Exception ex) { _logger.LogWarning(ex, "EmptyListMessage failed for competition {CompetitionId}", competitionId); }

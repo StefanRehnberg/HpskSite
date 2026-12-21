@@ -9,6 +9,7 @@
     var m = (HpskSite.Controllers.NationalPageModel)ViewData["National"]!;
     var n = m.National;
     var baseUrl = (string)ViewData["NationalBase"]!;
+    var isMagnum = string.Equals(n.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
     ViewBag.MetaDescription = $"Resultat i {n.Name}, {m.Discipline.Name} (inofficiell lista).";
 }
 
@@ -53,15 +54,16 @@
         <div id="natResMine" class="card mb-3 d-none"><div class="card-body py-2"><div class="fw-semibold mb-1">Din placering</div><div id="natResMineList" class="small"></div></div></div>
         <div id="natResControls" class="d-none">
             <div class="row g-2 mb-3 nat-noprint">
-                <div class="col-12 col-md-4">
+                @* Magnum har en enda grupp (M1–M9): rutan finns kvar för skriptet men visas inte. *@
+                <div class="col-12 col-md-4@(isMagnum ? " d-none" : "")">
                     <label class="form-label small mb-1" for="natResGroup">Vapengrupp</label>
                     <select id="natResGroup" class="form-select"></select>
                 </div>
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-@(isMagnum ? "6" : "4")">
                     <label class="form-label small mb-1" for="natResClass">Klass</label>
                     <select id="natResClass" class="form-select"></select>
                 </div>
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-@(isMagnum ? "6" : "4")">
                     <label class="form-label small mb-1" for="natResSearch">Sök namn eller klubb</label>
                     <input id="natResSearch" type="search" class="form-control" autocomplete="off">
                 </div>
@@ -82,7 +84,7 @@
             <div id="natTeamTables"></div>
             <p class="small text-muted mt-3 d-none" id="natTeamNote">
                 Lagets resultat är summan av skyttarnas poäng och innertior, räknat ur godkända skjutkort. Lika poäng: flest innertior, därefter sista serien bakåt och bästa individuella resultat; är lagen lika på allt delar de placering.
-                En reserv ersätter en ordinarie som saknar godkänt resultat. Lag C – Dam är föreningens tre bästa damer i vapengrupp C (en dam i föreningens Lag C ingår inte) och Lägre klasser en skytt i klass 1B och två i klass 1U.
+                En reserv ersätter en ordinarie som saknar godkänt resultat.@(isMagnum ? "" : " Lag C – Dam är föreningens tre bästa damer i vapengrupp C (en dam i föreningens Lag C ingår inte) och Lägre klasser en skytt i klass 1B och två i klass 1U.")
                 Lag som inte är kompletta visas utan placering.
             </p>
         </div>
