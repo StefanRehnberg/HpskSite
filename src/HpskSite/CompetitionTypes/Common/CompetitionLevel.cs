@@ -81,7 +81,7 @@ namespace HpskSite.CompetitionTypes.Common
 
         /// <summary>
         /// Mästerskapet föreslår en kategori: klubbmästerskap → föreningstävling,
-        /// kretsmästerskap → kretstävling, landsdelsmästerskap → landsdelstävling, SM → rikstävling.
+        /// kretsmästerskap → kretstävling, landsdelsmästerskap → landsdelstävling, SM → nationell tävling.
         /// </summary>
         public static readonly IReadOnlyDictionary<string, string> ScopeSuggestions =
             new Dictionary<string, string>(StringComparer.Ordinal)
@@ -89,7 +89,7 @@ namespace HpskSite.CompetitionTypes.Common
                 [CompetitionScopeHelper.Klubbmasterskap] = Forening,
                 [CompetitionScopeHelper.Kretsmasterskap] = Krets,
                 [CompetitionScopeHelper.Landsdelsmasterskap] = Landsdel,
-                [CompetitionScopeHelper.SvensktMasterskap] = Riks,
+                [CompetitionScopeHelper.SvensktMasterskap] = Nationell,
             };
 
         /// <summary>Det kanoniska värdet, eller tom sträng för tomt/okänt.</summary>
