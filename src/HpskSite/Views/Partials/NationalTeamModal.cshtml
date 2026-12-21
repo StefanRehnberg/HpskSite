@@ -163,6 +163,10 @@ document.addEventListener('DOMContentLoaded', function () {
     let editTeam = null;
 
     const kindOf = key => kinds.find(k => k.key === key);
+    // Startplatsen en lagskytt måste ha: Precision = vapengruppen, Magnumprecision = M-klassen (M1..M9). Servern skickar startSlot; äldre svar saknar den.
+    const slotOfKind = k => k.startSlot || k.weaponGroup;
+    const slotOfStart = s => s.startSlot || s.weaponGroup;
+    const slotText = k => (k.startSlot && k.startSlot !== k.weaponGroup) ? `i ${k.startSlot}` : `i vapengrupp ${k.weaponGroup}`;
     const get = async url => (await fetch(url)).json();
     const post = async (url, body) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
 
@@ -344,22 +348,22 @@ document.addEventListener('DOMContentLoaded', function () {
         const area = $('ntShooterArea'), dam = $('ntDamInfo');
         if (!isEdit) {
             const info = $('ntKindInfo');
-            info.textContent = kind ? (kind.named ? `${kind.coreMembers} ordinarie + upp till ${kind.maxSpares} reserver, alla i vapengrupp ${kind.weaponGroup}.` : '') : '';
+            info.textContent = kind ? (kind.named ? `${kind.coreMembers} ordinarie + upp till ${kind.maxSpares} reserver, alla ${slotText(kind)}.` : '') : '';
             dam.classList.toggle('d-none', !(kind && !kind.named));
             area.style.display = kind && kind.named && clubSel.value ? 'block' : 'none';
             syncCreateName(kind);
             if (!kind || !kind.named) { updateCount(mode); return; }
         }
-        const rows = shooters.map(sh => ({ sh, start: sh.starts.find(x => x.weaponGroup === kind.weaponGroup) })).filter(r => r.start);
-        if (!rows.length) { host.innerHTML = `<div class="text-muted small">Inga skyttar från föreningen har en start i vapengrupp ${esc(kind.weaponGroup)}.</div>`; updateCount(mode); return; }
+        const rows = shooters.map(sh => ({ sh, start: sh.starts.find(x => slotOfStart(x) === slotOfKind(kind)) })).filter(r => r.start);
+        if (!rows.length) { host.innerHTML = `<div class="text-muted small">Inga skyttar från föreningen har en start ${esc(slotText(kind))}.</div>`; updateCount(mode); return; }
         const exceptId = isEdit ? editTeam.id : 0;
         let html = `<table class="table table-sm table-hover mb-0 nt-shooters"><thead><tr><th style="width:40px"></th><th>Namn</th><th>Klass</th><th>Värdtävling</th><th>Kort</th><th class="text-center" style="width:70px">Reserv</th></tr></thead><tbody>`;
         rows.forEach(({ sh, start }) => {
-            const blockedBy = sh.inTeams.find(t => t.weaponGroup === kind.weaponGroup && t.teamId !== exceptId);
+            const blockedBy = sh.inTeams.find(t => (t.startSlot || t.weaponGroup) === slotOfKind(kind) && t.teamId !== exceptId);
             const checked = s.members.has(sh.memberId), spare = s.spares.has(sh.memberId);
             html += `<tr class="${blockedBy ? 'text-muted' : ''}" data-m="${sh.memberId}">
                 <td class="nt-pick"><input type="checkbox" class="form-check-input nt-pick-cb" ${checked ? 'checked' : ''} ${blockedBy ? 'disabled' : ''} aria-label="Välj ${esc(sh.name)}"><span class="d-md-none ms-2">${esc(sh.name)}</span></td>
-                <td class="d-none d-md-table-cell">${blockedBy ? '🚫 ' : ''}${esc(sh.name)}${blockedBy ? `<div class="small">Ingår redan i ${esc(blockedBy.teamName)}. En skytt kan bara ingå i ett lag per vapengrupp.</div>` : ''}</td>
+                <td class="d-none d-md-table-cell">${blockedBy ? '🚫 ' : ''}${esc(sh.name)}${blockedBy ? `<div class="small">Ingår redan i ${esc(blockedBy.teamName)}. En skytt kan bara ingå i ett lag per ${kind.startSlot && kind.startSlot !== kind.weaponGroup ? 'lagtävling' : 'vapengrupp'}.</div>` : ''}</td>
                 <td data-label="Klass"><span class="badge ${blockedBy ? 'bg-secondary' : 'bg-success'}">${esc(start.classLabel)}</span></td>
                 <td data-label="Värdtävling">${esc(start.hostName)}</td>
                 <td data-label="Kort">${cardBadge(start.card)}</td>
