@@ -255,15 +255,16 @@ namespace HpskSite.Services
                 return ci;
             }
 
-            foreach (var byComp in rows.GroupBy(r => (int)r.CompetitionId))
+            // K6: en start är (tävling, vapengrupp). En skytt kan ha flera starter i samma tävling (Hemortens: en per vapengrupp);
+            // summeras de ihop får märket fel serieantal och en grupp ur första raden.
+            foreach (var start in SplitByStart(rows, r => (int)r.CompetitionId, r => (string?)r.ShootingClass))
             {
-                int compId = byComp.Key;
+                int compId = start.CompetitionId;
                 var ci = CompInfo(compId);
                 int year = ci.Year;
                 if (year == 0 || !ci.Eligible) continue;
-                var compRows = byComp.ToList();
-                var group = Marken.WeaponGroup((string?)compRows[0].ShootingClass);
-                if (group == null) continue;
+                var compRows = start.Rows;
+                var group = start.Group;
 
                 int total, dim;
                 if (def.HitBased)
@@ -291,6 +292,15 @@ namespace HpskSite.Services
             }
             return list;
         }
+
+        /// <summary>Delar en skyttes rader i starter: en grupp per (tävling, vapengrupp). Rader vars klass saknar vapengrupp räknas inte.</summary>
+        internal static List<(int CompetitionId, string Group, List<T> Rows)> SplitByStart<T>(
+            IEnumerable<T> rows, Func<T, int> competitionId, Func<T, string?> shootingClass) =>
+            rows.Select(r => (Row: r, Comp: competitionId(r), Group: Marken.WeaponGroup(shootingClass(r))))
+                .Where(x => x.Group != null)
+                .GroupBy(x => (x.Comp, x.Group!))
+                .Select(g => (g.Key.Comp, g.Key.Item2, g.Select(x => x.Row).ToList()))
+                .ToList();
 
         /// <summary>Krets level or above (Kretsmästerskap / Landsdelsmästerskap / Svenskt Mästerskap).</summary>
         private static bool IsKretsOrAbove(string? scope) =>
