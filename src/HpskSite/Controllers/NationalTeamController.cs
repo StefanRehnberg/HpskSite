@@ -137,7 +137,7 @@ namespace HpskSite.Controllers
                 return Json(new
                 {
                     success = true, teams = rows,
-                    kinds = NationalTeamRules.Kinds.Select(k => new { key = k.Key, label = k.Label, weaponGroup = k.WeaponGroup, coreMembers = k.CoreMembers, maxSpares = k.MaxSpares, named = k.Named }),
+                    kinds = NationalTeamRules.KindsFor(n.Discipline).Select(k => new { key = k.Key, label = k.Label, weaponGroup = k.WeaponGroup, startSlot = k.StartSlot, coreMembers = k.CoreMembers, maxSpares = k.MaxSpares, named = k.Named }),
                     closedText = NationalTeamRules.ClosedText(n, DateTime.Now, isAdmin),
                     feePerTeam = n.FeePerTeam
                 });
@@ -175,7 +175,7 @@ namespace HpskSite.Controllers
                     name = names.GetValueOrDefault(id, ""),
                     starts = starts.Where(s => s.MemberId == id).Select(s => new
                     {
-                        weaponGroup = s.WeaponGroup, classKey = s.ClassKey,
+                        weaponGroup = s.WeaponGroup, startSlot = s.StartSlot, classKey = s.ClassKey,
                         classLabel = NationalClasses.GetById(s.ClassKey)?.Label ?? s.ClassKey,
                         hostCompetitionId = s.HostCompetitionId, hostName = s.HostClubId > 0 ? ClubName(s.HostClubId) : s.HostName,
                         card = cards[s.HostCompetitionId].GetValueOrDefault((id, NationalCardRows.Norm(s.ClassKey)), "none")
@@ -183,7 +183,7 @@ namespace HpskSite.Controllers
                     inTeams = inTeams.Where(t => t.MemberId == id && teamsById.ContainsKey(t.TeamId)).Select(t =>
                     {
                         var team = teamsById[t.TeamId]; var kind = NationalTeamRules.Kind(t.TeamKind);
-                        return new { teamId = t.TeamId, weaponGroup = kind?.WeaponGroup ?? "", teamName = kind == null ? "" : NationalTeamRules.DisplayName(ClubName(team.ClubId), kind, team.TeamName) };
+                        return new { teamId = t.TeamId, weaponGroup = kind?.WeaponGroup ?? "", startSlot = kind?.StartSlot ?? "", teamName = kind == null ? "" : NationalTeamRules.DisplayName(ClubName(team.ClubId), kind, team.TeamName) };
                     })
                 }).OrderBy(s => s.name, StringComparer.CurrentCultureIgnoreCase).ToList();
                 return Json(new { success = true, shooters });
@@ -222,10 +222,10 @@ namespace HpskSite.Controllers
                 {
                     if (t.TeamId == exceptTeamId || !teams.TryGetValue(t.TeamId, out var other)) continue;
                     var otherKind = NationalTeamRules.Kind(t.TeamKind);
-                    if (otherKind != null && otherKind.WeaponGroup == kind.WeaponGroup)
-                        blocked = $"{names.GetValueOrDefault(id, "Skytten")} ingår redan i {NationalTeamRules.DisplayName(ClubName(other.ClubId), otherKind, other.TeamName)}. En skytt kan bara ingå i ett lag per vapengrupp.";
+                    if (otherKind != null && otherKind.StartSlot == kind.StartSlot)
+                        blocked = $"{names.GetValueOrDefault(id, "Skytten")} ingår redan i {NationalTeamRules.DisplayName(ClubName(other.ClubId), otherKind, other.TeamName)}. En skytt kan bara ingå i ett lag per {(kind.StartSlot == kind.WeaponGroup ? "vapengrupp" : "lagtävling")}.";
                 }
-                candidates[id] = new NationalTeamRules.Candidate(id, mine.Count > 0, mine.Any(s => s.WeaponGroup == kind.WeaponGroup), blocked);
+                candidates[id] = new NationalTeamRules.Candidate(id, mine.Count > 0, mine.Any(s => s.StartSlot == kind.StartSlot), blocked);
             }
             return NationalTeamRules.Validate(kind, memberIds, spareIds, candidates);
         }

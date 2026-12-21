@@ -287,8 +287,7 @@ namespace HpskSite.Controllers
                         payable,
                         // Speglar att skicka in: godkända kort vars poäng når klassens gräns (NationalMirrorLimits).
                         mirrors = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved
-                            && HpskSite.Models.NationalClasses.GetById(c.CardClass) is { } mc
-                            && HpskSite.Models.NationalMirrorLimits.MustSend(rulesYear, mc, c.Series.Sum(s => HpskSite.Services.Competitions.NationalCardRows.SumOf(s.Shots)))),
+                            && HpskSite.Models.NationalMirrorLimits.MustSendClassId(rulesYear, c.CardClass, c.Series.Sum(s => HpskSite.Services.Competitions.NationalCardRows.SumOf(s.Shots)))),
                         checkerChosen = HpskSite.Services.Competitions.NationalCardCheckerRows.List(cardDb, competitionId).Count > 0,
                         total = cards.Count,
                         approved = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved),

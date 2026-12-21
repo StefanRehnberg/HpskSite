@@ -32,6 +32,8 @@ namespace HpskSite.Services.Competitions
         {
             public int MemberId { get; set; }
             public string WeaponGroup { get; set; } = "";
+            /// <summary>Startplatsen: Precision = vapengruppen, Magnum = klassen (M1..M9). Unik per (rikstävling, skytt).</summary>
+            public string StartSlot { get; set; } = "";
             public string ClassKey { get; set; } = "";
             public int HostCompetitionId { get; set; }
             public string HostName { get; set; } = "";
@@ -109,12 +111,12 @@ SELECT CAST(SCOPE_IDENTITY() AS int);", nationalId, clubId, kindKey, teamName);
 
         /// <summary>Föreningens skyttar i rikstävlingen med alla sina starter (en rad per skytt och vapengrupp): anmälda för föreningen via <c>NationalEntry.RepresentedClubId</c>.</summary>
         public static IReadOnlyList<ShooterStart> ClubShooters(IDatabase db, int nationalId, int clubId) => db.Fetch<ShooterStart>(@"
-SELECT s.MemberId, s.WeaponGroup, s.ClassKey, s.HostCompetitionId, ISNULL(c.Name, N'') AS HostName, ISNULL(c.ClubId, 0) AS HostClubId
+SELECT s.MemberId, s.WeaponGroup, s.StartSlot, s.ClassKey, s.HostCompetitionId, ISNULL(c.Name, N'') AS HostName, ISNULL(c.ClubId, 0) AS HostClubId
 FROM dbo.NationalEntry e
 JOIN dbo.NationalStart s ON s.NationalId = e.NationalId AND s.MemberId = e.MemberId
 LEFT JOIN dbo.Competition c ON c.Id = s.HostCompetitionId   -- competition-sql-ok: värdtävlingar är aldrig utkast
 WHERE e.NationalId = @0 AND e.RepresentedClubId = @1
-ORDER BY s.MemberId, s.WeaponGroup", nationalId, clubId);
+ORDER BY s.MemberId, s.StartSlot", nationalId, clubId);
 
         /// <summary>Lagen (ordinarie och reserver) som skyttarna redan ingår i: (skytt, lag, lagtävling).</summary>
         public static IReadOnlyList<(int MemberId, int TeamId, string TeamKind)> MemberTeams(IDatabase db, int nationalId, IReadOnlyCollection<int> memberIds)

@@ -3,8 +3,12 @@ using System.Globalization;
 namespace HpskSite.Services.Competitions
 {
     /// <summary>En lagtävling i Hemortens: nyckeln lagras (<c>NationalTeam.TeamKind</c>) och byts aldrig.</summary>
-    public sealed record NationalTeamKind(string Key, string Label, string WeaponGroup, int CoreMembers, int MaxSpares, bool Named)
+    /// <param name="Slot">Startplatsen en lagskytt måste ha. Utelämnad = vapengruppen (Precision, där startplatsen ÄR vapengruppen); Magnum: klassen (M1..M9).</param>
+    public sealed record NationalTeamKind(string Key, string Label, string WeaponGroup, int CoreMembers, int MaxSpares, bool Named, string? Slot = null)
     {
+        /// <summary>Startplatsen (<c>NationalStart.StartSlot</c>) skytten måste ha för att stå i laget, och som en skytt bara kan ha ETT lag per.</summary>
+        public string StartSlot => Slot ?? WeaponGroup;
+
         /// <summary>Alla som får plats i laget (ordinarie + reserver). 0 för damlaget, som inte namnges.</summary>
         public int MaxTotal => CoreMembers + MaxSpares;
     }
@@ -28,7 +32,21 @@ namespace HpskSite.Services.Competitions
             new NationalTeamKind(KeyDam, "Lag C – Dam",  "C", 0, 0, false),
         };
 
-        public static NationalTeamKind? Kind(string? key) => Kinds.FirstOrDefault(k => k.Key.Equals(key?.Trim(), StringComparison.OrdinalIgnoreCase));
+        /// <summary>
+        /// Magnumprecision: en lagtävling per M-klass, "M1" … "M9" (förbundets text: högst ett lag i var och en, 3 skyttar + 2 reserver, föranmälda och namngivna).
+        /// Namnen är samma som startplatsen, så ett lags skyttar måste ha en start i just den M-klassen. Inga automatiska lag.
+        /// </summary>
+        public static readonly IReadOnlyList<NationalTeamKind> MagnumKinds =
+            HpskSite.Models.ShootingClasses.All.Where(c => c.Weapon == HpskSite.Models.WeaponClass.M)
+                .Select(c => new NationalTeamKind(c.Id, "Lag " + c.Id, "M", 3, 2, true, c.Id)).ToList();
+
+        /// <summary>Lagtävlingarna för en gren (<c>NationalCompetition.Discipline</c>): Magnum har M1–M9, annars (Precision) A, B, C och C – Dam.</summary>
+        public static IReadOnlyList<NationalTeamKind> KindsFor(string? disciplineKey) =>
+            string.Equals(disciplineKey, NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase) ? MagnumKinds : Kinds;
+
+        /// <summary>Lagtävlingen med nyckeln, i vilken gren som helst (nycklarna A, B, C, CDam, M1–M9 är unika).</summary>
+        public static NationalTeamKind? Kind(string? key) =>
+            Kinds.Concat(MagnumKinds).FirstOrDefault(k => k.Key.Equals(key?.Trim(), StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Lagets namn härleds ur föreningen och lagtävlingen ("Haaplinge PK Lag A"); det finns inget lagnamnsfält. Damlaget heter "Haaplinge PK Lag C – Dam".</summary>
         public static string TeamName(string clubName, NationalTeamKind kind) => $"{(clubName ?? "").Trim()} {kind.Label}".Trim();
@@ -109,7 +127,8 @@ namespace HpskSite.Services.Competitions
             foreach (var id in memberIds)
             {
                 if (!candidates.TryGetValue(id, out var c) || !c.EnteredForClub) return "En vald skytt tävlar inte för den här föreningen i Hemortens.";
-                if (!c.HasStartInGroup) return $"En vald skytt har ingen start i vapengrupp {kind.WeaponGroup}.";
+                if (!c.HasStartInGroup)
+                    return kind.StartSlot == kind.WeaponGroup ? $"En vald skytt har ingen start i vapengrupp {kind.WeaponGroup}." : $"En vald skytt har ingen start i {kind.StartSlot}.";
                 if (c.BlockedBy != null) return c.BlockedBy;
             }
             return null;

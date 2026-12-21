@@ -12,7 +12,15 @@ namespace HpskSite.Services.Competitions
     /// <summary>Läser lagen och skyttarnas kort och sätter ihop lagresultaten. Skyttarna kommer ur den nationella listan (bara godkända kort).</summary>
     public static class NationalTeamResultRows
     {
-        private sealed class StartRow { public int MemberId { get; set; } public string WeaponGroup { get; set; } = ""; public string ClassKey { get; set; } = ""; public int HostCompetitionId { get; set; } }
+        private sealed class StartRow { public int MemberId { get; set; } public string WeaponGroup { get; set; } = ""; public string StartSlot { get; set; } = ""; public string ClassKey { get; set; } = ""; public int HostCompetitionId { get; set; } }
+
+        /// <summary>
+        /// Startplatsen en listrad hör till: Precision = klassens vapengrupp, Magnum = M-klassen själv (M1..M9). Okänd klass = tom sträng.
+        /// En klass i Hemortens Precision-register ger sin vapengrupp; en M-klass ur registret ger sitt id.
+        /// </summary>
+        internal static string SlotOf(string? classId) =>
+            NationalClasses.GetById(classId)?.Weapon.ToString()
+            ?? (ShootingClasses.GetById(classId) is { Weapon: WeaponClass.M } m ? m.Id : "");
 
         /// <param name="list">Rader i den nationella listan (<see cref="NationalListRows.Load"/>): godkända och kompletta kort.</param>
         public static NationalTeamTables Load(IDatabase db, int nationalId, IReadOnlyList<NationalListRow> list)
@@ -23,29 +31,31 @@ namespace HpskSite.Services.Competitions
             // Skyttarnas starter (för "Väntar på kontroll": kortet finns men är inte godkänt).
             var memberIds = members.SelectMany(g => g).Select(m => m.MemberId).Distinct().ToList();
             var starts = memberIds.Count == 0 ? new List<StartRow>() : db.Fetch<StartRow>(
-                "SELECT MemberId, WeaponGroup, ClassKey, HostCompetitionId FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId IN (@memberIds)", nationalId, new { memberIds });
+                "SELECT MemberId, WeaponGroup, StartSlot, ClassKey, HostCompetitionId FROM dbo.NationalStart WHERE NationalId = @0 AND MemberId IN (@memberIds)", nationalId, new { memberIds });
+            var discipline = db.ExecuteScalar<string>("SELECT Discipline FROM dbo.NationalCompetition WHERE Id = @0", nationalId);
+            var isMagnum = string.Equals(discipline, NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
             var cardStates = starts.Select(s => s.HostCompetitionId).Distinct().ToDictionary(h => h, h => NationalTeamRows.CardStates(db, h));
 
             NationalMemberScore ScoreOf(NationalListRow r) => new(r.MemberId, r.Total, r.Xs, r.SeriesScores);
-            string Group(NationalListRow r) => NationalClasses.GetById(r.ClassId)?.Weapon.ToString() ?? "";
+            string Group(NationalListRow r) => SlotOf(r.ClassId);
             var byMember = list.ToLookup(r => r.MemberId);
 
             (NationalCardStatus, NationalMemberScore?) CardOf(int memberId, string group)
             {
                 var row = byMember[memberId].FirstOrDefault(r => Group(r) == group);
                 if (row != null) return (NationalCardStatus.Approved, ScoreOf(row));
-                var start = starts.FirstOrDefault(s => s.MemberId == memberId && s.WeaponGroup == group);
+                var start = starts.FirstOrDefault(s => s.MemberId == memberId && s.StartSlot == group);
                 if (start != null && cardStates[start.HostCompetitionId].ContainsKey((memberId, NationalCardRows.Norm(start.ClassKey)))) return (NationalCardStatus.Pending, null);
                 return (NationalCardStatus.None, null);
             }
 
             // Föranmälda lag A, B och C
             var named = new Dictionary<string, IReadOnlyList<NationalTeamResult>>();
-            foreach (var kind in NationalTeamRules.Kinds.Where(k => k.Named))
+            foreach (var kind in NationalTeamRules.KindsFor(discipline).Where(k => k.Named))
             {
                 var results = teams.Where(t => t.TeamKind == kind.Key).Select(t =>
                     NationalTeamResults.CountNamed(t.Id, t.ClubId, kind.CoreMembers,
-                        members[t.Id].OrderBy(m => m.SortOrder).Select(m => (m.MemberId, m.IsSpare)).ToList(), id => CardOf(id, kind.WeaponGroup)));
+                        members[t.Id].OrderBy(m => m.SortOrder).Select(m => (m.MemberId, m.IsSpare)).ToList(), id => CardOf(id, kind.StartSlot)));
                 named[kind.Key] = NationalTeamResults.Rank(results);
             }
 

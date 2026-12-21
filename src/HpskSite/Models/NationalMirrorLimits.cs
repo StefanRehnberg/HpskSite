@@ -54,6 +54,35 @@ namespace HpskSite.Models
             return col < 0 ? null : RowOf(cls)?.Limits[col];
         }
 
+        /// <summary>
+        /// Magnumprecision: en gräns per M-klass (M1–M9), inga märkesklasser. Siffrorna är 2026 års (förbundets inbjudan); 2027 = 2026 tills inbjudan finns,
+        /// som Precision. ⚠️ Bor här och aldrig som tal i en vy.
+        /// </summary>
+        // Gränserna i klassregistrets ordning (M1..M9, ur registret så att inget klass-id skrivs som literal här): 280 280 280 285 290 280 280 280 280.
+        private static readonly int[] MagnumLimitValues = { 280, 280, 280, 285, 290, 280, 280, 280, 280 };
+
+        private static readonly IReadOnlyDictionary<string, int> MagnumLimits =
+            ShootingClasses.All.Where(c => c.Weapon == WeaponClass.M).Select(c => c.Id)
+                .Zip(MagnumLimitValues, (id, limit) => (id, limit))
+                .ToDictionary(x => x.id, x => x.limit, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Magnums rader för regler-sidan: etikett (M1..M9) och gräns, i klassregistrets ordning. Tom när året saknar regler.</summary>
+        public static IReadOnlyList<(string ClassId, int Limit)> MagnumTable(int year) =>
+            !HasLimits(year) ? Array.Empty<(string, int)>() : MagnumLimits.Select(kv => (kv.Key, kv.Value)).ToList();
+
+        /// <summary>
+        /// Gränsen för en korts klass oavsett gren: Precisions klass (id eller namn) eller en Magnum-klass (M1–M9). Null när klassen saknar gräns eller året saknar regler.
+        /// </summary>
+        public static int? ForClassId(int year, string? classId)
+        {
+            if (!HasLimits(year) || string.IsNullOrWhiteSpace(classId)) return null;
+            if (MagnumLimits.TryGetValue(classId.Trim(), out var m)) return m;
+            return NationalClasses.GetById(classId) is { } cls ? For(year, cls) : null;
+        }
+
+        /// <summary>Ska spegeln skickas in för ett kort i klassen <paramref name="classId"/>? Minst gränsen.</summary>
+        public static bool MustSendClassId(int year, string? classId, int total) => ForClassId(year, classId) is int limit && total >= limit;
+
         /// <summary>Ska spegeln skickas in? Minst gränsen, inte över den.</summary>
         public static bool MustSend(int year, NationalClass cls, int total) => For(year, cls) is int limit && total >= limit;
 

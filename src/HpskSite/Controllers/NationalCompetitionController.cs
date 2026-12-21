@@ -432,13 +432,17 @@ namespace HpskSite.Controllers
             };
 
             var tables = new List<object>();
-            foreach (var kind in NationalTeamRules.Kinds.Where(k => k.Named))
+            foreach (var kind in NationalTeamRules.KindsFor(national.Discipline).Where(k => k.Named))
             {
                 var rows = cached.Tables.Named.GetValueOrDefault(kind.Key) ?? Array.Empty<NationalTeamResult>();
                 tables.Add(new { key = kind.Key, label = kind.Label, named = true, rows = rows.Select(r => Row(r, kind)).ToList() });
             }
-            tables.Add(new { key = "CDam", label = "Lag C – Dam", named = false, rows = cached.Tables.Dam.Select(r => Row(r, null)).ToList() });
-            tables.Add(new { key = "Lagre", label = "Lägre klasser", named = false, rows = cached.Tables.Lower.Select(r => Row(r, null)).ToList() });
+            // Damlaget och Lägre klasser finns bara i Precision; Magnum har bara de namngivna lagen M1–M9.
+            if (!string.Equals(national.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase))
+            {
+                tables.Add(new { key = "CDam", label = "Lag C – Dam", named = false, rows = cached.Tables.Dam.Select(r => Row(r, null)).ToList() });
+                tables.Add(new { key = "Lagre", label = "Lägre klasser", named = false, rows = cached.Tables.Lower.Select(r => Row(r, null)).ToList() });
+            }
             return Json(new { published = true, preview, updated = cached.At.ToString("d MMMM HH:mm", new System.Globalization.CultureInfo("sv-SE")), tables });
         }
 

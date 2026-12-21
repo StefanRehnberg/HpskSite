@@ -54,6 +54,57 @@ namespace HpskSite.Tests
             Assert.Equal(starts.Select(s => s.StartSlot), starts.Select(s => s.ClassKey));
         }
 
+        [Theory]
+        [InlineData("M1", 280)] [InlineData("M4", 285)] [InlineData("M5", 290)] [InlineData("M9", 280)]
+        public void Mirror_limit_per_M_class_comes_from_one_table(string cls, int limit)
+        {
+            Assert.Equal(limit, NationalMirrorLimits.ForClassId(2027, cls));
+            Assert.True(NationalMirrorLimits.MustSendClassId(2027, cls, limit));       // minst gränsen
+            Assert.False(NationalMirrorLimits.MustSendClassId(2027, cls, limit - 1));
+        }
+
+        [Fact]
+        public void Mirror_limit_for_other_classes_and_years_is_unchanged()
+        {
+            Assert.Equal(NationalMirrorLimits.For(2026, NationalClasses.GetById("C2")!), NationalMirrorLimits.ForClassId(2026, "C2"));
+            Assert.Null(NationalMirrorLimits.ForClassId(2031, "M1"));   // året saknar regler
+            Assert.Null(NationalMirrorLimits.ForClassId(2027, null));
+            Assert.Equal(9, NationalMirrorLimits.MagnumTable(2027).Count);
+            Assert.Empty(NationalMirrorLimits.MagnumTable(2031));
+        }
+
+        [Fact]
+        public void Team_competitions_follow_the_discipline()
+        {
+            Assert.Equal(new[] { "A", "B", "C", "CDam" }, NationalTeamRules.KindsFor("Precision").Select(k => k.Key).ToArray());
+            Assert.Equal(Enumerable.Range(1, 9).Select(i => "M" + i), NationalTeamRules.KindsFor("Magnumprecision").Select(k => k.Key));
+            Assert.Equal("Lag M3", NationalTeamRules.Kind("m3")!.Label);   // nyckeln slås upp i alla grenar, utan skiftläge
+            Assert.Equal("Lag A", NationalTeamRules.Kind("A")!.Label);
+        }
+
+        [Fact]
+        public void Magnum_team_needs_a_start_in_that_M_class_not_just_any_M_class()
+        {
+            var m3 = NationalTeamRules.Kind("M3")!;
+            Assert.Equal("M3", m3.StartSlot);
+            Assert.Equal("M", m3.WeaponGroup);
+            Assert.Equal("A", NationalTeamRules.Kind("A")!.StartSlot);   // Precision: startplatsen är vapengruppen
+
+            var ok = new Dictionary<int, NationalTeamRules.Candidate> { [1] = new(1, true, true, null) };
+            Assert.Null(NationalTeamRules.Validate(m3, new[] { 1 }, new HashSet<int>(), ok));
+            var noStart = new Dictionary<int, NationalTeamRules.Candidate> { [1] = new(1, true, false, null) };
+            Assert.Contains("M3", NationalTeamRules.Validate(m3, new[] { 1 }, new HashSet<int>(), noStart));
+        }
+
+        [Fact]
+        public void Team_result_slot_is_the_weapon_group_for_precision_and_the_class_for_magnum()
+        {
+            Assert.Equal("M4", NationalTeamResultRows.SlotOf("M4"));
+            Assert.Equal("C", NationalTeamResultRows.SlotOf("C2"));
+            Assert.Equal("", NationalTeamResultRows.SlotOf("okänd"));
+            Assert.Equal("", NationalTeamResultRows.SlotOf(null));
+        }
+
         [Fact]
         public void Precision_start_slot_is_still_the_weapon_group()
         {

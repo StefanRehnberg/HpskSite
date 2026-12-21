@@ -146,7 +146,7 @@ namespace HpskSite.Controllers
                     c.Series.Select(s => (s.Series, NationalCardRows.Text(s.Shots), NationalCardRows.SumOf(s.Shots))).ToList(),
                     c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)), c.Series.Sum(s => NationalCardRows.XOf(s.Shots)), c.DecidedByName,
                     clubOf.TryGetValue(c.MemberId, out var club) && club > 0 ? _clubs.GetClubNameById(club) ?? "" : "",
-                    HpskSite.Models.NationalClasses.GetById(c.CardClass) is { } cls ? HpskSite.Models.NationalMirrorLimits.For(rulesYear, cls) : null))
+                    HpskSite.Models.NationalMirrorLimits.ForClassId(rulesYear, c.CardClass)))
                 .OrderBy(c => c.ClassLabel, StringComparer.Ordinal).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
@@ -157,8 +157,7 @@ namespace HpskSite.Controllers
         private object Row(NationalCardRows.Card c, int rulesYear)
         {
             var total = c.Series.Sum(s => NationalCardRows.SumOf(s.Shots));
-            var cls = HpskSite.Models.NationalClasses.GetById(c.CardClass);
-            var limit = cls == null ? null : HpskSite.Models.NationalMirrorLimits.For(rulesYear, cls);
+            var limit = HpskSite.Models.NationalMirrorLimits.ForClassId(rulesYear, c.CardClass);
             return RowWith(c, limit is int l && total >= l);
         }
 
