@@ -352,7 +352,8 @@ namespace HpskSite.Controllers
                 var classRuleError = (competition != null ? HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, newClasses.Select(c => c.Class)) : null)
                     ?? HpskSite.Models.ClassRegistrationRule.Conflict(
                     newClasses.Select(c => c.Class),
-                    competition?.AllowDualCClassRegistration ?? false);
+                    competition?.AllowDualCClassRegistration ?? false,
+                    competition != null && HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(competition.NationalSeasonId, competition.CompetitionType));
                 if (classRuleError != null)
                     return Json(new { success = false, message = classRuleError });
 
@@ -1035,7 +1036,8 @@ namespace HpskSite.Controllers
                 var lateClassRuleError = HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, classEntries.Select(e => e.Class))
                     ?? HpskSite.Models.ClassRegistrationRule.Conflict(
                     classEntries.Select(e => e.Class),
-                    competition.AllowDualCClassRegistration);
+                    competition.AllowDualCClassRegistration,
+                    HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(competition.NationalSeasonId, competition.CompetitionType));
                 if (lateClassRuleError != null)
                     return Json(new { success = false, message = lateClassRuleError });
 

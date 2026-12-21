@@ -101,6 +101,16 @@ namespace HpskSite.Services.Competitions
                     ? "Klassen hör till Hemortens Banor och kan inte väljas på den här tävlingen."
                     : null;
 
+            // Magnumprecision: klasserna är registrets egna M1–M9 (vapengrupper, inga märkesklasser), och en skytt kan stå i alla nio, en start var.
+            if (NationalDisciplines.IsMagnumHost(competition.NationalSeasonId, competition.CompetitionType))
+            {
+                var notM = list.FirstOrDefault(c => ShootingClasses.GetById(c) is not { Weapon: WeaponClass.M });
+                if (notM != null)
+                    return $"Klassen \"{ShootingClasses.DisplayName(notM)}\" finns inte i Hemortens Magnumprecision. Välj bland M1–M9.";
+                var twice = list.GroupBy(c => ShootingClasses.GetById(c)!.Id, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+                return twice == null ? null : $"Skytten står redan i klass {ShootingClasses.DisplayName(twice.First())}. Samma klass kan bara förekomma en gång.";
+            }
+
             var unknown = national.FirstOrDefault(x => x.Cls == null);
             if (unknown.Raw != null)
                 return $"Klassen \"{ShootingClasses.DisplayName(unknown.Raw)}\" finns inte i Hemortens Banor.";

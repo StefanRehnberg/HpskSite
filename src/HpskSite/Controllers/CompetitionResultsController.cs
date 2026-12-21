@@ -3875,7 +3875,8 @@ namespace HpskSite.Controllers
                     var oldKey = ShootingClasses.NormalizeKey(request.OldShootingClass);
                     var classRuleError = ClassRegistrationRule.Conflict(
                         heldClasses.Where(c => ShootingClasses.NormalizeKey(c) != oldKey).Append(newClass.Name),
-                        competition.AllowDualCClassRegistration);
+                        competition.AllowDualCClassRegistration,
+                        HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(competition.NationalSeasonId, competition.CompetitionType));
                     if (classRuleError != null)
                         return Json(new { success = false, message = classRuleError });
 

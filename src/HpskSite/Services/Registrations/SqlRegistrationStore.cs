@@ -397,10 +397,12 @@ VALUES (@0, @1, @2, @3, NULL, @6, @4, NULL, @5)", competitionId, registrationId,
             }
 
             db.Execute("DELETE FROM dbo.NationalStart WHERE HostCompetitionId = @0 AND MemberId = @1", competitionId, memberId);
-            foreach (var (group, classKey) in NationalStartProjection.Project(classKeys))
+            var discipline = db.ExecuteScalar<string>("SELECT Discipline FROM dbo.NationalCompetition WHERE Id = @0", nationalId);
+            var magnum = string.Equals(discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
+            foreach (var (group, slot, classKey) in NationalStartProjection.Project(classKeys, magnum))
                 db.Execute(@"
 INSERT INTO dbo.NationalStart (NationalId, MemberId, WeaponGroup, StartSlot, ClassKey, HostCompetitionId)
-VALUES (@0, @1, @2, @2, @3, @4)", nationalId, memberId, group, classKey, competitionId);   // StartSlot = vapengruppen (Magnums M1–M9 kommer med Magnum-steget)
+VALUES (@0, @1, @2, @3, @4, @5)", nationalId, memberId, group, slot, classKey, competitionId);   // StartSlot: Precision = vapengruppen, Magnum = klassen (M1..M9)
         }
 
         public bool Delete(int competitionId, int registrationId)

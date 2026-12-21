@@ -490,7 +490,8 @@ namespace HpskSite.Controllers
                 // ⚠️ Regeln fanns bara i klienten — servern tog emot vad som helst. En anmälan
                 //    ersätter hela klasslistan (även vid uppdatering), så listan här är hela svaret.
                 var classRuleError = ClassRegistrationRule.Conflict(selectedClassesList,
-                    competition.AllowDualCClassRegistration);
+                    competition.AllowDualCClassRegistration,
+                    HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(competition.NationalSeasonId, competition.CompetitionType));
                 if (classRuleError != null)
                 {
                     if (IsAjaxRequest()) return Json(new { success = false, message = classRuleError });

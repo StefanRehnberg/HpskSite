@@ -25,6 +25,15 @@ namespace HpskSite.Services.Competitions
 
         public static NationalDiscipline Precision => All[0];
 
+        public static NationalDiscipline Magnum => All[1];
+
+        /// <summary>
+        /// En värdtävling i Hemortens Magnumprecision: kopplad till en nationell tävling och med grenens typ-id. Typ-id:t skrivs vid skapandet
+        /// (<see cref="TypeIdFor"/>), så det är det som skiljer grenarna åt på tävlingen. Jämförelsen är exakt: läsarna jämför skiftläge.
+        /// </summary>
+        public static bool IsMagnumHost(int nationalSeasonId, string? competitionType) =>
+            nationalSeasonId > 0 && string.Equals(competitionType, Magnum.TypeId, StringComparison.Ordinal);
+
         public static NationalDiscipline? BySlug(string? slug) =>
             string.IsNullOrWhiteSpace(slug) ? null : All.FirstOrDefault(d => d.Slug.Equals(slug.Trim(), StringComparison.OrdinalIgnoreCase));
 

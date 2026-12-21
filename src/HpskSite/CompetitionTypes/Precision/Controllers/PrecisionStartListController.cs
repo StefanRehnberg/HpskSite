@@ -1557,7 +1557,8 @@ namespace HpskSite.CompetitionTypes.Precision.Controllers
             var allowDualC = competition?.AllowDualCClassRegistration ?? false;
             var list = classes.ToList();
             return (competition != null ? HpskSite.Services.Competitions.CompetitionClassMenu.Refusal(competition, list) : null)
-                ?? ClassRegistrationRule.Conflict(list, allowDualC);
+                ?? ClassRegistrationRule.Conflict(list, allowDualC,
+                    competition != null && HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(competition.NationalSeasonId, competition.CompetitionType));
         }
 
         internal static (StartListShooter? Shooter, StartListTeam? Team, string? Error) FindShooter(

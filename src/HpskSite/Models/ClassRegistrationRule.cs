@@ -47,7 +47,11 @@ namespace HpskSite.Models
         /// <summary>
         /// Null när klasserna går ihop, annars ett meddelande på svenska som namnger klasserna.
         /// </summary>
-        public static string? Conflict(IEnumerable<string?> classes, bool allowDualC)
+        /// <param name="allowAllMagnum">
+        /// True på en Hemortens-värdtävling i Magnumprecision: M1–M9 är där nio starter, en per M-grupp (förbundets inbjudan), så vapengrupp M släpps ur regeln
+        /// "en klass per vapengrupp". Samma klass två gånger är fortfarande fel. Vanliga Magnum-tävlingar: false.
+        /// </param>
+        public static string? Conflict(IEnumerable<string?> classes, bool allowDualC, bool allowAllMagnum = false)
         {
             var list = classes.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!.Trim()).ToList();
 
@@ -58,7 +62,7 @@ namespace HpskSite.Models
 
             foreach (var group in list
                          .Select(c => (Raw: c, Weapon: ShootingClasses.GetWeaponClass(c)))
-                         .Where(x => x.Weapon.HasValue)
+                         .Where(x => x.Weapon.HasValue && !(allowAllMagnum && x.Weapon.Value == WeaponClass.M))
                          .GroupBy(x => x.Weapon!.Value))
             {
                 var names = group.Select(x => ShootingClasses.ToCanonicalName(x.Raw)).ToList();
