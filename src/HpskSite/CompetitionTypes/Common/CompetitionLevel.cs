@@ -72,16 +72,16 @@ namespace HpskSite.CompetitionTypes.Common
                 "Godkänd av Förbundet efter ansökan via kretsen. Kan ge standardmedaljer och räknas för märkesprov och riksmästarklass.",
                 RequiresClub: false),
             new Option(Nationell, "Nationell tävling", "Nationell",
-                "Godkänd av Förbundet efter ansökan via kretsen och publicerad i Förbundets tävlingsprogram, t.ex. ett SM. Kan ge standardmedaljer och räknas för märkesprov och riksmästarklass.",
+                "Godkänd av Förbundet efter ansökan via kretsen och publicerad i Förbundets tävlingsprogram. Kan ge standardmedaljer och räknas för märkesprov och riksmästarklass.",
                 RequiresClub: false),
             new Option(Riks, "Rikstävling", "Rikstävling",
-                "Anordnas av Förbundet eller på Förbundets uppdrag, t.ex. Hemortens banor.",
+                "Anordnas av Förbundet, eller av krets eller förening på Förbundsstyrelsens uppdrag, t.ex. Hemortens banor (SHB C.3.1.2). Söks inte hos kretsen. Kan ge standardmedaljer och räknas för märkesprov och riksmästarklass.",
                 RequiresClub: false),
         };
 
         /// <summary>
         /// Mästerskapet föreslår en kategori: klubbmästerskap → föreningstävling,
-        /// kretsmästerskap → kretstävling, landsdelsmästerskap → landsdelstävling, SM → nationell tävling.
+        /// kretsmästerskap → kretstävling, landsdelsmästerskap → landsdelstävling, SM → rikstävling (Stefan 2026-12-21: osäkert om ett SM är rikstävling eller nationell; SHB-kategorin är inte kontrollerad, så förslaget står kvar som i oktober).
         /// </summary>
         public static readonly IReadOnlyDictionary<string, string> ScopeSuggestions =
             new Dictionary<string, string>(StringComparer.Ordinal)
@@ -89,7 +89,7 @@ namespace HpskSite.CompetitionTypes.Common
                 [CompetitionScopeHelper.Klubbmasterskap] = Forening,
                 [CompetitionScopeHelper.Kretsmasterskap] = Krets,
                 [CompetitionScopeHelper.Landsdelsmasterskap] = Landsdel,
-                [CompetitionScopeHelper.SvensktMasterskap] = Nationell,
+                [CompetitionScopeHelper.SvensktMasterskap] = Riks,
             };
 
         /// <summary>Det kanoniska värdet, eller tom sträng för tomt/okänt.</summary>

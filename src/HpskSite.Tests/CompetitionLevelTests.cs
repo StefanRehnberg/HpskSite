@@ -23,8 +23,8 @@ namespace HpskSite.Tests
             Assert.Equal(CompetitionLevel.Landsdel,
                 CompetitionLevel.Suggest(CompetitionScopeHelper.Landsdelsmasterskap, false, false, true));
 
-        [Fact] public void SM_foreslas_som_nationell_tavling() =>
-            Assert.Equal(CompetitionLevel.Nationell,
+        [Fact] public void SM_foreslas_som_rikstavling() =>
+            Assert.Equal(CompetitionLevel.Riks,
                 CompetitionLevel.Suggest(CompetitionScopeHelper.SvensktMasterskap, false, false, true));
 
         [Fact] public void Klubbmasterskap_hos_en_klubb_ar_foreningstavling() =>
