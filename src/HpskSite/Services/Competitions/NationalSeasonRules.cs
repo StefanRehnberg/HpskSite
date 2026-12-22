@@ -81,7 +81,7 @@ namespace HpskSite.Services.Competitions
                     if (n.Status == Published) return null;   // en äldre rad med läget Publicerad kan öppnas igen
                     // Datumen krävs inte: utan period visas tävlingen som "Datum meddelas" och anmälan öppnar när perioden är satt.
                     // Utan regler (serier, åldrar) kan klubbens tävling inte skapas: skytten får "saknar regler" i stället för en anmälan.
-                    return HpskSite.Models.NationalRules.For(n.RulesYear) == null
+                    return HpskSite.Models.NationalRules.For(n.RulesYear, n.Discipline) == null
                         ? $"Reglerna för {n.RulesYear} är inte inlagda i sajten än. De läggs in i koden när förbundets inbjudan finns, och först därefter kan anmälan öppnas."
                         : null;
                 case Closed:

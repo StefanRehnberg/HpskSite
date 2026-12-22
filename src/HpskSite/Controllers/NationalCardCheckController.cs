@@ -62,7 +62,8 @@ namespace HpskSite.Controllers
             if (who == null) return StatusCode(403, new { success = false, message = NotChecker });
             using var scope = _scopes.CreateScope(autoComplete: true);
             var year = RulesYearOf(scope.Database, who.Value.Host);
-            var cards = NationalCardRows.Cards(scope.Database, who.Value.Host).Select(x => Row(x, year)).ToList();
+            var discipline = DisciplineOf(scope.Database, who.Value.Host);
+            var cards = NationalCardRows.Cards(scope.Database, who.Value.Host).Select(x => Row(x, year, discipline)).ToList();
             return Json(new { success = true, cards, me = who.Value.Member });
         }
 
@@ -80,9 +81,12 @@ namespace HpskSite.Controllers
             return Json(new
             {
                 success = true,
-                card = Row(card, RulesYearOf(scope.Database, who.Value.Host)),
+                card = Row(card, RulesYearOf(scope.Database, who.Value.Host), DisciplineOf(scope.Database, who.Value.Host)),
                 hash = card.ResultHash,
-                series = card.Series.Select(s => new { number = s.Series, shots = NationalCardRows.Text(s.Shots), sum = NationalCardRows.SumOf(s.Shots) })
+                series = card.Series.Select(s => new { number = s.Series, shots = NationalCardRows.Text(s.Shots), sum = NationalCardRows.SumOf(s.Shots) }),
+                // Militär snabbmatch: kortet visas i tre omgångar med en rubrik och en delsumma var.
+                rounds = NationalDisciplines.Is(DisciplineOf(scope.Database, who.Value.Host), NationalDisciplines.Milsnabb)
+                    ? NationalRound.Milsnabb.Select(r => new { number = r.Number, first = r.FirstSeries, last = r.LastSeries, title = r.Title }) : null
             });
         }
 
@@ -141,12 +145,14 @@ namespace HpskSite.Controllers
                 "SELECT MemberId, RepresentedClubId FROM dbo.NationalEntry WHERE NationalId = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", competitionId)
                 .GroupBy(x => x.MemberId).ToDictionary(g => g.Key, g => g.First().RepresentedClubId);
             var rulesYear = RulesYearOf(scope.Database, competitionId);
+            var discipline = DisciplineOf(scope.Database, competitionId);
             return NationalCardRows.Cards(scope.Database, competitionId).Where(c => c.State == NationalCardState.Approved)
-                .Select(c => new NationalPrintCard(NameOf(c.MemberId), HpskSite.Models.NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
+                .Select(c => new NationalPrintCard(NameOf(c.MemberId), NationalResultTables.LabelOf(c.CardClass, discipline),
                     c.Series.Select(s => (s.Series, NationalCardRows.Text(s.Shots), NationalCardRows.SumOf(s.Shots))).ToList(),
                     c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)), c.Series.Sum(s => NationalCardRows.XOf(s.Shots)), c.DecidedByName,
                     clubOf.TryGetValue(c.MemberId, out var club) && club > 0 ? _clubs.GetClubNameById(club) ?? "" : "",
-                    HpskSite.Models.NationalMirrorLimits.ForClassId(rulesYear, c.CardClass)))
+                    HpskSite.Models.NationalMirrorLimits.ForClassId(rulesYear, c.CardClass, discipline),
+                    NationalDisciplines.Is(discipline, NationalDisciplines.Milsnabb)))
                 .OrderBy(c => c.ClassLabel, StringComparer.Ordinal).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
@@ -154,20 +160,24 @@ namespace HpskSite.Controllers
         private static int RulesYearOf(NPoco.IDatabase db, int hostCompetitionId) => db.ExecuteScalar<int?>(
             "SELECT n.RulesYear FROM dbo.NationalCompetition n WHERE n.Id = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", hostCompetitionId) ?? 0;
 
-        private object Row(NationalCardRows.Card c, int rulesYear)
+        /// <summary>Grenen för värdtävlingens rikstävling.</summary>
+        private static string? DisciplineOf(NPoco.IDatabase db, int hostCompetitionId) => db.ExecuteScalar<string>(
+            "SELECT n.Discipline FROM dbo.NationalCompetition n WHERE n.Id = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", hostCompetitionId);
+
+        private object Row(NationalCardRows.Card c, int rulesYear, string? discipline)
         {
             var total = c.Series.Sum(s => NationalCardRows.SumOf(s.Shots));
-            var limit = HpskSite.Models.NationalMirrorLimits.ForClassId(rulesYear, c.CardClass);
-            return RowWith(c, limit is int l && total >= l);
+            var limit = HpskSite.Models.NationalMirrorLimits.ForClassId(rulesYear, c.CardClass, discipline);
+            return RowWith(c, limit is int l && total >= l, discipline);
         }
 
-        private object RowWith(NationalCardRows.Card c, bool sendMirror) => new
+        private object RowWith(NationalCardRows.Card c, bool sendMirror, string? discipline) => new
         {
             sendMirror,
             memberId = c.MemberId,
             name = NameOf(c.MemberId),
             cardClass = c.CardClass,
-            classLabel = HpskSite.Models.NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
+            classLabel = NationalResultTables.LabelOf(c.CardClass, discipline),
             total = c.Series.Sum(s => NationalCardRows.SumOf(s.Shots)),
             xs = c.Series.Sum(s => NationalCardRows.XOf(s.Shots)),
             state = c.State.ToString(),

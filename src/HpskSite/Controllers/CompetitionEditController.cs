@@ -231,22 +231,17 @@ namespace HpskSite.Controllers
                     direktplaceringConfig = content.DirektplaceringConfig ?? "",
                     // Rikstävlingens värdtävling: dialogen visas i ett begränsat läge och klasserna kommer från rikstävlingen (skrivskyddat).
                     nationalSeasonId = content.NationalSeasonId,
-                    // Magnum-värd: klasserna är M1–M9 (alltid alla nio) och inga vapengrupper att välja bland.
-                    nationalClassGroups = content.NationalSeasonId <= 0 ? null
-                        : HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(content.NationalSeasonId, content.CompetitionType)
-                            ? new[] { new { group = "Magnum", classes = HpskSite.Services.Competitions.CompetitionClassMenu.MagnumIds.ToArray() } }
-                            : HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => new
-                            {
-                                group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
-                                classes = HpskSite.Models.NationalClasses.ForWeapon(w).Select(c => c.Name).ToArray()
-                            }).ToArray(),
+                    // Magnum- och Militär snabbmatch-värd erbjuder alltid grenens alla klasser; bara Precision har vapengrupper att välja bland.
+                    nationalClassGroups = HpskSite.Services.Competitions.NationalDisciplines.OfHost(content.NationalSeasonId, content.CompetitionType) is not { } hostDiscipline ? null
+                        : HpskSite.Services.Competitions.CompetitionClassMenu.Groups(hostDiscipline)
+                            .Select(g => new { group = g.Group, classes = g.Classes.Select(c => c.Name).ToArray() }).ToArray(),
                     // Avgiften: förbundets del (årets inställning) och klubbens påslag. Skytten betalar klubben summan.
                     nationalFee = content.NationalSeasonId > 0 ? NationalFeeDto(content.NationalSeasonId, content.ClubId) : null,
                     // Vapengrupperna tillfället erbjuder (enum-namn) och alla sju att välja bland, i förbundets ordning.
-                    nationalWeaponGroups = content.NationalSeasonId > 0 && !HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(content.NationalSeasonId, content.CompetitionType)
+                    nationalWeaponGroups = HpskSite.Services.Competitions.NationalDisciplines.OfHost(content.NationalSeasonId, content.CompetitionType) == HpskSite.Services.Competitions.NationalDisciplines.Precision
                         ? HpskSite.Services.Competitions.CompetitionClassMenu.OfferedGroups(content.ShootingClassIds).Select(w => w.ToString()).ToArray()
                         : null,
-                    nationalWeaponGroupOptions = content.NationalSeasonId > 0 && !HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(content.NationalSeasonId, content.CompetitionType)
+                    nationalWeaponGroupOptions = HpskSite.Services.Competitions.NationalDisciplines.OfHost(content.NationalSeasonId, content.CompetitionType) == HpskSite.Services.Competitions.NationalDisciplines.Precision
                         ? HpskSite.Services.Competitions.CompetitionClassMenu.NationalGroups.Select(w => new
                         {
                             key = w.ToString(),
@@ -486,8 +481,8 @@ namespace HpskSite.Controllers
                     // så en manipulerad förfrågan kan inte ändra reglerna, avgifter, klasser eller anmälan (Stefan 2026-12-17).
                     HpskSite.Services.Competitions.NationalCompetitionRules.RestrictFormFields(request.Fields);
                     // Vapengrupperna tillfället erbjuder (klubben delar upp Hemortens i flera tävlingar): ersätts av klassidlistan i shootingClassIds.
-                    // Magnum-värd: klasserna är alltid M1–M9, så vapengrupper ignoreras (annars skulle Precisions klasser skrivas på en Magnum-tävling).
-                    if (HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(content.NationalSeasonId, content.CompetitionType))
+                    // Magnum och Militär snabbmatch erbjuder alltid sina klasser, så vapengrupper ignoreras (annars skulle Precisions klasser skrivas på tävlingen).
+                    if (HpskSite.Services.Competitions.NationalDisciplines.OfHost(content.NationalSeasonId, content.CompetitionType) != HpskSite.Services.Competitions.NationalDisciplines.Precision)
                         request.Fields.Remove(HpskSite.Services.Competitions.NationalCompetitionRules.WeaponGroupsKey);
                     else if (HpskSite.Services.Competitions.NationalCompetitionRules.ApplyWeaponGroups(request.Fields) is { } groupsError)
                         return Ok(new { success = false, message = groupsError });

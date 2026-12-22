@@ -71,7 +71,7 @@ namespace HpskSite.Controllers
                 registrationClosed = n.Status == NationalSeasonRules.Open && n.RegistrationClosesAt is DateTime rc && now > rc,
                 periodText = n.PeriodStart is DateTime a && n.PeriodEnd is DateTime b ? $"{a.ToString("d MMM", Sv).Replace(".", "")} – {Long(b)}" : null,
                 registrationClosesText = Long(n.RegistrationClosesAt),
-                discipline = n.Discipline, rulesYear = n.RulesYear, rulesReady = HpskSite.Models.NationalRules.For(n.RulesYear) != null,
+                discipline = n.Discipline, rulesYear = n.RulesYear, rulesReady = HpskSite.Models.NationalRules.For(n.RulesYear, n.Discipline) != null,
                 feePerStart = n.FeePerStart, feePerTeam = n.FeePerTeam,
                 feeLineText = NationalSeasonRules.FeeLine(n.FeePerStart),
                 teamFeeLineText = NationalSeasonRules.TeamFeeLine(n.FeePerTeam),

@@ -2556,7 +2556,7 @@ namespace HpskSite.Controllers
             var rows = new List<object>();
             foreach (var t in teams)
             {
-                var kind = HpskSite.Services.Competitions.NationalTeamRules.Kind(t.TeamKind);
+                var kind = HpskSite.Services.Competitions.NationalTeamRules.Kind(national?.Discipline, t.TeamKind);
                 if (kind == null) continue;
                 rows.Add(new
                 {

@@ -39,19 +39,45 @@ namespace HpskSite.Services.Competitions
             return text.Length == 0 ? "" : char.ToUpper(text[0]) + text[1..];
         }
 
+        // Militär snabbmatch: registrets klasser, i visningsform med Category Open så att alla C-klasser hamnar i EN radiogrupp (en start per vapengrupp).
+        private static readonly IReadOnlyDictionary<string, ShootingClass> MilsnabbAsShooting =
+            NationalStartClasses.Milsnabb.ToDictionary(c => c.Id, c => new ShootingClass(c.Id, c.Name, c.Description, c.Weapon, ClassCategory.Open, c.Level),
+                StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Klass-id:na en värdtävling i grenen erbjuder. Precision: vapengrupperna klubben valt; Magnum och Militär snabbmatch: alla.</summary>
+        public static IReadOnlyList<string> HostClassIds(NationalDiscipline discipline, string? shootingClassIds) =>
+            discipline == NationalDisciplines.Magnum ? MagnumIds
+            : discipline == NationalDisciplines.Milsnabb ? NationalStartClasses.Milsnabb.Select(c => c.Id).ToList()
+            : OfferedNational(shootingClassIds).Select(c => c.Id).ToList();
+
+        /// <summary>Grenens klasser gruppvis för listor och väljare: (gruppens namn, klasserna). Magnum är EN grupp.</summary>
+        public static IReadOnlyList<(string Group, IReadOnlyList<(string Id, string Name)> Classes)> Groups(NationalDiscipline discipline)
+        {
+            (string, IReadOnlyList<(string, string)>) Of(string group, IEnumerable<(string, string)> classes) => (group, classes.ToList());
+
+            if (discipline == NationalDisciplines.Magnum)
+                return new[] { Of("Magnum", MagnumIds.Select(id => (id, id))) };
+            if (discipline == NationalDisciplines.Milsnabb)
+                return NationalStartClasses.MilsnabbGroups.Select(w => Of(ShootingClasses.WeaponGroupLabel(w),
+                    NationalStartClasses.Milsnabb.Where(c => c.Weapon == w).Select(c => (c.Id, c.Name)))).ToList();
+            return NationalClasses.PrecisionWeaponGroups.Select(w => Of(ShootingClasses.WeaponGroupLabel(w),
+                NationalClasses.ForWeapon(w).Select(c => (c.Id, c.Name)))).ToList();
+        }
+
         /// <summary>
         /// Klassen som sidans anmälningsdialog visar. En ordinarie klass är registrets egen; en Hemortens-klass är en visningsform (Name = etikett,
         /// Category alltid Open så att alla C-klasser hamnar i EN radiogrupp = en klass per vapengrupp, Level null).
         /// ⚠️ Bara för att visa. Aldrig för att avgöra regler: vapengrupp och kind hämtas ur <see cref="NationalClasses"/>.
         /// </summary>
-        /// <param name="hosted">
-        /// True för en Hemortens-värdtävling. "C2" är då Hemortens "C Klass 2" (etikett, Category Open för en radiogrupp), inte den ordinarie C2:an;
-        /// utan <paramref name="hosted"/> slås id:t upp i registret som förut.
+        /// <param name="host">
+        /// Grenen en Hemortens-värdtävling hör till, annars null. "C2" är för Precision Hemortens "C Klass 2", för Militär snabbmatch registrets C2 i
+        /// visningsform; utan värd slås id:t upp i registret som förut.
         /// </param>
-        public static ShootingClass? Find(string? id, bool hosted = false)
+        public static ShootingClass? Find(string? id, NationalDiscipline? host = null)
         {
             if (string.IsNullOrWhiteSpace(id)) return null;
-            if (hosted && NationalAsShooting.TryGetValue(id.Trim(), out var n)) return n;
+            if (host == NationalDisciplines.Precision && NationalAsShooting.TryGetValue(id.Trim(), out var n)) return n;
+            if (host == NationalDisciplines.Milsnabb && MilsnabbAsShooting.TryGetValue(id.Trim(), out var s)) return s;
             return ShootingClasses.GetById(id) ?? (NationalAsShooting.TryGetValue(id.Trim(), out var m) ? m : null);
         }
 
@@ -113,6 +139,23 @@ namespace HpskSite.Services.Competitions
                     return $"Klassen \"{ShootingClasses.DisplayName(notM)}\" finns inte i Hemortens Magnumprecision. Välj bland M1–M9.";
                 var twice = list.GroupBy(c => ShootingClasses.GetById(c)!.Id, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
                 return twice == null ? null : $"Skytten står redan i klass {ShootingClasses.DisplayName(twice.First())}. Samma klass kan bara förekomma en gång.";
+            }
+
+            // Militär snabbmatch: registrets egna klasser i A, A Opt, B, C och R, en klass per vapengrupp.
+            if (NationalDisciplines.OfHost(competition.NationalSeasonId, competition.CompetitionType) == NationalDisciplines.Milsnabb)
+            {
+                var starts = list.Select(c => (Raw: c, Start: NationalStartClasses.Resolve(NationalDisciplines.Milsnabb.Key, c))).ToList();
+                var missing = starts.FirstOrDefault(x => x.Start == null);
+                if (missing.Raw != null)
+                    return $"Klassen \"{ShootingClasses.DisplayName(missing.Raw)}\" finns inte i Hemortens Militär snabbmatch.";
+                var again = starts.GroupBy(x => x.Start!.Id, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+                if (again != null)
+                    return $"Skytten står redan i klass {ShootingClasses.DisplayName(again.Key)}. Samma klass kan bara förekomma en gång.";
+                var both = starts.GroupBy(x => x.Start!.StartSlot).FirstOrDefault(g => g.Count() > 1);
+                if (both == null) return null;
+                var groupLabel = ShootingClasses.WeaponGroupLabel(Enum.Parse<WeaponClass>(both.Key));
+                return $"En start är en klass i en vapengrupp. Välj bara en klass i {groupLabel} "
+                     + $"({string.Join(" och ", both.Select(x => ShootingClasses.DisplayName(x.Start!.Id)))} är båda {groupLabel}).";
             }
 
             var unknown = national.FirstOrDefault(x => x.Cls == null);

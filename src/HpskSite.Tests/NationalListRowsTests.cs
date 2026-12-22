@@ -151,7 +151,7 @@ namespace HpskSite.Tests
                 Assert.True(NationalCardRows.Decide(f.Db, host, member, "C_1u", true, Checker, "Olle", null).Ok);
             f.Db.Execute("UPDATE dbo.PrecisionResultEntry SET Shots = N'9 9 9 9 9' WHERE CompetitionId = @0 AND MemberId = @1 AND SeriesNumber = 3", host1, D);
 
-            var list = NationalListRows.Load(f.Db, Season, 6);
+            var list = NationalListRows.Load(f.Db, Season, HpskSite.Models.NationalRules.Y2027);
             Assert.Equal(new[] { B, A }, list.Select(r => r.MemberId).ToArray());         // B: 6 × 49 = 294 (X = 10) före A: 6 × 47 = 282
             Assert.Equal(new[] { 1, 2 }, list.Select(r => r.Place).ToArray());
             var a = list.Single(r => r.MemberId == A);
@@ -184,7 +184,7 @@ namespace HpskSite.Tests
                 f.Db.Execute("INSERT INTO dbo.NationalCardCheck (HostCompetitionId, MemberId, CardClass, Status, ResultHash, DecidedByMemberId, DecidedByName) VALUES " + string.Join(",", chunk));
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var list = NationalListRows.Load(f.Db, Season, 6);
+            var list = NationalListRows.Load(f.Db, Season, HpskSite.Models.NationalRules.Y2027);
             sw.Stop();
             Assert.Equal(cards, list.Count);
             Assert.True(sw.ElapsedMilliseconds < 3000, $"Load tog {sw.ElapsedMilliseconds} ms");

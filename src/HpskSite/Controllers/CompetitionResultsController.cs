@@ -2365,7 +2365,7 @@ namespace HpskSite.Controllers
                 var compTypeId = GetCompetitionTypeId(competitionId);
 
                 // Excluded types
-                if (compTypeId is "MagnumPrecision" or "Springskytte")
+                if (!HpskSite.Services.Competitions.NationalDisciplines.MergingApplies(competition.NationalSeasonId, compTypeId))
                     return Json(new { success = true, suggestions = Array.Empty<object>(), classes = Array.Empty<object>(),
                                       applied = Array.Empty<object>(), hasResultList = false });
 

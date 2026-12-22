@@ -33,11 +33,11 @@ namespace HpskSite.Services.Competitions
         public const int LowerBronze = 1, LowerNoBadge = 2;
 
         /// <summary>Det första (och högsta) av poäng, innertior, sista serien bakåt: positivt = <paramref name="a"/> är bättre. Lika = 0.</summary>
-        private static int Better(int aTotal, int aXs, IReadOnlyList<int> aSeries, int bTotal, int bXs, IReadOnlyList<int> bSeries)
+        private static int Better(int aTotal, int aXs, IReadOnlyList<int> aSeries, int bTotal, int bXs, IReadOnlyList<int> bSeries, int block)
         {
             if (aTotal != bTotal) return aTotal.CompareTo(bTotal);
             if (aXs != bXs) return aXs.CompareTo(bXs);
-            return NationalListRows.CountBack(aSeries, bSeries);
+            return NationalListRows.CountBack(aSeries, bSeries, block);
         }
 
         /// <summary>
@@ -95,18 +95,19 @@ namespace HpskSite.Services.Competitions
         /// Rangordnar lagen: kompletta först (poäng, innertior, sista serien bakåt, bästa individuella resultat; lika på allt delar placering, nästa placering hoppar över),
         /// därefter de ofullständiga utan placering. De ofullständiga ligger efter de kompletta, med mest poäng först.
         /// </summary>
-        public static List<NationalTeamResult> Rank(IEnumerable<NationalTeamResult> teams)
+        public static List<NationalTeamResult> Rank(IEnumerable<NationalTeamResult> teams, int countBackSeries = 1)
         {
             var all = teams.ToList();
             int Cmp(NationalTeamResult a, NationalTeamResult b)
             {
-                var c = Better(b.Total, b.Xs, b.Combined, a.Total, a.Xs, a.Combined);   // omvänd: bäst först
+                var c = Better(b.Total, b.Xs, b.Combined, a.Total, a.Xs, a.Combined, countBackSeries);   // omvänd: bäst först
                 if (c != 0) return c;
-                if (a.MaxIndividual != b.MaxIndividual) return b.MaxIndividual.CompareTo(a.MaxIndividual);
+                if (countBackSeries == 1 && a.MaxIndividual != b.MaxIndividual) return b.MaxIndividual.CompareTo(a.MaxIndividual);
                 return a.ClubId.CompareTo(b.ClubId);
             }
             bool SameRank(NationalTeamResult a, NationalTeamResult b) =>
-                a.Total == b.Total && a.Xs == b.Xs && NationalListRows.CountBack(a.Combined, b.Combined) == 0 && a.MaxIndividual == b.MaxIndividual;
+                a.Total == b.Total && a.Xs == b.Xs && NationalListRows.CountBack(a.Combined, b.Combined, countBackSeries) == 0
+                && (countBackSeries != 1 || a.MaxIndividual == b.MaxIndividual);
 
             var complete = all.Where(t => t.Complete).ToList(); complete.Sort(Cmp);
             var incomplete = all.Where(t => !t.Complete).OrderByDescending(t => t.Total).ThenBy(t => t.ClubId).ToList();

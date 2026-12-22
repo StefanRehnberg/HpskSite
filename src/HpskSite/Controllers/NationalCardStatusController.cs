@@ -41,13 +41,18 @@ namespace HpskSite.Controllers
             try
             {
                 using var scope = _scopes.CreateScope(autoComplete: true);
-                var cards = NationalCardStatusRows.ForMember(scope.Database, member.Id).Select(c => new
+                var cards = NationalCardStatusRows.ForMember(scope.Database, member.Id).Select(c =>
                 {
-                    competitionId = c.CompetitionId,
-                    competitionName = _competitions.GetSaved(c.CompetitionId)?.Name ?? "Hemortens Banor",
-                    className = NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
-                    state = c.State,
-                    text = c.Text
+                    var competition = _competitions.GetSaved(c.CompetitionId);
+                    var discipline = competition == null ? null : NationalDisciplines.OfHost(competition.NationalSeasonId, competition.CompetitionType)?.Key;
+                    return new
+                    {
+                        competitionId = c.CompetitionId,
+                        competitionName = competition?.Name ?? "Hemortens Banor",
+                        className = NationalResultTables.LabelOf(c.CardClass, discipline),
+                        state = c.State,
+                        text = c.Text
+                    };
                 }).ToList();
                 return Json(new { success = true, cards });
             }

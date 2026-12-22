@@ -10,6 +10,7 @@
     var n = m.National;
     var baseUrl = (string)ViewData["NationalBase"]!;
     var isMagnum = string.Equals(n.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
+    var isMilsnabb = HpskSite.Services.Competitions.NationalDisciplines.Is(n.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Milsnabb);
     ViewBag.MetaDescription = $"Resultat i {n.Name}, {m.Discipline.Name} (inofficiell lista).";
 }
 
@@ -83,8 +84,8 @@
             <div id="natTeamMsg" class="text-muted" role="status">Laddar …</div>
             <div id="natTeamTables"></div>
             <p class="small text-muted mt-3 d-none" id="natTeamNote">
-                Lagets resultat är summan av skyttarnas poäng och innertior, räknat ur godkända skjutkort. Lika poäng: flest innertior, därefter sista serien bakåt och bästa individuella resultat; är lagen lika på allt delar de placering.
-                En reserv ersätter en ordinarie som saknar godkänt resultat.@(isMagnum ? "" : " Lag C – Dam är föreningens tre bästa damer i vapengrupp C (en dam i föreningens Lag C ingår inte) och Lägre klasser en skytt i klass 1B och två i klass 1U.")
+                Lagets resultat är summan av skyttarnas poäng och innertior, räknat ur godkända skjutkort. Lika poäng: flest innertior, därefter @(isMilsnabb ? "de tio sista skotten och bakåt" : "sista serien bakåt och bästa individuella resultat"); är lagen lika på allt delar de placering.
+                En reserv ersätter en ordinarie som saknar godkänt resultat.@(isMagnum || isMilsnabb ? "" : " Lag C – Dam är föreningens tre bästa damer i vapengrupp C (en dam i föreningens Lag C ingår inte) och Lägre klasser en skytt i klass 1B och två i klass 1U.")
                 Lag som inte är kompletta visas utan placering.
             </p>
         </div>

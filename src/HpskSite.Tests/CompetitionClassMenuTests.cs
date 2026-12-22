@@ -58,7 +58,7 @@ namespace HpskSite.Tests
             Assert.Equal("A1", CompetitionClassMenu.Find("A1")!.Name);
             // Utan värdtävling är "C2_Dam" den ordinarie klassen; på en Hemortens-värd är det Hemortens "C Dam Klass 2".
             Assert.Equal("C2 Dam", CompetitionClassMenu.Find("C2_Dam")!.Name);
-            var rt = CompetitionClassMenu.Find("C2_Dam", hosted: true)!;
+            var rt = CompetitionClassMenu.Find("C2_Dam", host: NationalDisciplines.Precision)!;
             Assert.Equal("C Dam Klass 2", rt.Name);
             Assert.Equal(WeaponClass.C, rt.Weapon);
             Assert.Equal(ClassCategory.Open, rt.Category);   // alla C-klasser i EN radiogrupp = en klass per vapengrupp

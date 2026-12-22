@@ -261,6 +261,8 @@ namespace HpskSite.Controllers
                     string NameOf(int id) => names.TryGetValue(id, out var n) ? n : "Skytt #" + id;
                     var rulesYear = cardDb.ExecuteScalar<int?>(
                         "SELECT n.RulesYear FROM dbo.NationalCompetition n WHERE n.Id = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", competitionId) ?? 0;
+                    var discipline = cardDb.ExecuteScalar<string>(
+                        "SELECT n.Discipline FROM dbo.NationalCompetition n WHERE n.Id = (SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0)", competitionId);
                     // "Att betala till förbundet": klubbens starter × förbundets avgift. Klubbens eget påslag ingår aldrig.
                     object? payable = null;
                     var hostNationalId = cardDb.ExecuteScalar<int>("SELECT NationalSeasonId FROM dbo.Competition WHERE Id = @0", competitionId);   // competition-sql-ok: värdtävling
@@ -287,7 +289,7 @@ namespace HpskSite.Controllers
                         payable,
                         // Speglar att skicka in: godkända kort vars poäng når klassens gräns (NationalMirrorLimits).
                         mirrors = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved
-                            && HpskSite.Models.NationalMirrorLimits.MustSendClassId(rulesYear, c.CardClass, c.Series.Sum(s => HpskSite.Services.Competitions.NationalCardRows.SumOf(s.Shots)))),
+                            && HpskSite.Models.NationalMirrorLimits.MustSendClassId(rulesYear, c.CardClass, c.Series.Sum(s => HpskSite.Services.Competitions.NationalCardRows.SumOf(s.Shots)), discipline)),
                         checkerChosen = HpskSite.Services.Competitions.NationalCardCheckerRows.List(cardDb, competitionId).Count > 0,
                         total = cards.Count,
                         approved = cards.Count(c => c.State == HpskSite.Services.Competitions.NationalCardState.Approved),
@@ -296,7 +298,7 @@ namespace HpskSite.Controllers
                             .Select(c => new
                             {
                                 name = NameOf(c.MemberId),
-                                classLabel = HpskSite.Models.NationalClasses.GetById(c.CardClass)?.Label ?? c.CardClass,
+                                classLabel = HpskSite.Services.Competitions.NationalResultTables.LabelOf(c.CardClass, discipline),
                                 reason = c.Reason ?? "",
                                 by = c.DecidedByName
                             }).ToList()

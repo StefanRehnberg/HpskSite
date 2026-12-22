@@ -16,7 +16,8 @@
     var groups = NationalClasses.PrecisionWeaponGroups;
     string Names(WeaponClass w, NationalCategory c) => string.Join(" · ", NationalClasses.ForWeapon(w).Where(x => x.Category == c).Select(x => x.Name));
     // Siffrorna (serier, åldrar) kommer ur årets regler (NationalRules) — aldrig som tal i texten. Saknas reglerna visas bara det som inte är en siffra.
-    var rules = NationalRules.For(n.RulesYear);
+    var rules = NationalRules.For(n.RulesYear, n.Discipline);
+    var isMilsnabb = HpskSite.Services.Competitions.NationalDisciplines.Is(n.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Milsnabb);
     // Förbundets egna beskrivningar (inbjudan Precision 2026, "Vapengruppindelning").
     string[][] weaponInfo =
     {
@@ -33,6 +34,16 @@
     ViewBag.MetaDescription = isMagnum
         ? $"{n.Name}, {m.Discipline.Name}: regler och klasser M1–M9."
         : $"{n.Name}, {m.Discipline.Name}: regler, klasser och vapengrupper.";
+    var milsnabbGroups = HpskSite.Services.Competitions.CompetitionClassMenu.Groups(HpskSite.Services.Competitions.NationalDisciplines.Milsnabb);
+    // Förbundets beskrivningar (inbjudan Militär snabbmatch 2026, "Vapengruppindelning").
+    string[][] milsnabbWeapons =
+    {
+        new[] { "A", "Grovkalibriga pistoler: tjänstevapen och övriga grovkalibriga pistoler av tjänstevapenkaraktär. Ska kunna skjutas med mantlad ammunition (SHB J.4.1)." },
+        new[] { "A Opt", "Som vapengrupp A, men enligt SHB J.4.5 (optiska riktmedel)." },
+        new[] { "B", "Grovkalibriga pistoler och revolvrar (SHB J.4.2)." },
+        new[] { "C", "Finkalibriga pistoler och revolvrar (SHB J.4.3)." },
+        new[] { "R", "Grovkalibriga revolvrar (SHB J.4.4)." }
+    };
 }
 
 <link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
@@ -107,6 +118,67 @@
                     </tbody>
                 </table>
             </div>
+        </section>
+    }
+    else if (isMilsnabb)
+    {
+        <section class="sm-section" id="hitta-klass">
+            <h2>Hitta din klass</h2>
+            <p>Din klass bestäms av tre saker. Är du osäker, fråga din klubb eller förbundet: sidan avgör ingenting åt dig.</p>
+            <ol>
+                <li><strong>Märke.</strong> Vilket pistolskyttemärke hade du <em>före</em> tävlingsåret? Klass 1 är de som högst har silvermärke. Klass 2 är de som erövrat guldmärke men inte hör till klass 3. Klass 3 är riksmästarklassen i militär snabbmatch enligt förbundets lista.</li>
+                <li><strong>Dam, junior eller veteran</strong> har egna klasser i vapengrupp C.@if (rules != null) { <text> Junior är högst @rules.JuniorMaxAge år under tävlingsåret. Veteran Yngre är @rules.VeteranYoungerMinAge år eller mer och Veteran Äldre @rules.VeteranOlderMinAge år eller mer under tävlingsåret.</text> }</li>
+                <li><strong>Vapen.</strong> Vilken vapengrupp passar ditt vapen? Se listan nedan.</li>
+            </ol>
+        </section>
+
+        <section class="sm-section" id="sa-gar-det-till">
+            <h2>Så går det till</h2>
+            <ul id="natRules">
+                <li>Du skjuter på den skjutbana där din förenings skyttar regelmässigt skjuter militär snabbmatch, vid något av klubbens tillfällen under perioden@(period != "" ? " " + period : ""). Banan ska ha tidsstyrda vändmål.</li>
+                <li>Skjutningen är <strong>3 omgångar om 4 serier om 5 skott</strong> (60 skott, högst 600 poäng): 10 sekunder per serie i omgång 1, 8 sekunder i omgång 2 och 6 sekunder i omgång 3.</li>
+                <li>Före första serien får du skjuta en provserie om 5 skott på 10 sekunder, mot en särskild spegel.</li>
+                <li>Du skjuter mot tre oanvända speglar, en omgång per spegel. Skjutledaren sparar speglarna minst tre månader efter tävlingen. Du skickar inte in någon spegel.</li>
+                <li>Pistolskyttekort krävs.</li>
+                <li>Du kan starta i <strong>en klass i varje vapengrupp</strong> (A, A Opt, B, C och R), högst fem starter.</li>
+                <li>En skjutledare leder skjutningen och en kontrollant är med. I pistol.nu visas ett resultat först när kontrollanten har godkänt skjutkortet. Innertior markeras med X.</li>
+                <li>Vid lika poäng avgörs placeringen enligt förbundets skjuthandbok (SHB J.6.11.2.1): antal innertior först, därefter poängen i de tio sista skotten (de två sista serierna), sedan i de tio före, och så vidare. Skyttar som inte kan åtskiljas får samma placering. Listan på pistol.nu är inofficiell.</li>
+            </ul>
+        </section>
+
+        <section class="sm-section" id="lag">
+            <h2>Lag</h2>
+            <p>En förening får anmäla ett lag i var och en av lagtävlingarna. Alla lag anmäls i förväg med namngivna skyttar.</p>
+            <ul>
+                <li><strong>Tre skyttar och upp till två reserver:</strong> Lag A, B, C och R.</li>
+                <li><strong>Två skyttar och upp till en reserv:</strong> Lag Junior C, Veteran C och Dam C.</li>
+                <li>I ett C-lag kan en skytt från en annan C-klass ingå, om hen inte är med i något annat lag, uppfyller kraven för lagets klass och minst en i laget skjuter i den klassen. Det prövar förbundet, inte pistol.nu.</li>
+            </ul>
+        </section>
+
+        <section class="sm-section" id="vapengrupper">
+            <h2>Vapengrupper</h2>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle" id="natWeaponTable">
+                    <thead><tr><th scope="col">Grupp</th><th scope="col">Vapen</th></tr></thead>
+                    <tbody>
+                        @foreach (var wi in milsnabbWeapons)
+                        {
+                            <tr><th scope="row" class="text-nowrap">@wi[0]</th><td>@wi[1]</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="sm-section" id="klasser">
+            <h2>Klasser <small class="text-muted fs-6">@milsnabbGroups.Sum(g => g.Classes.Count) klasser</small></h2>
+            <ul class="list-unstyled mb-0">
+                @foreach (var g in milsnabbGroups)
+                {
+                    <li class="mb-1"><strong>Vapengrupp @g.Group:</strong> @string.Join(" · ", g.Classes.Select(c => c.Name))</li>
+                }
+            </ul>
         </section>
     }
     else

@@ -487,18 +487,6 @@ namespace HpskSite.Controllers
                     .Where(c => !string.IsNullOrEmpty(c))
                     .ToList();
 
-                // ⚠️ Regeln fanns bara i klienten — servern tog emot vad som helst. En anmälan
-                //    ersätter hela klasslistan (även vid uppdatering), så listan här är hela svaret.
-                var classRuleError = ClassRegistrationRule.Conflict(selectedClassesList,
-                    competition.AllowDualCClassRegistration,
-                    HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(competition.NationalSeasonId, competition.CompetitionType));
-                if (classRuleError != null)
-                {
-                    if (IsAjaxRequest()) return Json(new { success = false, message = classRuleError });
-                    TempData["Error"] = classRuleError;
-                    return RedirectToCurrentUmbracoPage();
-                }
-
                 // Klassmenyn avgör vilka klasser tävlingen erbjuder (Hemortens: rikstävlingens klasser, EN per vapengrupp, i de vapengrupper klubben valt för
                 // tillfället; ordinarie tävling: aldrig en Hemortens-klass). Servern avgör, inte dialogen: en manipulerad förfrågan ska inte kunna spara en
                 // klass tävlingen inte erbjuder.
@@ -508,6 +496,18 @@ namespace HpskSite.Controllers
                     _logger.LogWarning("Anmälan nekad (klassmenyn) tävling {CompetitionId}: {Error} [{Classes}]", competitionId, menuError, string.Join(",", selectedClassesList));
                     if (IsAjaxRequest()) return Json(new { success = false, message = menuError });
                     TempData["Error"] = menuError;
+                    return RedirectToCurrentUmbracoPage();
+                }
+
+                // ⚠️ Regeln fanns bara i klienten — servern tog emot vad som helst. En anmälan
+                //    ersätter hela klasslistan (även vid uppdatering), så listan här är hela svaret.
+                var classRuleError = ClassRegistrationRule.Conflict(selectedClassesList,
+                    competition.AllowDualCClassRegistration,
+                    HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(competition.NationalSeasonId, competition.CompetitionType));
+                if (classRuleError != null)
+                {
+                    if (IsAjaxRequest()) return Json(new { success = false, message = classRuleError });
+                    TempData["Error"] = classRuleError;
                     return RedirectToCurrentUmbracoPage();
                 }
 

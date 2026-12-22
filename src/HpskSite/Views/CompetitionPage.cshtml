@@ -206,15 +206,13 @@
         }
         if (natTeamInfo != null && (natTeamInfo.IsArchived || natTeamInfo.Status == "Draft")) natTeamInfo = null;
     }
-    var isMagnumHost = HpskSite.Services.Competitions.NationalDisciplines.IsMagnumHost(compPost.NationalSeasonId, compPost.CompetitionType);
-    if (isMagnumHost)
+    // Grenen värdtävlingen hör till (null = ordinarie tävling). Magnum: M1–M9 (nio starter); Militär snabbmatch: registrets klasser i A, A Opt, B, C och R.
+    var natDiscipline = HpskSite.Services.Competitions.NationalDisciplines.OfHost(compPost.NationalSeasonId, compPost.CompetitionType);
+    var isMagnumHost = natDiscipline == HpskSite.Services.Competitions.NationalDisciplines.Magnum;
+    var isMilsnabbHost = natDiscipline == HpskSite.Services.Competitions.NationalDisciplines.Milsnabb;
+    if (natDiscipline != null)
     {
-        // Magnum: registrets egna M1–M9 (nio starter), aldrig rikstävlingens Precision-klasser.
-        shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.MagnumIds);
-    }
-    else if (isNationalHost)
-    {
-        shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.OfferedNational(compPost.ShootingClassIds).Select(c => c.Id));
+        shootingClassIds = string.Join(",", HpskSite.Services.Competitions.CompetitionClassMenu.HostClassIds(natDiscipline, compPost.ShootingClassIds));
     }
     var allowDualCClassRegistration = compPost.AllowDualCClassRegistration;
     var allowSelfReporting = compPost.AllowSelfReporting;
@@ -258,7 +256,7 @@
 
         foreach (var id in ids)
         {
-            var shootingClass = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id, isNationalHost);
+            var shootingClass = HpskSite.Services.Competitions.CompetitionClassMenu.Find(id, natDiscipline);
             if (shootingClass != null)
             {
                 competitionShootingClasses.Add(shootingClass);
@@ -1959,7 +1957,8 @@
 			{ "MyHasShooterId", myHasShooterId },
 			{ "MyHasPersonNumber", myHasPersonNumber },
 			{ "NationalHost", compPost.NationalSeasonId > 0 },
-			{ "MagnumHost", isMagnumHost }
+			{ "MagnumHost", isMagnumHost },
+			{ "MilsnabbHost", isMilsnabbHost }
 		})
 	}
 
@@ -2020,7 +2019,8 @@
 			{ "RegRegionCode", regRegionCode },
 			{ "ClubsWithRegionsJson", clubsWithRegionsJson },
 			{ "IsRegionalAdmin", isRegionalAdmin },
-			{ "MagnumHost", isMagnumHost }
+			{ "MagnumHost", isMagnumHost },
+			{ "MilsnabbHost", isMilsnabbHost }
 		})
 	}
 

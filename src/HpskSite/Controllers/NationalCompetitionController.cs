@@ -119,12 +119,15 @@ namespace HpskSite.Controllers
             return list;
         }
 
+        private static HpskSite.Models.NationalRulesYear? RulesOf(NationalCompetitionInfo n) =>
+            HpskSite.Models.NationalRules.For(n.RulesYear > 0 ? n.RulesYear : n.SeasonYear, n.Discipline);
+
         private List<NationalMyStart> MyStartsOf(NationalCompetitionInfo national, int memberId)
         {
             if (memberId <= 0) return new();
             using var scope = _scopes.CreateScope();
             var starts = NationalEntryRows.StartsFor(scope.Database, national.Id, memberId)
-                .Select(s => new NationalMyStart(HpskSite.Services.Competitions.NationalResultTables.LabelOf(s.ClassKey),
+                .Select(s => new NationalMyStart(HpskSite.Services.Competitions.NationalResultTables.LabelOf(s.ClassKey, national.Discipline),
                     _clubs.GetClubNameById(s.HostClubId) ?? "", _links.Url(s.HostCompetitionId))).ToList();
             scope.Complete();
             return starts;
@@ -192,7 +195,7 @@ namespace HpskSite.Controllers
             national ??= PreviewOf(year, d);
             if (WithRoot(out var root) is { } err) return err;
             // En gren som inte är byggd har inga regler att visa än: samma sida, med besked om att reglerna kommer med inbjudan.
-            return await PageAsync(d.Supported ? "NationalRulesPage" : "NationalRulesSoon", "regler", year, d, national, hostRows, null, root);
+            return await PageAsync("NationalRulesPage", "regler", year, d, national, hostRows, null, root);
         }
 
         [HttpGet("{gren}/klubbar")]
@@ -281,8 +284,8 @@ namespace HpskSite.Controllers
             var starts = NationalEntryRows.StartsFor(scope.Database, national.Id, memberId)
                 .Select(s => new
                 {
-                    group = s.StartSlot,   // startplatsen: Precisions vapengrupp, Magnums M-klass (flytten nycklar på den)
-                    label = HpskSite.Services.Competitions.NationalResultTables.LabelOf(s.ClassKey),
+                    group = s.StartSlot,   // startplatsen: vapengruppen, för Magnum M-klassen (flytten nycklar på den)
+                    label = HpskSite.Services.Competitions.NationalResultTables.LabelOf(s.ClassKey, national.Discipline),
                     hostClubId = s.HostClubId,
                     locked = NationalEntryRows.SeriesEntered(scope.Database, s.HostCompetitionId, memberId, s.ClassKey)
                 }).ToList();
@@ -330,33 +333,24 @@ namespace HpskSite.Controllers
                 preview = true;
             }
 
-            var rules = HpskSite.Models.NationalRules.For(national.RulesYear > 0 ? national.RulesYear : national.SeasonYear);
             var cached = _caches.RuntimeCache.GetCacheItem($"national-list2_{national.Id}", () =>
             {
                 using var scope = _scopes.CreateScope(autoComplete: true);
-                return new CachedList(NationalListRows.Load(scope.Database, national.Id, rules?.Series ?? 6).ToList(), DateTime.Now);
+                var listRules = RulesOf(national);
+                return new CachedList(listRules == null ? new List<NationalListRow>() : NationalListRows.Load(scope.Database, national.Id, listRules), DateTime.Now);
             }, TimeSpan.FromSeconds(60)) ?? new CachedList(new List<NationalListRow>(), DateTime.Now);
             var all = cached.Rows;
 
             var byClass = all.GroupBy(r => r.ClassId).ToDictionary(g => g.Key, g => g.Count());
-            var isMagnum = string.Equals(national.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
-            // Magnum: EN grupp med M1–M9 (klassen är startplatsen); Precision: en grupp per vapengrupp.
-            var groups = isMagnum
-                ? new List<object> { new
-                {
-                    group = "Magnum",
-                    classes = HpskSite.Services.Competitions.CompetitionClassMenu.MagnumIds.Select(id => new { id, name = id, count = byClass.GetValueOrDefault(id) }).ToList()
-                } }
-                : HpskSite.Models.NationalClasses.PrecisionWeaponGroups.Select(w => (object)new
-                {
-                    group = HpskSite.Models.ShootingClasses.WeaponGroupLabel(w),
-                    classes = HpskSite.Models.NationalClasses.ForWeapon(w).Select(c => new { id = c.Id, name = c.Name, count = byClass.GetValueOrDefault(c.Id) }).ToList()
-                }).ToList();
+            var discipline = HpskSite.Services.Competitions.NationalDisciplines.ByKey(national.Discipline) ?? HpskSite.Services.Competitions.NationalDisciplines.Precision;
+            var groups = HpskSite.Services.Competitions.CompetitionClassMenu.Groups(discipline)
+                .Select(g => new { group = g.Group, classes = g.Classes.Select(c => new { id = c.Id, name = c.Name, count = byClass.GetValueOrDefault(c.Id) }).ToList() })
+                .ToList();
 
             var memberId = await CurrentMemberIdAsync();
             var mine = memberId <= 0 ? null : all.Where(r => r.MemberId == memberId).Select(r => new
             {
-                classId = r.ClassId, label = HpskSite.Services.Competitions.NationalResultTables.LabelOf(r.ClassId),
+                classId = r.ClassId, label = HpskSite.Services.Competitions.NationalResultTables.LabelOf(r.ClassId, national.Discipline),
                 place = r.Place, of = byClass.GetValueOrDefault(r.ClassId), total = r.Total, xs = r.Xs
             }).ToList();
 
@@ -393,9 +387,10 @@ namespace HpskSite.Controllers
             var exporter = HpskSite.Services.Competitions.Export.ResultExporters.Find(format);
             if (exporter == null) return BadRequest("Okänt format. Välj xlsx, csv, json eller xml.");
 
-            var rules = HpskSite.Models.NationalRules.For(national.RulesYear > 0 ? national.RulesYear : national.SeasonYear);
-            List<NationalListRow> rows;
-            using (var scope = _scopes.CreateScope(autoComplete: true)) rows = NationalListRows.Load(scope.Database, national.Id, rules?.Series ?? 6).ToList();
+            var rules = RulesOf(national);
+            var rows = new List<NationalListRow>();
+            if (rules != null)
+                using (var scope = _scopes.CreateScope(autoComplete: true)) rows = NationalListRows.Load(scope.Database, national.Id, rules);
             var ids = rows.Select(r => r.MemberId).Distinct().ToList();
             var members = ids.Chunk(1000).SelectMany(c => _memberService.GetAllMembers(c)).ToList();
             var names = members.ToDictionary(m => m.Id, m => m.Name ?? "");
@@ -426,12 +421,12 @@ namespace HpskSite.Controllers
                 preview = true;
             }
 
-            var rules = HpskSite.Models.NationalRules.For(national.RulesYear > 0 ? national.RulesYear : national.SeasonYear);
+            var rules = RulesOf(national);
             var cached = _caches.RuntimeCache.GetCacheItem($"national-teams_{national.Id}", () =>
             {
                 using var scope = _scopes.CreateScope(autoComplete: true);
-                var list = NationalListRows.Load(scope.Database, national.Id, rules?.Series ?? 6);
-                return new CachedTeams(NationalTeamResultRows.Load(scope.Database, national.Id, list), DateTime.Now, NationalTeamRows.CustomNames(scope.Database, national.Id));
+                var list = rules == null ? new List<NationalListRow>() : NationalListRows.Load(scope.Database, national.Id, rules);
+                return new CachedTeams(NationalTeamResultRows.Load(scope.Database, national.Id, list, rules?.CountBackSeries ?? 1), DateTime.Now, NationalTeamRows.CustomNames(scope.Database, national.Id));
             }, TimeSpan.FromSeconds(60));
             if (cached == null) return Json(new { published = true, preview, tables = Array.Empty<object>() });
 
@@ -457,8 +452,8 @@ namespace HpskSite.Controllers
                 var rows = cached.Tables.Named.GetValueOrDefault(kind.Key) ?? Array.Empty<NationalTeamResult>();
                 tables.Add(new { key = kind.Key, label = kind.Label, named = true, rows = rows.Select(r => Row(r, kind)).ToList() });
             }
-            // Damlaget och Lägre klasser finns bara i Precision; Magnum har bara de namngivna lagen M1–M9.
-            if (!string.Equals(national.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase))
+            // Damlaget utan namn och Lägre klasser finns bara i Precision; i de andra grenarna är alla lag namngivna.
+            if (HpskSite.Services.Competitions.NationalDisciplines.Is(national.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Precision))
             {
                 tables.Add(new { key = "CDam", label = "Lag C – Dam", named = false, rows = cached.Tables.Dam.Select(r => Row(r, null)).ToList() });
                 tables.Add(new { key = "Lagre", label = "Lägre klasser", named = false, rows = cached.Tables.Lower.Select(r => Row(r, null)).ToList() });

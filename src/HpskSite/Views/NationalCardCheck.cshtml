@@ -72,6 +72,17 @@
             content.querySelectorAll('.card-row').forEach(b => b.onclick = () => showCard(cards[+b.dataset.i]));
         }
 
+        // Seriernas rader. Militär snabbmatch har omgångar: rubrik före och delsumma efter varje.
+        function seriesRows(series, rounds) {
+            const row = s => `<tr><td>${s.number}</td><td>${esc(s.shots)}</td><td class="text-end">${s.sum}</td></tr>`;
+            if (!rounds) return series.map(row).join('');
+            return rounds.map(r => {
+                const own = series.filter(s => s.number >= r.first && s.number <= r.last);
+                return `<tr class="table-active"><th colspan="3" class="small">${esc(r.title)}</th></tr>${own.map(row).join('')}`
+                    + `<tr><td colspan="2" class="text-end small text-muted">Summa omgång ${r.number}</td><td class="text-end small">${own.reduce((a, s) => a + s.sum, 0)}</td></tr>`;
+            }).join('');
+        }
+
         async function showCard(c, error) {
             const res = await api('/hemortens/kontroll/kort?' + q({ memberId: c.memberId, cardClass: c.cardClass }));
             if (!res.ok || !res.data || !res.data.success) return failure(res, () => showCard(c));
@@ -82,7 +93,7 @@
                     <div class="d-flex justify-content-between align-items-start"><div><b>${esc(card.name)}</b><div class="text-muted small">${esc(card.classLabel)}</div></div>${badge(card)}</div>
                     ${card.state === 'Rejected' && card.reason ? `<div class="alert alert-danger py-2 mt-2 mb-0 small">Avvisat: ${esc(card.reason)}</div>` : ''}
                     <table class="table table-sm mt-3 mb-2 shots"><thead><tr><th>Serie</th><th>Skott</th><th class="text-end">Summa</th></tr></thead><tbody>
-                    ${res.data.series.map(s => `<tr><td>${s.number}</td><td>${esc(s.shots)}</td><td class="text-end">${s.sum}</td></tr>`).join('')}
+                    ${seriesRows(res.data.series, res.data.rounds)}
                     </tbody></table>
                     <div><b>Total ${card.total} · ${card.xs} X</b>${card.sendMirror ? ' <span class="badge bg-dark ms-2">Skicka in speglar</span>' : ''}</div>
                 </div></div>

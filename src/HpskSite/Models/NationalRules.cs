@@ -12,7 +12,8 @@ namespace HpskSite.Models
         int JuniorMaxAge,
         int VeteranYoungerMinAge,
         int VeteranOlderMinAge,
-        int SupportHandMinAge)
+        int SupportHandMinAge,
+        int CountBackSeries = 1)
     {
         public int TotalShots => Series * ShotsPerSeries;
         public int MaxPoints => TotalShots * 10;
@@ -51,12 +52,21 @@ namespace HpskSite.Models
         /// </summary>
         public static readonly NationalRulesYear Y2027 = Y2026 with { Year = 2027 };
 
-        /// <summary>The rules for a season, or null when the season has no rules yet (a new year must be added on purpose).</summary>
-        public static NationalRulesYear? For(int year) => year switch
+        /// <summary>
+        /// The rules for a season and a discipline (<c>NationalCompetition.Discipline</c>), or null when the season has no rules yet (a new year must be
+        /// added on purpose). Militär snabbmatch: 3 rounds × 4 series × 5 shots = 12 series, and equal results are separated by 10-shot blocks
+        /// (<see cref="NationalRulesYear.CountBackSeries"/> = 2 series). The ages are the same in all three invitations.
+        /// </summary>
+        public static NationalRulesYear? For(int year, string? disciplineKey)
         {
-            2026 => Y2026,
-            2027 => Y2027,
-            _ => null
-        };
+            var rules = year switch
+            {
+                2026 => Y2026,
+                2027 => Y2027,
+                _ => null
+            };
+            if (rules == null || !string.Equals(disciplineKey, "MilSnabb", StringComparison.OrdinalIgnoreCase)) return rules;
+            return rules with { Series = 12, CountBackSeries = 2 };
+        }
     }
 }

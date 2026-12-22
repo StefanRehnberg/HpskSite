@@ -9,21 +9,25 @@ namespace HpskSite.Services.Competitions.Export
             IEnumerable<NationalListRow> rows, IReadOnlyDictionary<int, string> names, IReadOnlyDictionary<int, string> shooterIds,
             Func<int, string> clubName)
         {
-            // Precisions klasser i registrets ordning, därefter Magnums M1–M9 (klassen är startplatsen, ingen vapengrupp i etiketten).
-            var classOrder = NationalClasses.Precision.Select(c => c.Id)
-                .Concat(ShootingClasses.All.Where(c => c.Weapon == WeaponClass.M).Select(c => c.Id))
-                .Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+            // Militär snabbmatch har egna klasser och etiketter ("C2" heter olika i Precision och snabbmatchen). Annars: Precisions klasser i
+            // registrets ordning, därefter Magnums M1–M9 (klassen är startplatsen).
+            var milsnabb = discipline == NationalDisciplines.Milsnabb.Name;
+            var labels = milsnabb ? NationalDisciplines.Milsnabb.Key : NationalDisciplines.Precision.Key;
+            var order = milsnabb
+                ? CompetitionClassMenu.Groups(NationalDisciplines.Milsnabb)
+                : CompetitionClassMenu.Groups(NationalDisciplines.Precision).Concat(CompetitionClassMenu.Groups(NationalDisciplines.Magnum));
+            var classOrder = order.SelectMany(g => g.Classes).Select((c, i) => (c.Id, i)).ToDictionary(x => x.Id, x => x.i);
             var shooters = rows
                 .OrderBy(r => classOrder.GetValueOrDefault(r.ClassId, int.MaxValue)).ThenBy(r => r.Place)
                 .ThenBy(r => names.GetValueOrDefault(r.MemberId, ""), StringComparer.CurrentCultureIgnoreCase)
                 .Select(r =>
                 {
-                    var cls = NationalClasses.GetById(r.ClassId);
-                    var magnum = cls == null ? ShootingClasses.All.FirstOrDefault(c => c.Weapon == WeaponClass.M && string.Equals(c.Id, r.ClassId, StringComparison.OrdinalIgnoreCase)) : null;
+                    var start = NationalStartClasses.Resolve(labels, r.ClassId)
+                        ?? (milsnabb ? null : NationalStartClasses.Resolve(NationalDisciplines.Magnum.Key, r.ClassId));
                     return new ResultExportShooter(r.Place, names.GetValueOrDefault(r.MemberId, ""), (shooterIds.GetValueOrDefault(r.MemberId, "") ?? "").Trim(),
                         r.RepresentedClubId > 0 ? clubName(r.RepresentedClubId) : "", r.RepresentedClubId, r.ClassId,
-                        cls?.Label ?? magnum?.Name ?? r.ClassId,
-                        cls != null ? ShootingClasses.WeaponGroupLabel(cls.Weapon) : magnum != null ? ShootingClasses.WeaponGroupLabel(WeaponClass.M) : "",
+                        NationalResultTables.LabelOf(r.ClassId, labels),
+                        start != null ? ShootingClasses.WeaponGroupLabel(Enum.Parse<WeaponClass>(start.WeaponGroup)) : "",
                         r.SeriesScores, r.Total, r.Xs);
                 }).ToList();
             return new ResultExportModel(ResultExportModel.CurrentSchema, competitionId, competitionName, year, discipline, now, shooters);

@@ -7,8 +7,8 @@ namespace HpskSite.Services.Competitions
 
     /// <summary>
     /// Hemortens Banor har tre grenar (Stefan 2026-12-18): Precision, Magnumprecision och Militär snabbmatch. <c>/hemortens/{år}/</c> är en
-    /// landningssida för alla; varje gren har egna sidor under <c>/hemortens/{år}/{gren}/</c>. Bara Precision är byggd (anmälan, klasser, listor);
-    /// de andra visas som "Kommer" tills förbundets inbjudan finns och deras regler är inlagda.
+    /// landningssida för alla; varje gren har egna sidor under <c>/hemortens/{år}/{gren}/</c>. <see cref="NationalDiscipline.Supported"/> säger
+    /// om grenen är byggd (anmälan, klasser, listor); en gren som inte är det visas som "Kommer".
     /// </summary>
     public static class NationalDisciplines
     {
@@ -16,7 +16,7 @@ namespace HpskSite.Services.Competitions
         {
             new NationalDiscipline("precision", "Precision", "Precision", true, "Precision"),
             new NationalDiscipline("magnum", "Magnumprecision", "Magnumprecision", true, "MagnumPrecision"),
-            new NationalDiscipline("milsnabb", "MilSnabb", "Militär snabbmatch", false, "Milsnabb"),
+            new NationalDiscipline("milsnabb", "MilSnabb", "Militär snabbmatch", true, "Milsnabb"),
         };
 
         /// <summary>Värdet för <c>Competition.CompetitionType</c> hos en värdtävling i grenen <paramref name="key"/>. Okänd gren kastar: en tyst fallback hamnar på Precisions tabell.</summary>
@@ -27,10 +27,31 @@ namespace HpskSite.Services.Competitions
 
         public static NationalDiscipline Magnum => All[1];
 
+        public static NationalDiscipline Milsnabb => All[2];
+
+        /// <summary>
+        /// Grenen en tävling är värd för: null för en ordinarie tävling, annars grenen vars typ-id tävlingen har. Ett okänt typ-id räknas som Precision
+        /// (de äldsta värdtävlingarna).
+        /// </summary>
+        public static NationalDiscipline? OfHost(int nationalSeasonId, string? competitionType) =>
+            nationalSeasonId <= 0 ? null
+            : All.FirstOrDefault(d => string.Equals(d.TypeId, competitionType, StringComparison.Ordinal)) ?? Precision;
+
+        /// <summary>Är <paramref name="key"/> (<c>NationalCompetition.Discipline</c>) grenen <paramref name="discipline"/>?</summary>
+        public static bool Is(string? key, NationalDiscipline discipline) => ByKey(key) == discipline;
+
         /// <summary>
         /// En värdtävling i Hemortens Magnumprecision: kopplad till en nationell tävling och med grenens typ-id. Typ-id:t skrivs vid skapandet
         /// (<see cref="TypeIdFor"/>), så det är det som skiljer grenarna åt på tävlingen. Jämförelsen är exakt: läsarna jämför skiftläge.
         /// </summary>
+        /// <summary>
+        /// Får klasser slås samman? Magnum och springskytte har inga förslag, och aldrig en värdtävling i Militär snabbmatch: resultatet
+        /// räknas per klass av förbundet, så arrangören får inte föreslås att slå ihop R2 och R3 eller C-klasser.
+        /// </summary>
+        public static bool MergingApplies(int nationalSeasonId, string? competitionType) =>
+            competitionType is not ("MagnumPrecision" or "Springskytte")
+            && !(nationalSeasonId > 0 && string.Equals(competitionType, Milsnabb.TypeId, StringComparison.Ordinal));
+
         public static bool IsMagnumHost(int nationalSeasonId, string? competitionType) =>
             nationalSeasonId > 0 && string.Equals(competitionType, Magnum.TypeId, StringComparison.Ordinal);
 

@@ -126,7 +126,7 @@ namespace HpskSite.Services.Competitions
             }
             if (existing > 0 && _competitions.GetSaved(existing) != null) return existing;
 
-            if (NationalRules.For(national.RulesYear) == null || national.PeriodStart == null || national.PeriodEnd == null)
+            if (NationalRules.For(national.RulesYear, national.Discipline) == null || national.PeriodStart == null || national.PeriodEnd == null)
                 throw new InvalidOperationException("Hemortens Banor saknar regler eller period.");
 
             // Kraschåterhämtning: en värdtävling kan finnas utan att id:t sparats.
@@ -155,7 +155,7 @@ namespace HpskSite.Services.Competitions
                     c.CompetitionLevel = CompetitionLevel.Forening;
                     c.CompetitionDate = from;
                     c.CompetitionEndDate = to;
-                    c.NumberOfSeriesOrStations = NationalRules.For(national.RulesYear)!.Series;
+                    c.NumberOfSeriesOrStations = NationalRules.For(national.RulesYear, national.Discipline)!.Series;
                     c.NationalSeasonId = nationalId;
                     c.NationalOccasionNo = 1;
                     c.RegistrationCloseDate = NationalRegistrationClosing.DefaultClubCloseDate(national.RegistrationClosesAt);   // klubben ändrar själv, aldrig efter förbundets
@@ -198,7 +198,7 @@ namespace HpskSite.Services.Competitions
                 scope.Complete();
             }
             if (national.IsArchived) throw new InvalidOperationException("Hemortens Banor är arkiverat.");
-            if (NationalRules.For(national.RulesYear) == null || national.PeriodStart == null || national.PeriodEnd == null)
+            if (NationalRules.For(national.RulesYear, national.Discipline) == null || national.PeriodStart == null || national.PeriodEnd == null)
                 throw new InvalidOperationException("Hemortens Banor saknar regler eller period.");
 
             var mine = _competitions.List(includeDrafts: true, includeNational: true)
@@ -220,7 +220,7 @@ namespace HpskSite.Services.Competitions
                 c.CompetitionLevel = CompetitionLevel.Forening;
                 c.CompetitionDate = from;
                 c.CompetitionEndDate = to;
-                c.NumberOfSeriesOrStations = NationalRules.For(national.RulesYear)!.Series;
+                c.NumberOfSeriesOrStations = NationalRules.For(national.RulesYear, national.Discipline)!.Series;
                 c.NationalSeasonId = nationalId;
                 c.NationalOccasionNo = next;
                 c.RegistrationCloseDate = NationalRegistrationClosing.DefaultClubCloseDate(national.RegistrationClosesAt);

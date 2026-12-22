@@ -256,9 +256,9 @@ namespace HpskSite.Tests
         [Fact]
         public void A_season_without_rules_returns_null_instead_of_guessing()
         {
-            Assert.NotNull(NationalRules.For(2026));
-            Assert.NotNull(NationalRules.For(2027));
-            Assert.Null(NationalRules.For(2028));
+            Assert.NotNull(NationalRules.For(2026, "Precision"));
+            Assert.NotNull(NationalRules.For(2027, "Precision"));
+            Assert.Null(NationalRules.For(2028, "Precision"));
             Assert.Equal(300, NationalRules.Y2026.MaxPoints);
         }
     }

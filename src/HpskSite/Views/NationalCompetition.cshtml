@@ -16,6 +16,7 @@
         ? $"{n.PeriodStart.Value.ToString("d MMMM", sv)} – {n.PeriodEnd.Value.ToString("d MMMM yyyy", sv)}"
         : "";
     var isMagnum = string.Equals(n.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
+    var isMilsnabb = HpskSite.Services.Competitions.NationalDisciplines.Is(n.Discipline, HpskSite.Services.Competitions.NationalDisciplines.Milsnabb);
     var feeLine = HpskSite.Services.Competitions.NationalSeasonRules.FeeLine(n.FeePerStart);
     var teamFeeLine = HpskSite.Services.Competitions.NationalSeasonRules.TeamFeeLine(n.FeePerTeam);
     ViewBag.MetaDescription = $"{n.Name}, {m.Discipline.Name}: skjut på din klubbs vanliga bana under perioden {period}. Anmäl dig och se regler och klasser.";
@@ -143,7 +144,7 @@
             <div class="col-md-6">
                 <a class="sm-card" href="@(baseUrl)regler/">
                     <h3>📋 Regler &amp; klasser</h3>
-                    <p>@(!m.Discipline.Supported ? "Regler och klasser publiceras när förbundets inbjudan är ute." : isMagnum ? "Hitta din klass (M1–M9) och när speglar ska skickas in." : "Hitta din klass, vapengrupperna och när speglar ska skickas in.")</p>
+                    <p>@(isMagnum ? "Hitta din klass (M1–M9) och när speglar ska skickas in." : isMilsnabb ? "Hitta din klass, vapengrupperna, tiderna och lagen." : "Hitta din klass, vapengrupperna och när speglar ska skickas in.")</p>
                     <span class="sm-card-more">Läs reglerna →</span>
                 </a>
             </div>

@@ -61,12 +61,12 @@ namespace HpskSite.Services.Competitions
 
             int representedClub, oldHostId;
             string? classKey;
-            bool moveMagnum;
+            string? moveDiscipline;
             using (var scope = _scopes.CreateScope())
             {
                 var national = NationalHostRows.GetCompetition(scope.Database, nationalId);
                 if (national == null || national.IsArchived || national.Status == "Draft") return NationalEntryResult.Fail("Hemortens Banor finns inte.");
-                moveMagnum = string.Equals(national.Discipline, NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
+                moveDiscipline = national.Discipline;
                 representedClub = NationalEntryRows.GetRepresentedClub(scope.Database, nationalId, memberId);
                 oldHostId = NationalEntryRows.HostForGroup(scope.Database, nationalId, memberId, weaponGroup);
                 classKey = NationalEntryRows.ClassForGroup(scope.Database, nationalId, memberId, weaponGroup);
@@ -91,7 +91,7 @@ namespace HpskSite.Services.Competitions
             var movedKey = NationalCardRows.Norm(classKey);
             old.Classes = old.Classes.Where(c => NationalCardRows.Norm(c.Class ?? "") != movedKey).ToList();
             // Är inga rikstävlingsklasser kvar tas hela anmälan bort (delete städar även NationalStart), annars sparas resten.
-            if (old.Classes.Count(c => IsStartClass(c.Class, moveMagnum)) == 0) _registrations.Delete(oldHostId, old.Id);
+            if (old.Classes.Count(c => IsStartClass(c.Class, moveDiscipline)) == 0) _registrations.Delete(oldHostId, old.Id);
             else _registrations.Save(old);
 
             var entered = await EnterCoreAsync(nationalId, memberId, memberName, representedClub, toHostClubId, toHostClubName, new[] { classKey }, requireOpen: false);
@@ -100,9 +100,8 @@ namespace HpskSite.Services.Competitions
             return entered;
         }
 
-        /// <summary>Är klassen en av grenens startklasser? Precision: rikstävlingens register. Magnum: M1–M9.</summary>
-        private static bool IsStartClass(string? classKey, bool magnum) =>
-            magnum ? ShootingClasses.GetById(classKey ?? "") is { Weapon: WeaponClass.M } : NationalClasses.GetById(classKey ?? "") != null;
+        /// <summary>Är klassen en av grenens startklasser (<see cref="NationalStartClasses"/>)?</summary>
+        private static bool IsStartClass(string? classKey, string? disciplineKey) => NationalStartClasses.Resolve(disciplineKey, classKey) != null;
 
         private async Task<NationalEntryResult> EnterCoreAsync(int nationalId, int memberId, string memberName, int representedClubId,
             int hostClubId, string hostClubName, IReadOnlyCollection<string> classIds, bool requireOpen)
@@ -118,9 +117,10 @@ namespace HpskSite.Services.Competitions
                 scope.Complete();
             }
             if (national == null) return NationalEntryResult.Fail("Hemortens Banor finns inte.");
-            // Magnum: M1–M9 är var sin start (startplats = klassen); Precision: en start per vapengrupp.
-            var magnum = string.Equals(national.Discipline, NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase);
-            var starts = NationalStartProjection.Project(classIds ?? Array.Empty<string>(), magnum);
+            // Magnum: M1–M9 är var sin start (startplats = klassen); Precision och Militär snabbmatch: en start per vapengrupp.
+            var discipline = national.Discipline;
+            var magnum = NationalDisciplines.Is(discipline, NationalDisciplines.Magnum);
+            var starts = NationalStartProjection.Project(classIds ?? Array.Empty<string>(), discipline);
             if (starts.Count == 0) return NationalEntryResult.Fail("Välj minst en klass.");
             if (national.IsArchived || (requireOpen ? national.Status != "Open" : national.Status == "Draft")) return NationalEntryResult.Fail("Hemortens Banor är inte öppen för anmälan.");
             if (requireOpen && national.RegistrationClosesAt != null && DateTime.Now > national.RegistrationClosesAt)
@@ -153,10 +153,10 @@ namespace HpskSite.Services.Competitions
                 CompetitionId = hostId, MemberId = memberId, MemberName = memberName, RegisteredBy = "national", CreatedDate = DateTime.Now
             };
             // Värdtävlingens anmälan bär bara rikstävlingsklasserna; en tidigare vapengrupp hos samma klubb behålls.
-            var keep = reg.Classes.Where(c => IsStartClass(c.Class, magnum)).Select(c => c.Class).ToList();
+            var keep = reg.Classes.Where(c => IsStartClass(c.Class, discipline)).Select(c => c.Class).ToList();
             var merged = NationalStartProjection.Project(keep.Concat(classIds!)
-                .GroupBy(x => magnum ? x : NationalClasses.GetById(x)?.Weapon.ToString() ?? x)
-                .Select(g => g.Last()), magnum);
+                .GroupBy(x => NationalStartClasses.Resolve(discipline, x)?.StartSlot ?? x)
+                .Select(g => g.Last()), discipline);
             reg.Classes = merged.Select(m => new ShootingClassEntry { Class = m.ClassKey }).ToList();
             reg.ClubId = representedClubId;
             reg.IsActive = true;

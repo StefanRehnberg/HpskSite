@@ -120,7 +120,7 @@ namespace HpskSite.Controllers
                 var rows = new List<object>();
                 foreach (var t in teams)
                 {
-                    var kind = NationalTeamRules.Kind(t.TeamKind);
+                    var kind = NationalTeamRules.Kind(n.Discipline, t.TeamKind);
                     if (kind == null) continue;
                     var ms = members.Where(m => m.TeamId == t.Id).OrderBy(m => m.SortOrder).ToList();
                     var ordinary = ms.Count(m => !m.IsSpare);
@@ -176,13 +176,13 @@ namespace HpskSite.Controllers
                     starts = starts.Where(s => s.MemberId == id).Select(s => new
                     {
                         weaponGroup = s.WeaponGroup, startSlot = s.StartSlot, classKey = s.ClassKey,
-                        classLabel = NationalClasses.GetById(s.ClassKey)?.Label ?? s.ClassKey,
+                        classLabel = NationalResultTables.LabelOf(s.ClassKey, n.Discipline),
                         hostCompetitionId = s.HostCompetitionId, hostName = s.HostClubId > 0 ? ClubName(s.HostClubId) : s.HostName,
                         card = cards[s.HostCompetitionId].GetValueOrDefault((id, NationalCardRows.Norm(s.ClassKey)), "none")
                     }),
                     inTeams = inTeams.Where(t => t.MemberId == id && teamsById.ContainsKey(t.TeamId)).Select(t =>
                     {
-                        var team = teamsById[t.TeamId]; var kind = NationalTeamRules.Kind(t.TeamKind);
+                        var team = teamsById[t.TeamId]; var kind = NationalTeamRules.Kind(n.Discipline, t.TeamKind);
                         return new { teamId = t.TeamId, weaponGroup = kind?.WeaponGroup ?? "", startSlot = kind?.StartSlot ?? "", teamName = kind == null ? "" : NationalTeamRules.DisplayName(ClubName(team.ClubId), kind, team.TeamName) };
                     })
                 }).OrderBy(s => s.name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -198,30 +198,30 @@ namespace HpskSite.Controllers
         // ── Skriva ─────────────────────────────────────────────────────────────────────────────────────
 
         /// <summary>Prövar lagets namn mot föreningens övriga lag i rikstävlingen (utom <paramref name="exceptTeamId"/>). Svarar ett meddelande, eller null.</summary>
-        private string? CheckName(Umbraco.Cms.Infrastructure.Scoping.IScope scope, int nationalId, int clubId, NationalTeamKind kind, string? customName, int exceptTeamId)
+        private string? CheckName(Umbraco.Cms.Infrastructure.Scoping.IScope scope, NationalCompetitionInfo n, int clubId, NationalTeamKind kind, string? customName, int exceptTeamId)
         {
             var club = ClubName(clubId);
-            var others = NationalTeamRows.Teams(scope.Database, nationalId, clubId).Where(t => t.Id != exceptTeamId)
-                .Select(t => NationalTeamRules.Kind(t.TeamKind) is { } k ? NationalTeamRules.DisplayName(club, k, t.TeamName) : "");
+            var others = NationalTeamRows.Teams(scope.Database, n.Id, clubId).Where(t => t.Id != exceptTeamId)
+                .Select(t => NationalTeamRules.Kind(n.Discipline, t.TeamKind) is { } k ? NationalTeamRules.DisplayName(club, k, t.TeamName) : "");
             return NationalTeamRules.NameError(customName, NationalTeamRules.DisplayName(club, kind, customName), others);
         }
 
         /// <summary>Prövar uppställningen mot databasen: skyttarnas anmälan för föreningen, start i vapengruppen och lag de redan ingår i (utom <paramref name="exceptTeamId"/>).</summary>
-        private string? CheckRoster(Umbraco.Cms.Infrastructure.Scoping.IScope scope, int nationalId, int clubId, NationalTeamKind kind,
+        private string? CheckRoster(Umbraco.Cms.Infrastructure.Scoping.IScope scope, NationalCompetitionInfo n, int clubId, NationalTeamKind kind,
             IReadOnlyList<int> memberIds, IReadOnlyCollection<int> spareIds, int exceptTeamId)
         {
-            var starts = NationalTeamRows.ClubShooters(scope.Database, nationalId, clubId);
-            var teams = NationalTeamRows.Teams(scope.Database, nationalId).ToDictionary(t => t.Id);
+            var starts = NationalTeamRows.ClubShooters(scope.Database, n.Id, clubId);
+            var teams = NationalTeamRows.Teams(scope.Database, n.Id).ToDictionary(t => t.Id);
             var names = NamesOf(memberIds);
             var candidates = new Dictionary<int, NationalTeamRules.Candidate>();
             foreach (var id in memberIds.Distinct())
             {
                 var mine = starts.Where(s => s.MemberId == id).ToList();
                 string? blocked = null;
-                foreach (var t in NationalTeamRows.MemberTeams(scope.Database, nationalId, new[] { id }))
+                foreach (var t in NationalTeamRows.MemberTeams(scope.Database, n.Id, new[] { id }))
                 {
                     if (t.TeamId == exceptTeamId || !teams.TryGetValue(t.TeamId, out var other)) continue;
-                    var otherKind = NationalTeamRules.Kind(t.TeamKind);
+                    var otherKind = NationalTeamRules.Kind(n.Discipline, t.TeamKind);
                     if (otherKind != null && otherKind.StartSlot == kind.StartSlot)
                         blocked = $"{names.GetValueOrDefault(id, "Skytten")} ingår redan i {NationalTeamRules.DisplayName(ClubName(other.ClubId), otherKind, other.TeamName)}. En skytt kan bara ingå i ett lag per {(kind.StartSlot == kind.WeaponGroup ? "vapengrupp" : "lagtävling")}.";
                 }
@@ -240,21 +240,21 @@ namespace HpskSite.Controllers
                 var (member, primary) = await CurrentAsync();
                 if (member == null) return Fail("Du måste vara inloggad.");
                 if (!await CanManageClub(request.ClubId, primary)) return Fail("Du kan bara skapa lag för din egen förening.");
-                var kind = NationalTeamRules.Kind(request.TeamKind);
-                if (kind == null) return Fail("Välj en lagtävling.");
                 var memberIds = (request.MemberIds ?? Array.Empty<int>()).ToList();
                 var spareIds = (request.SpareIds ?? Array.Empty<int>()).Distinct().ToList();
 
                 using var scope = _scopes.CreateScope();
                 var n = VisibleNational(scope, request.NationalId);
                 if (n == null) return Fail("Rikstävlingen finns inte.");
+                var kind = NationalTeamRules.Kind(n.Discipline, request.TeamKind);
+                if (kind == null) return Fail("Välj en lagtävling.");
                 var closed = NationalTeamRules.ClosedText(n, DateTime.Now, await _auth.IsCurrentUserAdminAsync());
                 if (closed != null) return Fail(closed);
 
-                var error = CheckRoster(scope, n.Id, request.ClubId, kind, memberIds, spareIds, 0);
+                var error = CheckRoster(scope, n, request.ClubId, kind, memberIds, spareIds, 0);
                 if (error != null) return Fail(error);
                 var custom = kind.Named ? NationalTeamRules.NormalizeName(request.TeamName) : null;
-                var nameError = CheckName(scope, n.Id, request.ClubId, kind, custom, 0);
+                var nameError = CheckName(scope, n, request.ClubId, kind, custom, 0);
                 if (nameError != null) return Fail(nameError);
                 var id = NationalTeamRows.Create(scope.Database, n.Id, request.ClubId, kind.Key, memberIds, spareIds, custom);
                 if (id == 0) return Fail($"{ClubName(request.ClubId)} har redan ett {kind.Label}. Ändra det laget i stället.");
@@ -285,19 +285,19 @@ namespace HpskSite.Controllers
                 var team = request == null ? null : NationalTeamRows.Get(scope.Database, request.TeamId);
                 if (team == null) return Fail("Laget hittades inte.");
                 if (!await CanManageClub(team.ClubId, primary)) return Fail("Du har inte behörighet att ändra det här laget.");
-                var kind = NationalTeamRules.Kind(team.TeamKind);
-                if (kind == null || !kind.Named) return Fail("Det här laget namnges inte.");
                 var n = VisibleNational(scope, team.NationalId);
                 if (n == null) return Fail("Rikstävlingen finns inte.");
+                var kind = NationalTeamRules.Kind(n.Discipline, team.TeamKind);
+                if (kind == null || !kind.Named) return Fail("Det här laget namnges inte.");
                 var closed = NationalTeamRules.ClosedText(n, DateTime.Now, await _auth.IsCurrentUserAdminAsync());
                 if (closed != null) return Fail(closed);
 
                 var memberIds = (request!.MemberIds ?? Array.Empty<int>()).ToList();
                 var spareIds = (request.SpareIds ?? Array.Empty<int>()).Distinct().ToList();
-                var error = CheckRoster(scope, team.NationalId, team.ClubId, kind, memberIds, spareIds, team.Id);
+                var error = CheckRoster(scope, n, team.ClubId, kind, memberIds, spareIds, team.Id);
                 if (error != null) return Fail(error);
                 var custom = NationalTeamRules.NormalizeName(request.TeamName);
-                var nameError = CheckName(scope, team.NationalId, team.ClubId, kind, custom, team.Id);
+                var nameError = CheckName(scope, n, team.ClubId, kind, custom, team.Id);
                 if (nameError != null) return Fail(nameError);
                 if (!NationalTeamRows.Rename(scope.Database, team.Id, custom)) return Fail($"Föreningen har redan ett lag som heter \"{custom}\". Välj ett annat namn.");
                 NationalTeamRows.ReplaceMembers(scope.Database, team.Id, memberIds, spareIds);
@@ -324,9 +324,9 @@ namespace HpskSite.Controllers
                 var team = request == null ? null : NationalTeamRows.Get(scope.Database, request.TeamId);
                 if (team == null) return Fail("Laget hittades inte.");
                 if (!await CanManageClub(team.ClubId, primary)) return Fail("Du har inte behörighet att ta bort det här laget.");
-                var kind = NationalTeamRules.Kind(team.TeamKind);
                 var n = VisibleNational(scope, team.NationalId);
                 if (n == null) return Fail("Rikstävlingen finns inte.");
+                var kind = NationalTeamRules.Kind(n.Discipline, team.TeamKind);
                 var closed = NationalTeamRules.ClosedText(n, DateTime.Now, await _auth.IsCurrentUserAdminAsync());
                 if (closed != null) return Fail(closed);
 

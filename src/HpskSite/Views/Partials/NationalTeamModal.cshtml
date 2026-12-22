@@ -43,7 +43,13 @@
                         <span class="ms-2">Laddar lag...</span>
                     </div>
                 </div>
-                @if (ViewData["MagnumHost"] is not true)
+                @if (ViewData["MilsnabbHost"] is true)
+                {
+                <div class="text-muted small mt-3">
+                    <p class="mb-0">I ett C-lag kan en skytt från en annan C-klass ingå, om hen inte är med i något annat lag, uppfyller kraven för lagets klass och minst en i laget skjuter i den klassen. Det prövar förbundet, inte pistol.nu.</p>
+                </div>
+                }
+                else if (ViewData["MagnumHost"] is not true)
                 {
                 <div class="text-muted small mt-3">
                     <p class="mb-1"><strong>Lag C – Dam</strong> anmäls men namnges inte: de tre bästa damerna i vapengrupp C tas ut automatiskt ur resultaten. En dam som ingår i ett föranmält Lag C ingår inte i damlaget.</p>

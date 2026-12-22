@@ -25,6 +25,8 @@
     var nationalHost = ViewData["NationalHost"] is true;
     // Hemortens Magnumprecision: M1–M9 är nio starter, en per M-klass. Kryssrutor i stället för en radioknapp (samma fältnamn: selectedMClass).
     var magnumHost = ViewData["MagnumHost"] is true;
+    // Hemortens Militär snabbmatch: registrets klasser, en per vapengrupp (A, A Opt, B, C, R).
+    var milsnabbHost = ViewData["MilsnabbHost"] is true;
     // Vad anmälan frågar efter om skytten (off/ask/require). Raden visas direkt bara när tävlingen frågar och den inloggade saknar värdet.
     var shooterIdPolicy = ViewData["ShooterIdPolicy"] as string ?? "off";
     var personNumberPolicy = ViewData["PersonNumberPolicy"] as string ?? "off";
@@ -147,6 +149,16 @@
 				<i class="bi bi-info-circle"></i>
 				Kryssa för <strong>de klasser du vill skjuta</strong>, efter ditt vapen. Varje klass är en start, och du kan starta i alla nio.
 				Det finns inga märkesklasser i Magnumprecision. Osäker? Fråga din klubb.
+			</small>
+		}
+		else if (milsnabbHost)
+		{
+			<small>
+				<i class="bi bi-info-circle"></i>
+				Välj <strong>en klass i varje vapengrupp</strong> du vill skjuta (A, A Opt, B, C och R). Varje klass är en start, högst fem.
+				Dam-, junior- och veteranklasserna är klasser i vapengrupp C: du väljer antingen en av dem eller C1, C2 eller C3.
+				Klass 1 är skyttar med högst silvermärke, klass 2 guldmärkesskyttar och klass 3 riksmästare. Märke och ålder avgörs av förbundets regler,
+				inte av pistol.nu. Osäker? Fråga din klubb.
 			</small>
 		}
 		else

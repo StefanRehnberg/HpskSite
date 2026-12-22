@@ -41,15 +41,30 @@
             <table class="table table-sm mt-2 mb-2">
                 <thead><tr><th>Serie</th><th>Skott</th><th class="text-end">Summa</th></tr></thead>
                 <tbody>
-                    @foreach (var s in c.Series)
+                    @if (c.Milsnabb)
                     {
-                        <tr><td>@s.Series</td><td>@s.Shots</td><td class="text-end">@s.Sum</td></tr>
-                        @if (s.Series == 3)
+                        @foreach (var round in HpskSite.Services.Competitions.NationalRound.Milsnabb)
                         {
-                            <tr class="table-light"><td colspan="2" class="text-end small">Spegel 1 (serie 1–3)</td><td class="text-end small">@c.Mirror1</td></tr>
+                            <tr class="table-light"><th colspan="3" class="small">@round.Title</th></tr>
+                            @foreach (var s in c.Series.Where(x => x.Series >= round.FirstSeries && x.Series <= round.LastSeries))
+                            {
+                                <tr><td>@s.Series</td><td>@s.Shots</td><td class="text-end">@s.Sum</td></tr>
+                            }
+                            <tr><td colspan="2" class="text-end small">Summa omgång @round.Number</td><td class="text-end small">@c.RoundSum(round)</td></tr>
                         }
                     }
-                    <tr class="table-light"><td colspan="2" class="text-end small">Spegel 2 (serie 4–6)</td><td class="text-end small">@c.Mirror2</td></tr>
+                    else
+                    {
+                        @foreach (var s in c.Series)
+                        {
+                            <tr><td>@s.Series</td><td>@s.Shots</td><td class="text-end">@s.Sum</td></tr>
+                            @if (s.Series == 3)
+                            {
+                                <tr class="table-light"><td colspan="2" class="text-end small">Spegel 1 (serie 1–3)</td><td class="text-end small">@c.Mirror1</td></tr>
+                            }
+                        }
+                        <tr class="table-light"><td colspan="2" class="text-end small">Spegel 2 (serie 4–6)</td><td class="text-end small">@c.Mirror2</td></tr>
+                    }
                 </tbody>
             </table>
             <div><b>Total @c.Total · @c.Xs X</b>@if (c.SendMirror) { <span class="ms-3 badge bg-dark">Skicka in spegel</span> }</div>

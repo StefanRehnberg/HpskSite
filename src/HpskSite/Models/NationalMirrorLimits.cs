@@ -29,7 +29,7 @@ namespace HpskSite.Models
         public static DateTime Deadline(int year) => new(year, 6, 22);
 
         /// <summary>Gäller gränserna för det här året? Ett år utan regler har inga gränser (anroparen visar då ingenting).</summary>
-        public static bool HasLimits(int year) => NationalRules.For(year) != null;
+        public static bool HasLimits(int year) => NationalRules.For(year, "Precision") != null;
 
         private static Row? RowOf(NationalClass cls) => cls.Weapon switch
         {
@@ -71,17 +71,19 @@ namespace HpskSite.Models
             !HasLimits(year) ? Array.Empty<(string, int)>() : MagnumLimits.Select(kv => (kv.Key, kv.Value)).ToList();
 
         /// <summary>
-        /// Gränsen för en korts klass oavsett gren: Precisions klass (id eller namn) eller en Magnum-klass (M1–M9). Null när klassen saknar gräns eller året saknar regler.
+        /// Gränsen för en korts klass oavsett gren: Precisions klass (id eller namn) eller en Magnum-klass (M1–M9). Null när klassen saknar gräns, året saknar regler
+        /// eller grenen är Militär snabbmatch (inga speglar skickas in). ⚠️ Grenen måste vara med: "C2" finns i både Precision och Militär snabbmatch.
         /// </summary>
-        public static int? ForClassId(int year, string? classId)
+        public static int? ForClassId(int year, string? classId, string? disciplineKey)
         {
             if (!HasLimits(year) || string.IsNullOrWhiteSpace(classId)) return null;
+            if (string.Equals(disciplineKey, "MilSnabb", StringComparison.OrdinalIgnoreCase)) return null;
             if (MagnumLimits.TryGetValue(classId.Trim(), out var m)) return m;
             return NationalClasses.GetById(classId) is { } cls ? For(year, cls) : null;
         }
 
         /// <summary>Ska spegeln skickas in för ett kort i klassen <paramref name="classId"/>? Minst gränsen.</summary>
-        public static bool MustSendClassId(int year, string? classId, int total) => ForClassId(year, classId) is int limit && total >= limit;
+        public static bool MustSendClassId(int year, string? classId, int total, string? disciplineKey) => ForClassId(year, classId, disciplineKey) is int limit && total >= limit;
 
         /// <summary>Ska spegeln skickas in? Minst gränsen, inte över den.</summary>
         public static bool MustSend(int year, NationalClass cls, int total) => For(year, cls) is int limit && total >= limit;

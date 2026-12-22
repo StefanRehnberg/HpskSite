@@ -48,7 +48,7 @@ namespace HpskSite.Tests
         [Fact]
         public void Magnum_start_slot_is_the_class_so_one_shooter_gets_one_start_per_M_class()
         {
-            var starts = NationalStartProjection.Project(new[] { "M1", "M3", "M1", "A1" }, magnum: true);
+            var starts = NationalStartProjection.Project(new[] { "M1", "M3", "M1", "A1" }, "Magnumprecision");
             Assert.Equal(new[] { "M1", "M3" }, starts.Select(s => s.StartSlot).ToArray());
             Assert.All(starts, s => Assert.Equal("M", s.WeaponGroup));
             Assert.Equal(starts.Select(s => s.StartSlot), starts.Select(s => s.ClassKey));
@@ -58,17 +58,17 @@ namespace HpskSite.Tests
         [InlineData("M1", 280)] [InlineData("M4", 285)] [InlineData("M5", 290)] [InlineData("M9", 280)]
         public void Mirror_limit_per_M_class_comes_from_one_table(string cls, int limit)
         {
-            Assert.Equal(limit, NationalMirrorLimits.ForClassId(2027, cls));
-            Assert.True(NationalMirrorLimits.MustSendClassId(2027, cls, limit));       // minst gränsen
-            Assert.False(NationalMirrorLimits.MustSendClassId(2027, cls, limit - 1));
+            Assert.Equal(limit, NationalMirrorLimits.ForClassId(2027, cls, "Magnumprecision"));
+            Assert.True(NationalMirrorLimits.MustSendClassId(2027, cls, limit, "Magnumprecision"));       // minst gränsen
+            Assert.False(NationalMirrorLimits.MustSendClassId(2027, cls, limit - 1, "Magnumprecision"));
         }
 
         [Fact]
         public void Mirror_limit_for_other_classes_and_years_is_unchanged()
         {
-            Assert.Equal(NationalMirrorLimits.For(2026, NationalClasses.GetById("C2")!), NationalMirrorLimits.ForClassId(2026, "C2"));
-            Assert.Null(NationalMirrorLimits.ForClassId(2031, "M1"));   // året saknar regler
-            Assert.Null(NationalMirrorLimits.ForClassId(2027, null));
+            Assert.Equal(NationalMirrorLimits.For(2026, NationalClasses.GetById("C2")!), NationalMirrorLimits.ForClassId(2026, "C2", "Precision"));
+            Assert.Null(NationalMirrorLimits.ForClassId(2031, "M1", "Magnumprecision"));   // året saknar regler
+            Assert.Null(NationalMirrorLimits.ForClassId(2027, null, "Magnumprecision"));
             Assert.Equal(9, NationalMirrorLimits.MagnumTable(2027).Count);
             Assert.Empty(NationalMirrorLimits.MagnumTable(2031));
         }
@@ -78,17 +78,17 @@ namespace HpskSite.Tests
         {
             Assert.Equal(new[] { "A", "B", "C", "CDam" }, NationalTeamRules.KindsFor("Precision").Select(k => k.Key).ToArray());
             Assert.Equal(Enumerable.Range(1, 9).Select(i => "M" + i), NationalTeamRules.KindsFor("Magnumprecision").Select(k => k.Key));
-            Assert.Equal("Lag M3", NationalTeamRules.Kind("m3")!.Label);   // nyckeln slås upp i alla grenar, utan skiftläge
-            Assert.Equal("Lag A", NationalTeamRules.Kind("A")!.Label);
+            Assert.Equal("Lag M3", NationalTeamRules.Kind("Magnumprecision", "m3")!.Label);   // nyckeln slås upp i alla grenar, utan skiftläge
+            Assert.Equal("Lag A", NationalTeamRules.Kind("Precision", "A")!.Label);
         }
 
         [Fact]
         public void Magnum_team_needs_a_start_in_that_M_class_not_just_any_M_class()
         {
-            var m3 = NationalTeamRules.Kind("M3")!;
+            var m3 = NationalTeamRules.Kind("Magnumprecision", "M3")!;
             Assert.Equal("M3", m3.StartSlot);
             Assert.Equal("M", m3.WeaponGroup);
-            Assert.Equal("A", NationalTeamRules.Kind("A")!.StartSlot);   // Precision: startplatsen är vapengruppen
+            Assert.Equal("A", NationalTeamRules.Kind("Precision", "A")!.StartSlot);   // Precision: startplatsen är vapengruppen
 
             var ok = new Dictionary<int, NationalTeamRules.Candidate> { [1] = new(1, true, true, null) };
             Assert.Null(NationalTeamRules.Validate(m3, new[] { 1 }, new HashSet<int>(), ok));
@@ -108,7 +108,7 @@ namespace HpskSite.Tests
         [Fact]
         public void Precision_start_slot_is_still_the_weapon_group()
         {
-            var starts = NationalStartProjection.Project(new[] { "C2", "A2" }, magnum: false);
+            var starts = NationalStartProjection.Project(new[] { "C2", "A2" }, "Precision");
             Assert.All(starts, s => Assert.Equal(s.WeaponGroup, s.StartSlot));
             Assert.Equal(2, starts.Count);
         }

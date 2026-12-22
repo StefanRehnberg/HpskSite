@@ -21,7 +21,7 @@ namespace HpskSite.Services.Competitions
     /// </summary>
     public static class NationalTeamRules
     {
-        public const string KeyA = "A", KeyB = "B", KeyC = "C", KeyDam = "CDam";
+        public const string KeyA = "A", KeyB = "B", KeyC = "C", KeyDam = "CDam", KeyR = "R", KeyJunior = "CJun", KeyVeteran = "CVet";
 
         /// <summary>De fyra lagtävlingar en förening kan anmäla, i den ordning de visas. Lägre klasser anmäls inte och finns därför inte här.</summary>
         public static readonly IReadOnlyList<NationalTeamKind> Kinds = new[]
@@ -40,13 +40,30 @@ namespace HpskSite.Services.Competitions
             HpskSite.Models.ShootingClasses.All.Where(c => c.Weapon == HpskSite.Models.WeaponClass.M)
                 .Select(c => new NationalTeamKind(c.Id, "Lag " + c.Id, "M", 3, 2, true, c.Id)).ToList();
 
-        /// <summary>Lagtävlingarna för en gren (<c>NationalCompetition.Discipline</c>): Magnum har M1–M9, annars (Precision) A, B, C och C – Dam.</summary>
-        public static IReadOnlyList<NationalTeamKind> KindsFor(string? disciplineKey) =>
-            string.Equals(disciplineKey, NationalDisciplines.Magnum.Key, StringComparison.OrdinalIgnoreCase) ? MagnumKinds : Kinds;
+        /// <summary>
+        /// Militär snabbmatch (inbjudan 2026): tremannalag A, B, C och R (3 + 2 reserver), tvåmannalag Junior C, Veteran C och Dam C (2 + 1). Alla föranmäls och
+        /// namnges, även damlaget. C-lagen har startplatsen C: en skytt kan bara ingå i ETT av dem, och får komma från en annan C-klass (förbundet prövar det).
+        /// </summary>
+        public static readonly IReadOnlyList<NationalTeamKind> MilsnabbKinds = new[]
+        {
+            new NationalTeamKind(KeyA,       "Lag A",         "A", 3, 2, true),
+            new NationalTeamKind(KeyB,       "Lag B",         "B", 3, 2, true),
+            new NationalTeamKind(KeyC,       "Lag C",         "C", 3, 2, true),
+            new NationalTeamKind(KeyR,       "Lag R",         "R", 3, 2, true),
+            new NationalTeamKind(KeyJunior,  "Lag Junior C",  "C", 2, 1, true),
+            new NationalTeamKind(KeyVeteran, "Lag Veteran C", "C", 2, 1, true),
+            new NationalTeamKind(KeyDam,     "Lag Dam C",     "C", 2, 1, true),
+        };
 
-        /// <summary>Lagtävlingen med nyckeln, i vilken gren som helst (nycklarna A, B, C, CDam, M1–M9 är unika).</summary>
-        public static NationalTeamKind? Kind(string? key) =>
-            Kinds.Concat(MagnumKinds).FirstOrDefault(k => k.Key.Equals(key?.Trim(), StringComparison.OrdinalIgnoreCase));
+        /// <summary>Lagtävlingarna för en gren (<c>NationalCompetition.Discipline</c>).</summary>
+        public static IReadOnlyList<NationalTeamKind> KindsFor(string? disciplineKey) =>
+            NationalDisciplines.Is(disciplineKey, NationalDisciplines.Magnum) ? MagnumKinds
+            : NationalDisciplines.Is(disciplineKey, NationalDisciplines.Milsnabb) ? MilsnabbKinds
+            : Kinds;
+
+        /// <summary>Grenens lagtävling med nyckeln. ⚠️ Samma nyckel ("C", "CDam") betyder olika lag i olika grenar, så grenen måste vara med.</summary>
+        public static NationalTeamKind? Kind(string? disciplineKey, string? key) =>
+            KindsFor(disciplineKey).FirstOrDefault(k => k.Key.Equals(key?.Trim(), StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Lagets namn härleds ur föreningen och lagtävlingen ("Haaplinge PK Lag A"); det finns inget lagnamnsfält. Damlaget heter "Haaplinge PK Lag C – Dam".</summary>
         public static string TeamName(string clubName, NationalTeamKind kind) => $"{(clubName ?? "").Trim()} {kind.Label}".Trim();
@@ -141,6 +158,6 @@ namespace HpskSite.Services.Competitions
         /// Antal lagstarter klubben betalar förbundet för: varje anmält lag (A, B, C och damlaget). Lägre klasser tas ut automatiskt och kostar inget.
         /// Ett lag räknas även om det är ofullständigt: det är anmält.
         /// </summary>
-        public static int FeeUnits(IEnumerable<string> teamKinds) => teamKinds.Count(k => Kind(k) != null);
+        public static int FeeUnits(string? disciplineKey, IEnumerable<string> teamKinds) => teamKinds.Count(k => Kind(disciplineKey, k) != null);
     }
 }

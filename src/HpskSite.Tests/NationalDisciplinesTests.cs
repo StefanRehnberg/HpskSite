@@ -11,7 +11,7 @@ namespace HpskSite.Tests
         {
             Assert.Equal(new[] { "precision", "magnum", "milsnabb" }, NationalDisciplines.All.Select(d => d.Slug));
             Assert.Equal(3, NationalDisciplines.All.Select(d => d.Key).Distinct().Count());
-            Assert.Equal(new[] { "Precision", "Magnumprecision" }, NationalDisciplines.All.Where(d => d.Supported).Select(d => d.Key));
+            Assert.Equal(new[] { "Precision", "Magnumprecision", "MilSnabb" }, NationalDisciplines.All.Where(d => d.Supported).Select(d => d.Key));
         }
 
         /// <summary>

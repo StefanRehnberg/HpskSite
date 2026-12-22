@@ -8,7 +8,7 @@ namespace HpskSite.Tests
     {
         private static NationalTeamRules.Candidate Ok(int id) => new(id, true, true, null);
         private static Dictionary<int, NationalTeamRules.Candidate> Cands(params int[] ids) => ids.ToDictionary(i => i, Ok);
-        private static NationalTeamKind A => NationalTeamRules.Kind("A")!;
+        private static NationalTeamKind A => NationalTeamRules.Kind("Precision", "A")!;
 
         [Fact]
         public void Eget_namn_ersatter_det_harledda_och_tomt_ger_forslaget()
@@ -34,16 +34,16 @@ namespace HpskSite.Tests
         {
             Assert.Equal(new[] { "A", "B", "C", "CDam" }, NationalTeamRules.Kinds.Select(k => k.Key));
             Assert.All(NationalTeamRules.Kinds.Where(k => k.Key != "CDam"), k => { Assert.True(k.Named); Assert.Equal(3, k.CoreMembers); Assert.Equal(2, k.MaxSpares); });
-            Assert.False(NationalTeamRules.Kind("CDam")!.Named);
-            Assert.Equal("C", NationalTeamRules.Kind("CDam")!.WeaponGroup);   // damlaget är vapengrupp C
-            Assert.Null(NationalTeamRules.Kind("Lagre"));                       // Lägre klasser anmäls inte
+            Assert.False(NationalTeamRules.Kind("Precision", "CDam")!.Named);
+            Assert.Equal("C", NationalTeamRules.Kind("Precision", "CDam")!.WeaponGroup);   // damlaget är vapengrupp C
+            Assert.Null(NationalTeamRules.Kind("Precision", "Lagre"));                       // Lägre klasser anmäls inte
         }
 
         [Fact]
         public void Lagets_namn_harleds_ur_foreningen_och_lagtavlingen()
         {
             Assert.Equal("Haaplinge PK Lag A", NationalTeamRules.TeamName("Haaplinge PK", A));
-            Assert.Equal("Haaplinge PK Lag C – Dam", NationalTeamRules.TeamName(" Haaplinge PK ", NationalTeamRules.Kind("CDam")!));
+            Assert.Equal("Haaplinge PK Lag C – Dam", NationalTeamRules.TeamName(" Haaplinge PK ", NationalTeamRules.Kind("Precision", "CDam")!));
         }
 
         [Fact]
@@ -54,7 +54,7 @@ namespace HpskSite.Tests
             Assert.Null(NationalTeamRules.Validate(A, new[] { 1, 2, 3 }, Array.Empty<int>(), Cands(1, 2, 3)));         // utan reserver
             Assert.Equal(2, NationalTeamRules.Missing(A, 1));
             Assert.Equal(0, NationalTeamRules.Missing(A, 3));
-            Assert.Equal(0, NationalTeamRules.Missing(NationalTeamRules.Kind("CDam")!, 0));
+            Assert.Equal(0, NationalTeamRules.Missing(NationalTeamRules.Kind("Precision", "CDam")!, 0));
         }
 
         [Fact]
@@ -83,7 +83,7 @@ namespace HpskSite.Tests
         [Fact]
         public void Damlaget_namnges_inte_inga_skyttar_far_skickas_med()
         {
-            var dam = NationalTeamRules.Kind("CDam")!;
+            var dam = NationalTeamRules.Kind("Precision", "CDam")!;
             Assert.Null(NationalTeamRules.Validate(dam, Array.Empty<int>(), Array.Empty<int>(), Cands()));
             Assert.Contains("namnges inte", NationalTeamRules.Validate(dam, new[] { 1 }, Array.Empty<int>(), Cands(1))!);
         }
@@ -114,8 +114,8 @@ namespace HpskSite.Tests
             Assert.Equal("Lagavgiften är 70 kr. Klubben betalar den till förbundet tillsammans med skyttarnas anmälningar (se Att betala till förbundet).", NationalTeamRules.FeeSentence(70));
             Assert.Null(NationalTeamRules.FeeSentence(null));
             Assert.Null(NationalTeamRules.FeeSentence(0));
-            Assert.Equal(3, NationalTeamRules.FeeUnits(new[] { "A", "C", "CDam" }));   // damlaget är en lagstart
-            Assert.Equal(0, NationalTeamRules.FeeUnits(new[] { "Lagre" }));            // lägre klasser kostar inget
+            Assert.Equal(3, NationalTeamRules.FeeUnits("Precision", new[] { "A", "C", "CDam" }));   // damlaget är en lagstart
+            Assert.Equal(0, NationalTeamRules.FeeUnits("Precision", new[] { "Lagre" }));            // lägre klasser kostar inget
         }
     }
 
