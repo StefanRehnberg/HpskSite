@@ -161,7 +161,7 @@ namespace HpskSite.Controllers
         private static (string Status, string Kind, string Period, string Facts) CardTexts(NationalCompetitionInfo? n, NationalDiscipline d)
         {
             if (n == null || HpskSite.Services.Competitions.NationalSeasonRules.IsAnnouncedOnly(n))
-                return ("Kommer", "soon", "Förbundets inbjudan är inte ute än", d.Supported ? "Anmälan öppnar när inbjudan är publicerad" : "");
+                return ("Kommer", "soon", "Förbundets inbjudan är inte ute än", "Anmälan öppnar när inbjudan är publicerad");
             var sv = new System.Globalization.CultureInfo("sv-SE");
             string D(DateTime x) => x.ToString("d MMMM", sv);
             var period = n.PeriodStart is DateTime s && n.PeriodEnd is DateTime e ? $"{D(s)} – {D(e)} {e.Year}" : "";
@@ -180,13 +180,7 @@ namespace HpskSite.Controllers
         {
             if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
             if (WithRoot(out var root) is { } err) return err;
-            if (national == null && d.Supported) national = PreviewOf(year, d);
-            if (national == null)
-            {
-                ViewBag.Title = $"{d.Name} {year}";
-                ViewData["NationalSoon"] = (year, d);
-                return View("NationalSoon", root);
-            }
+            national ??= PreviewOf(year, d);
             return await PageAsync("NationalCompetition", "start", year, d, national, hostRows, notice, root);
         }
 
@@ -195,10 +189,10 @@ namespace HpskSite.Controllers
         public async Task<IActionResult> Rules(int year, string gren)
         {
             if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
-            if (national == null && d.Supported) national = PreviewOf(year, d);
-            if (national == null) return Redirect(NationalDisciplines.Path(year, d));
+            national ??= PreviewOf(year, d);
             if (WithRoot(out var root) is { } err) return err;
-            return await PageAsync("NationalRulesPage", "regler", year, d, national, hostRows, null, root);
+            // En gren som inte är byggd har inga regler att visa än: samma sida, med besked om att reglerna kommer med inbjudan.
+            return await PageAsync(d.Supported ? "NationalRulesPage" : "NationalRulesSoon", "regler", year, d, national, hostRows, null, root);
         }
 
         [HttpGet("{gren}/klubbar")]
@@ -206,8 +200,7 @@ namespace HpskSite.Controllers
         public async Task<IActionResult> Clubs(int year, string gren)
         {
             if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
-            if (national == null && d.Supported) national = PreviewOf(year, d);
-            if (national == null) return Redirect(NationalDisciplines.Path(year, d));
+            national ??= PreviewOf(year, d);
             if (WithRoot(out var root) is { } err) return err;
             return await PageAsync("NationalClubs", "klubbar", year, d, national, hostRows, null, root);
         }

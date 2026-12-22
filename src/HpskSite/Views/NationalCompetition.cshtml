@@ -143,7 +143,7 @@
             <div class="col-md-6">
                 <a class="sm-card" href="@(baseUrl)regler/">
                     <h3>📋 Regler &amp; klasser</h3>
-                    <p>@(isMagnum ? "Hitta din klass (M1–M9) och när speglar ska skickas in." : "Hitta din klass, vapengrupperna och när speglar ska skickas in.")</p>
+                    <p>@(!m.Discipline.Supported ? "Regler och klasser publiceras när förbundets inbjudan är ute." : isMagnum ? "Hitta din klass (M1–M9) och när speglar ska skickas in." : "Hitta din klass, vapengrupperna och när speglar ska skickas in.")</p>
                     <span class="sm-card-more">Läs reglerna →</span>
                 </a>
             </div>

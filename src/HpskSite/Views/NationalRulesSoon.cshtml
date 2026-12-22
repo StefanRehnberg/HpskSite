@@ -1,0 +1,28 @@
+@*
+    /hemortens/{år}/{gren}/regler/ för en gren som inte är byggd än (Militär snabbmatch): samma ram som reglersidan, men reglerna och klasserna
+    publiceras när förbundets inbjudan är ute. Renderas av NationalCompetitionController.Rules.
+*@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = "Master.cshtml";
+    var m = (HpskSite.Controllers.NationalPageModel)ViewData["National"]!;
+    var n = m.National;
+}
+
+<link href="~/css/sm-springskytte-2026.css" rel="stylesheet" asp-append-version="true" />
+
+<div class="container sm-page my-4">
+    @await Html.PartialAsync("_NationalCrumbs")
+    <header class="sm-hero">
+        <div class="sm-kicker">Hemortens Banor @n.SeasonYear · @m.Discipline.Name</div>
+        <h1>Regler &amp; klasser</h1>
+        <p class="sm-hero-sub">Vår sammanfattning av förbundets regler. Det är förbundets regler som gäller.</p>
+    </header>
+
+    @await Html.PartialAsync("_NationalNav")
+
+    <section class="sm-section" id="regler-kommer">
+        <h2>Reglerna kommer med inbjudan</h2>
+        <p class="mb-0">Regler och klasser för @m.Discipline.Name publiceras här när förbundets inbjudan är ute.</p>
+    </section>
+</div>
