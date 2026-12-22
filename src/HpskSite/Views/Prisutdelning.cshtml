@@ -373,6 +373,7 @@
     }
 
     @* ───────────────────────────── Hederspriser ────────────────────────────── *@
+    @{ var honOneGroup = !string.IsNullOrWhiteSpace(Model.SelectedWeaponGroup); }
     @if (Model.Honorary.Enabled)
     {
         <section class="pu-group mb-4" id="puHonorary">
@@ -387,7 +388,7 @@
                         @(Model.Honorary.MeetsMinimum ? "Uppfyller kravet" : "För få")
                     </span>
                     <span class="small text-secondary">
-                        @Model.Honorary.ParticipantCount deltagare · minst en fjärdedel (SHB C.3.4.2)
+                        @Model.Honorary.ParticipantCount deltagare@(honOneGroup ? $" i vapengrupp {Model.SelectedWeaponGroup}" : "") · minst en fjärdedel (SHB C.3.4.2)
                     </span>
 
                     @if (Model.CanEdit)
@@ -537,6 +538,8 @@
 
     // ── Hederspriser ────────────────────────────────────────────────────────────
     var minimum = @Model.Honorary.Minimum;
+    // Ett bord (?grupp=) sparar och återställer bara sina egna grupper.
+    var onlyShown = @(honOneGroup ? "true" : "false");
     var assignedEl = document.getElementById('puHonAssigned');
     var badgeEl = document.getElementById('puHonBadge');
     var noticeEl = document.getElementById('puHonNotice');
@@ -628,14 +631,16 @@
     var saveBtn = document.getElementById('puHonSave');
     if (saveBtn) {
         saveBtn.addEventListener('click', function () {
-            send({ counts: catCounts(), reset: false }, 'Fördelningen är sparad.');
+            send({ counts: catCounts(), reset: false, onlyShown: onlyShown }, 'Fördelningen är sparad.');
         });
     }
     var resetBtn = document.getElementById('puHonReset');
     if (resetBtn) {
         resetBtn.addEventListener('click', function () {
-            if (!confirm('Ta bort den egna fördelningen och gå tillbaka till förslaget?')) return;
-            send({ reset: true }, 'Fördelningen är återställd.');
+            if (!confirm(onlyShown
+                ? 'Ta bort den egna fördelningen för den här vapengruppen och gå tillbaka till förslaget?'
+                : 'Ta bort den egna fördelningen och gå tillbaka till förslaget?')) return;
+            send({ counts: catCounts(), reset: true, onlyShown: onlyShown }, 'Fördelningen är återställd.');
         });
     }
 

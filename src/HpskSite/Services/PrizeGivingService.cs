@@ -496,10 +496,9 @@ namespace HpskSite.Services
             section.ParticipantCount = artifact.ParticipantCount > 0 && !anyOutside
                 ? artifact.ParticipantCount
                 : allShooters.Select(s => s.MemberId).Distinct().Count();
-            section.Minimum = ChampionshipMedalCount.MinimumHonoraryAwards(section.ParticipantCount);
 
             var stored = ReadHonoraryConfig(resultNode);
-            section.IsCustomised = stored.Count > 0;
+            var shownMembers = new HashSet<int>();
 
             // ⚠️ FÖLJER ARTEFAKTEN, inte tävlingens nuvarande inställning. Hederspriserna står
             // bredvid medaljerna på samma sida, och medaljerna kommer ur artefakten — läste de
@@ -565,7 +564,14 @@ namespace HpskSite.Services
 
                 MarkBoundaryTie(category, scoreUnit);
                 section.Categories.Add(category);
+                shownMembers.UnionWith(ordered.Select(s => s.MemberId));
             }
+
+            // Vid ett bord (?grupp=) summeras bara bordets grupper, alltså gäller fjärdedelen också bara deras
+            // deltagare. Annars stod det "För få" vid varje bord fast hela tävlingen uppfyllde kravet.
+            if (!string.IsNullOrWhiteSpace(selectedWeaponGroup)) section.ParticipantCount = shownMembers.Count;
+            section.Minimum = ChampionshipMedalCount.MinimumHonoraryAwards(section.ParticipantCount);
+            section.IsCustomised = section.Categories.Any(c => stored.ContainsKey(c.CategoryName));
 
             return section;
         }
@@ -621,6 +627,30 @@ namespace HpskSite.Services
                 _logger.LogError(ex, "Kunde inte läsa hedersprisfördelningen på nod {NodeId}", resultNode.Id);
                 return empty;
             }
+        }
+
+        /// <summary>
+        /// Den nya fördelningen (JSON, tom = systemets förslag) efter en sparning eller återställning.
+        ///
+        /// ⚠️ <paramref name="onlyShown"/> = sidan visar EN vapengrupp (?grupp=). Då rörs bara grupperna i
+        /// <paramref name="counts"/>; de andra bordens antal står kvar. Från hela sidan ersätts allt.
+        /// </summary>
+        public static string ApplyHonoraryChange(
+            IReadOnlyDictionary<string, int> current, IReadOnlyDictionary<string, int>? counts, bool reset, bool onlyShown)
+        {
+            var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (onlyShown)
+                foreach (var kv in current) result[kv.Key] = kv.Value;
+
+            foreach (var kv in counts ?? new Dictionary<string, int>())
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                // Återställning TAR BORT siffran. Att skriva ner förslaget hade låst det när deltagarantalet ändras.
+                if (reset) result.Remove(kv.Key.Trim());
+                else result[kv.Key.Trim()] = Math.Max(0, kv.Value);
+            }
+
+            return result.Count == 0 ? "" : JsonConvert.SerializeObject(result);
         }
 
         /// <summary>True när fördelningen kan sparas — annars saknas doctype-egenskapen.</summary>

@@ -1,7 +1,6 @@
 using HpskSite.Models.PrizeGiving;
 using HpskSite.Services;
 using Microsoft.AspNetCore.Mvc;
-using Newtonsoft.Json;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Extensions;
 
@@ -105,26 +104,9 @@ namespace HpskSite.Controllers
 
             try
             {
-                string newConfig;
-                if (request?.Reset == true)
-                {
-                    // Återställ till systemets förslag = ta bort arrangörens siffror helt.
-                    // Att skriva ner förslagets siffror hade låst dem: nästa gång deltagarantalet
-                    // ändras skulle "förslaget" vara ett gammalt förslag.
-                    newConfig = "";
-                }
-                else
-                {
-                    var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var kv in request?.Counts ?? new Dictionary<string, int>())
-                    {
-                        if (string.IsNullOrWhiteSpace(kv.Key)) continue;
-                        counts[kv.Key.Trim()] = Math.Max(0, kv.Value);
-                    }
-                    newConfig = JsonConvert.SerializeObject(counts);
-                }
-
-                _results.Update(competitionId, r => r.HonoraryAwardConfig = newConfig);
+                // Räknas ut INNE i lambdan, på den färska posten: två bord kan spara samtidigt.
+                _results.Update(competitionId, r => r.HonoraryAwardConfig = PrizeGivingService.ApplyHonoraryChange(
+                    _prizeGiving.ReadHonoraryConfig(r), request?.Counts, request?.Reset == true, request?.OnlyShown == true));
 
                 // ⚠️ Publicera BARA en nod som redan var publicerad. Att publicera ett utkast som
                 // sidoeffekt av en hedersprisändring skulle göra en okontrollerad resultatlista
@@ -140,11 +122,14 @@ namespace HpskSite.Controllers
 
         public class SaveHonoraryRequest
         {
-            /// <summary>Kategorinamn → antal hederspriser.</summary>
+            /// <summary>Kategorinamn → antal hederspriser, för grupperna som sidan visar.</summary>
             public Dictionary<string, int>? Counts { get; set; }
 
             /// <summary>True = radera arrangörens fördelning och gå tillbaka till förslaget.</summary>
             public bool Reset { get; set; }
+
+            /// <summary>True = sidan visar en vapengrupp (?grupp=); de andra gruppernas antal rörs inte.</summary>
+            public bool OnlyShown { get; set; }
         }
     }
 }
