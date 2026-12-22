@@ -92,6 +92,15 @@ namespace HpskSite.Controllers
             return true;
         }
 
+        /// <summary>
+        /// Förhandsvisning för en byggd gren som saknar årets rad (sajtadmin har inte skapat säsongen än): samma sidor som en öppen gren utan datum,
+        /// med anmälan stängd. Bara de publika informationssidorna använder den; anmälan, resultat och dialoger kräver en riktig rad.
+        /// </summary>
+        private static NationalCompetitionInfo PreviewOf(int year, NationalDiscipline d) => new()
+        {
+            Id = 0, Discipline = d.Key, SeasonYear = year, RulesYear = year, Name = $"Hemortens banor {d.Name} {year}", Status = "Open"
+        };
+
         private IActionResult? WithRoot(out Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent root)
         {
             root = null!;
@@ -152,7 +161,7 @@ namespace HpskSite.Controllers
         private static (string Status, string Kind, string Period, string Facts) CardTexts(NationalCompetitionInfo? n, NationalDiscipline d)
         {
             if (n == null || HpskSite.Services.Competitions.NationalSeasonRules.IsAnnouncedOnly(n))
-                return ("Kommer", "soon", "Datum meddelas när förbundets inbjudan är ute", "Ingen anmälan än");
+                return ("Kommer", "soon", "Förbundets inbjudan är inte ute än", d.Supported ? "Anmälan öppnar när inbjudan är publicerad" : "");
             var sv = new System.Globalization.CultureInfo("sv-SE");
             string D(DateTime x) => x.ToString("d MMMM", sv);
             var period = n.PeriodStart is DateTime s && n.PeriodEnd is DateTime e ? $"{D(s)} – {D(e)} {e.Year}" : "";
@@ -171,6 +180,7 @@ namespace HpskSite.Controllers
         {
             if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
             if (WithRoot(out var root) is { } err) return err;
+            if (national == null && d.Supported) national = PreviewOf(year, d);
             if (national == null)
             {
                 ViewBag.Title = $"{d.Name} {year}";
@@ -185,6 +195,7 @@ namespace HpskSite.Controllers
         public async Task<IActionResult> Rules(int year, string gren)
         {
             if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
+            if (national == null && d.Supported) national = PreviewOf(year, d);
             if (national == null) return Redirect(NationalDisciplines.Path(year, d));
             if (WithRoot(out var root) is { } err) return err;
             return await PageAsync("NationalRulesPage", "regler", year, d, national, hostRows, null, root);
@@ -195,6 +206,7 @@ namespace HpskSite.Controllers
         public async Task<IActionResult> Clubs(int year, string gren)
         {
             if (!Resolve(year, gren, out var d, out var national, out var hostRows, out var early)) return early!;
+            if (national == null && d.Supported) national = PreviewOf(year, d);
             if (national == null) return Redirect(NationalDisciplines.Path(year, d));
             if (WithRoot(out var root) is { } err) return err;
             return await PageAsync("NationalClubs", "klubbar", year, d, national, hostRows, null, root);
