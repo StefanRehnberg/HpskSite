@@ -1,9 +1,9 @@
 @*
     Tävlingar som behöver hjälp — medlemmens ruta, på startsidan och på klubbens egen sida.
 
-    Modellen (int) = klubbens id på klubbens sida (bara den klubbens tävlingar som söker tävlingsledare), 0 = startsidan.
-    Startsidan skickar dessutom ViewData["OpenSignups"] (List av StaffHubItem): tävlingar som söker funktionärer. En tävling får EN rad,
-    med en knapp per sak den söker. Det medlemmen redan åtagit sig står i "Dina funktionärsuppdrag", aldrig här.
+    Modellen (int) = klubbens id på klubbens sida (bara klubbens egna tävlingar), 0 = startsidan.
+    ViewData["OpenSignups"] (List av StaffHubItem) = tävlingar som söker funktionärer. En tävling får EN rad, med en knapp per sak den söker.
+    Har klubben lagt blocket "Funktionärer sökes" på samma sida hoppas funktionärsknappen över för de tävlingar blocket redan länkar till. Det medlemmen redan åtagit sig står i "Dina funktionärsuppdrag", aldrig här.
 
     Data om tävlingsledare: GET CompetitionManager/Mine. Lägen som visas här: open · wished · filled-not-you. Läget appointed hoppas över.
     En tävling söker tävlingsledare bara när klubbens admin har valt det. Rutan döljer sig själv när det inte finns några rader.
@@ -65,7 +65,9 @@
 
     // En rad per tävling: funktionärsanmälan (ur sidan) och tävlingsledarläget (ur servern) slås ihop på tävlingens id.
     function merge(managerRows) {
-        const rows = OPEN.map(o => ({ id: o.id, name: o.name, date: o.date, signup: o.url }));
+        const home = FILTER_CLUB ? document.getElementById('clubHome') : null;
+        const linked = new Set(home ? Array.from(home.querySelectorAll('a[href]')).filter(a => !card.contains(a)).map(a => a.getAttribute('href')) : []);
+        const rows = OPEN.filter(o => !linked.has(o.url)).map(o => ({ id: o.id, name: o.name, date: o.date, signup: o.url }));
         managerRows.filter(m => m.state !== 'appointed' && (!FILTER_CLUB || m.clubId === FILTER_CLUB)).forEach(m => {
             const hit = rows.find(r => r.id > 0 && r.id === m.competitionId && !r.state);
             if (hit) { hit.state = m.state; hit.club = m.club; }
@@ -93,7 +95,7 @@
         // Ett besked om åtgärden (önskat, ångrat) ska gå att läsa även när sista raden försvann.
         card.classList.toggle('d-none', !list.length && !$('msMessage').textContent);
         const onlyFilled = list.length > 0 && list.every(r => r.state === 'filled-not-you' && !r.signup);
-        $('msTitle').textContent = onlyFilled ? 'Ditt önskemål om att bli tävlingsledare' : FILTER_CLUB ? 'Nu söker vi tävlingsledare till följande' : 'Tävlingar som behöver hjälp';
+        $('msTitle').textContent = onlyFilled ? 'Ditt önskemål om att bli tävlingsledare' : FILTER_CLUB && !list.some(r => r.signup) ? 'Nu söker vi tävlingsledare till följande' : 'Tävlingar som behöver hjälp';
         // Telefon: knapparna hamnar under namnet (flex-wrap).
         const shown = all ? list : list.slice(0, SHOW);
         $('msBody').innerHTML = (list.some(r => r.state === 'open') ? '<div class="small text-muted pt-1">Tävlingsledaren håller i tävlingen. Klubben utser bland dem som vill.</div>' : '')
@@ -134,6 +136,7 @@
         if (t.dataset.ms === 'wish') return act('Wish', +t.dataset.id, t);
         if (t.dataset.ms === 'unwish') return act('Unwish', +t.dataset.id, t);
     });
-    load();
+    // Klubbens egna block ligger efter rutan i sidan: vänta tills de finns.
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
 })();
 </script>

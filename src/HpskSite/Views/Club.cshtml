@@ -9,6 +9,7 @@
 @inject HpskSite.Services.SitePages.SitePageViewFactory SitePages
 @inject HpskSite.Services.ClubRosterService ClubRoster
 @inject HpskSite.Services.BoardRoleService BoardRoles
+@inject HpskSite.Services.StaffHubService StaffHub
 @inject HpskSite.Services.SitePages.SiteViewerResolver SiteViewers
 @inject HpskSite.Services.SitePages.SiteOwnerService SiteOwners
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
@@ -40,6 +41,7 @@
     var isClubAdmin = false;
     var isClubMember = false;
     var isClubBoard = false;
+    var currentMemberId = 0;
 
     // Check if current member is club admin or member for this specific club
     if (currentMember != null && clubId > 0)
@@ -53,6 +55,7 @@
 
         if (member != null)
         {
+            currentMemberId = member.Id;
             // Aktiv medlem = en aktiv rad i ClubMembership (status annan än Utträdd/Avliden), aldrig de råa
             // egenskaperna, som räknade en utträdd som medlem (Stefans beslut 2026-11-07).
             isClubMember = ClubRoster.ActiveMemberIds(clubId).Contains(member.Id);
@@ -182,11 +185,12 @@ window.currentClubId = clubId;
                 @if (sp.ShowsPane("clubHome"))
                 {
                 <div class="tab-pane fade @sp.PaneClass("clubHome")" id="clubHome" role="tabpanel">
-                    @* Klubbprogrammet F7: "Nu söker vi tävlingsledare" — bara för klubbens medlemmar, döljer sig själv när inget söks. *@
+                    @* Klubbens tävlingar som söker funktionärer och/eller tävlingsledare — bara för klubbens medlemmar, döljer sig själv när inget söks. *@
                     @if (isClubMember)
                     {
                         @* Förfrågan om klubbadmin: rutan finns bara när klubben saknar en aktiv admin (30 dagar); döljer sig själv annars. *@
                         @await Html.PartialAsync("_ClubAdminRequestBox", (int)clubId)
+                        ViewData["OpenSignups"] = StaffHub.OpenSignupsForClub(currentMemberId, clubId);
                         @await Html.PartialAsync("_ManagerSeekingBox", (int)clubId)
                     }
                     @await Html.PartialAsync("_SitePageSlots", ("home", "before"))

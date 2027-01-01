@@ -17,15 +17,17 @@ namespace HpskSite.Services
         private readonly StaffingSignupService _signup;
         private readonly CompetitionCalls.CompetitionManagerService _managers;
         private readonly Competitions.CompetitionLinks _links;
+        private readonly Competitions.ICompetitionStore _competitions;
         private readonly ILogger<StaffHubService> _logger;
 
         public StaffHubService(StaffingService staffing, StaffingSignupService signup, CompetitionCalls.CompetitionManagerService managers,
-            Competitions.CompetitionLinks links, ILogger<StaffHubService> logger)
+            Competitions.CompetitionLinks links, Competitions.ICompetitionStore competitions, ILogger<StaffHubService> logger)
         {
             _staffing = staffing;
             _signup = signup;
             _managers = managers;
             _links = links;
+            _competitions = competitions;
             _logger = logger;
         }
 
@@ -54,17 +56,8 @@ namespace HpskSite.Services
                     });
                 }
                 AddManagerRows(s, memberId, today);
-                // Volunteering for a finished comp is pointless, so open sign-ups get no grace window.
-                var open = _signup.GetOpenSignups(memberId)
-                    .Where(o => { var d = ParseDay(o.CompDate); return d == null || d >= today; }).ToList();
                 // En rad per öppning, så att varje tävling har en egen länk. Visas i "Tävlingar som behöver hjälp", aldrig bland uppdragen.
-                s.OpenItems = open.Select(o => new StaffHubItem
-                {
-                    CompetitionId = o.CompetitionId,
-                    SignupPath = o.PlanningId > 0 ? $"/bemanna?p={o.PlanningId}" : $"/bemanna?c={o.CompetitionId}",
-                    CompName = o.CompName,
-                    CompDate = o.CompDate,
-                }).ToList();
+                s.OpenItems = OpenItems(memberId, today);
 
                 // Upcoming first (in GetMyAssignments' order), the recent-past tail newest-first.
                 s.Assignments = s.Assignments.Where(a => !a.IsPast)
@@ -73,6 +66,35 @@ namespace HpskSite.Services
             }
             catch (Exception ex) { _logger.LogWarning(ex, "Medlem {Member}: startsidans funktionärsuppdrag kunde inte läsas.", memberId); /* never break the home page */ }
             return s;
+        }
+
+        // Volunteering for a finished comp is pointless, so open sign-ups get no grace window.
+        private List<StaffHubItem> OpenItems(int memberId, DateTime today) => _signup.GetOpenSignups(memberId)
+            .Where(o => { var d = ParseDay(o.CompDate); return d == null || d >= today; })
+            .Select(o => new StaffHubItem
+            {
+                CompetitionId = o.CompetitionId,
+                SignupPath = o.PlanningId > 0 ? $"/bemanna?p={o.PlanningId}" : $"/bemanna?c={o.CompetitionId}",
+                CompName = o.CompName,
+                CompDate = o.CompDate,
+            }).ToList();
+
+        /// <summary>
+        /// Klubbsidans ruta: de tävlingar KLUBBEN arrangerar som söker funktionärer och där medlemmen kan anmäla sig. En tävling som söker i hela kretsen
+        /// syns alltså bara på arrangörens sida, inte på varje klubbs.
+        /// </summary>
+        public List<StaffHubItem> OpenSignupsForClub(int memberId, int clubId)
+        {
+            if (memberId <= 0 || clubId <= 0) return new();
+            try
+            {
+                return OpenItems(memberId, DateTime.Today).Where(o => o.CompetitionId > 0 && _competitions.Get(o.CompetitionId)?.ClubId == clubId).ToList();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Klubb {Club}, medlem {Member}: tävlingar som söker funktionärer kunde inte läsas.", clubId, memberId);
+                return new();   // klubbsidan klarar sig utan
+            }
         }
 
         /// <summary>
