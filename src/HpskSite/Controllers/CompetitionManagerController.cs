@@ -50,18 +50,6 @@ namespace HpskSite.Controllers
             _svc = svc; _notifier = notifier; _access = access; _competitions = competitions; _roster = roster; _directory = directory; _clubs = clubs; _links = links; _logger = logger;
         }
 
-        /// <summary>
-        /// Tävlingsledare som bara finns i tävlingens egen lista (<c>competitionManagers</c>, satt med den gamla väljaren) och ännu inte i någon roster
-        /// (ingen planering) räknas också — annars visade en tävling med tävlingsledare "Saknas".
-        /// </summary>
-        private static Dictionary<int, List<int>> MergeLegacy(Dictionary<int, List<int>> fromRoster, IEnumerable<CompetitionInfo> comps)
-        {
-            foreach (var c in comps)
-                if (fromRoster.TryGetValue(c.Id, out var l))
-                    foreach (var m in c.ManagerIds) if (m > 0 && !l.Contains(m)) l.Add(m);
-            return fromRoster;
-        }
-
         private static IActionResult No(string msg) => new JsonResult(new { success = false, message = msg });
         private static IActionResult Gone() => No("Tävlingen hittades inte.");
         private string ClubName(int clubId) => _clubs.GetClubById(clubId)?.Name ?? "klubben";
@@ -76,38 +64,16 @@ namespace HpskSite.Controllers
             if (me <= 0) return Json(new { success = true, rows = Array.Empty<object>() });
             try
             {
-                var myClubs = _svc.ClubsOfMember(me);
-                if (myClubs.Count == 0) return Json(new { success = true, rows = Array.Empty<object>() });
-                var today = DateTime.Today;
-                var comps = _competitions.List(includeDrafts: true)   // draft-list-ok: bara klubbens egna medlemmar, bara namn och datum (klubbprogrammet planeras före publicering)
-                    .Where(c => c.ClubId > 0 && myClubs.Contains(c.ClubId) && (c.CompetitionDate == null || c.CompetitionDate.Value.Date >= today.AddDays(-1)))
-                    .ToList();
-                // Rader för stängda roller visas bara för den som önskat (filled-not-you) eller är utsedd — kollas nedan; hämta därför även passerade? Nej: bara kommande.
-                var ids = comps.Select(c => c.Id).ToList();
-                var closed = _svc.ClosedAmong(ids);
-                var managers = MergeLegacy(_svc.ManagersByCompetition(ids), comps);
-                var allWishRows = _svc.WishesFor(ids);
-                var mine = _svc.WishesOfMember(me, ids).ToDictionary(w => w.CompetitionId);
-                var rows = new List<object>();
-                foreach (var c in comps.OrderBy(c => c.CompetitionDate ?? DateTime.MaxValue))
+                var rows = _svc.MemberRows(me, DateTime.Today).Select(r => new
                 {
-                    var isClosed = closed.Contains(c.Id);
-                    var iAm = managers[c.Id].Contains(me);
-                    var seeking = CompetitionManagerRules.IsSeeking(isClosed, c.CompetitionDate, today, managers[c.Id].Count > 0, allWishRows.Any(w => w.CompetitionId == c.Id));
-                    mine.TryGetValue(c.Id, out var w);
-                    var state = CompetitionManagerRules.MemberState(seeking, isClosed, w?.Status, iAm);
-                    if (state == null) continue;
-                    rows.Add(new
-                    {
-                        competitionId = c.Id,
-                        name = c.DisplayName,
-                        date = c.CompetitionDate?.ToString("yyyy-MM-dd"),
-                        weekday = c.CompetitionDate.HasValue ? CompetitionCallRules.WeekdaySv(c.CompetitionDate.Value) : null,
-                        clubId = c.ClubId,
-                        club = ClubName(c.ClubId),
-                        state,
-                    });
-                }
+                    competitionId = r.Comp.Id,
+                    name = r.Comp.DisplayName,
+                    date = r.Comp.CompetitionDate?.ToString("yyyy-MM-dd"),
+                    weekday = r.Comp.CompetitionDate.HasValue ? CompetitionCallRules.WeekdaySv(r.Comp.CompetitionDate.Value) : null,
+                    clubId = r.Comp.ClubId,
+                    club = ClubName(r.Comp.ClubId),
+                    state = r.State,
+                }).ToList();
                 return Json(new { success = true, rows });
             }
             catch (Exception ex)
@@ -125,9 +91,10 @@ namespace HpskSite.Controllers
             // Samma svar för "finns inte" och "inte med i klubben": ett id får inte avslöja en annan klubbs tävling.
             if (c == null || c.ClubId <= 0 || !_roster.IsActiveInClub(me, c.ClubId)) return Gone();
             var ids = new[] { c.Id };
-            var managers = MergeLegacy(_svc.ManagersByCompetition(ids), new[] { c })[c.Id];
-            var seeking = CompetitionManagerRules.IsSeeking(_svc.ClosedAmong(ids).Contains(c.Id), c.CompetitionDate, DateTime.Today, managers.Count > 0, _svc.WishesFor(ids).Count > 0);
-            var why = CompetitionManagerRules.WhyNotWish(seeking, _svc.ClosedAmong(ids).Contains(c.Id), true, managers.Contains(me));
+            var managers = _svc.ManagersOf(new[] { c })[c.Id];
+            var closed = _svc.ClosedAmong(ids).Contains(c.Id);
+            var seeking = CompetitionManagerRules.IsSeeking(_svc.SoughtAmong(ids).Contains(c.Id), closed, c.CompetitionDate, DateTime.Today);
+            var why = CompetitionManagerRules.WhyNotWish(seeking, closed, true, managers.Contains(me));
             if (why != null) return No(why);
             try
             {
@@ -192,7 +159,8 @@ namespace HpskSite.Controllers
                 var inYear = all.Where(c => c.CompetitionDate?.Year == y).OrderBy(c => c.CompetitionDate).ToList();
                 var ids = inYear.Select(c => c.Id).ToList();
                 var closed = _svc.ClosedAmong(ids);
-                var managers = MergeLegacy(_svc.ManagersByCompetition(ids), inYear);
+                var sought = _svc.SoughtAmong(ids);
+                var managers = _svc.ManagersOf(inYear);
                 var wishes = _svc.WishesFor(ids);
                 var names = _roster.Active(clubId).GroupBy(r => r.MemberId).ToDictionary(g => g.Key, g => g.First().Name);
                 string N(int m) => names.TryGetValue(m, out var n) ? n : "Tidigare medlem";
@@ -210,7 +178,8 @@ namespace HpskSite.Controllers
                         isDraft = c.IsDraft,
                         url = _links.Url(c.Id),
                         state = CompetitionManagerRules.AdminState(managers[c.Id].Count, isClosed, wl.Count(w => w.Status == CompetitionManagerWishStatus.Aktiv)),
-                        seeking = CompetitionManagerRules.IsSeeking(isClosed, c.CompetitionDate, today, managers[c.Id].Count > 0, wl.Count > 0),
+                        seeking = CompetitionManagerRules.IsSeeking(sought.Contains(c.Id), isClosed, c.CompetitionDate, today),
+                        canSeek = !isClosed && !CompetitionManagerRules.IsPast(c.CompetitionDate, today),
                         closed = isClosed,
                         managers = managers[c.Id].Select(m => new { memberId = m, name = N(m) }),
                         wishes = wl.Where(w => w.Status == CompetitionManagerWishStatus.Aktiv)
@@ -305,8 +274,30 @@ namespace HpskSite.Controllers
         {
             var (c, err) = await AdminCompetition(clubId, competitionId);
             if (c == null) return err!;
-            _svc.Reopen(c.Id);
+            _svc.Reopen(c.Id, await _access.CurrentMemberIdAsync());
             return Json(new { success = true, message = "Rollen är öppen igen." });
+        }
+
+        /// <summary>"Sök bland medlemmarna": först nu ser klubbens medlemmar att tävlingen söker tävlingsledare.</summary>
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> StartSeeking(int clubId, int competitionId)
+        {
+            var (c, err) = await AdminCompetition(clubId, competitionId);
+            if (c == null) return err!;
+            if (CompetitionManagerRules.IsPast(c.CompetitionDate, DateTime.Today)) return No("Tävlingen är redan genomförd.");
+            if (_svc.ClosedAmong(new[] { c.Id }).Contains(c.Id)) return No("Rollen är stängd. Välj Öppna rollen igen.");
+            _svc.StartSeeking(c.Id, await _access.CurrentMemberIdAsync());
+            return Json(new { success = true, message = $"Ni söker nu tävlingsledare till {c.DisplayName}. Medlemmarna ser det på startsidan och på klubbens sida." });
+        }
+
+        /// <summary>"Sluta söka": förfrågan försvinner för medlemmarna. Inkomna önskemål står kvar, inga mejl skickas.</summary>
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> StopSeeking(int clubId, int competitionId)
+        {
+            var (c, err) = await AdminCompetition(clubId, competitionId);
+            if (c == null) return err!;
+            _svc.StopSeeking(c.Id);
+            return Json(new { success = true, message = $"Ni söker inte längre tävlingsledare till {c.DisplayName}. Önskemål som redan kommit in står kvar." });
         }
     }
 }

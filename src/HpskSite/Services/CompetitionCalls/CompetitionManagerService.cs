@@ -1,4 +1,5 @@
 using HpskSite.Models.CompetitionCalls;
+using HpskSite.Models.Competitions;
 using HpskSite.Models.Staffing;
 using HpskSite.Services.Planning;
 using HpskSite.Services.Staffing;
@@ -60,6 +61,56 @@ namespace HpskSite.Services.CompetitionCalls
             return s.Database.Fetch<int>("SELECT CompetitionId FROM CompetitionManagerClosure WHERE CompetitionId IN (@ids)", new { ids = competitionIds.ToList() }).ToHashSet();
         }
 
+        /// <summary>Tävlingarna där klubbens admin valt att söka tävlingsledare bland medlemmarna.</summary>
+        public HashSet<int> SoughtAmong(IReadOnlyCollection<int> competitionIds)
+        {
+            if (competitionIds.Count == 0) return new();
+            using var s = _scopes.CreateScope(autoComplete: true);
+            return s.Database.Fetch<int>("SELECT CompetitionId FROM CompetitionManagerSeek WHERE CompetitionId IN (@ids)", new { ids = competitionIds.ToList() }).ToHashSet();
+        }
+
+        public sealed record MemberRow(CompetitionInfo Comp, string State);
+
+        /// <summary>
+        /// Medlemmens rader: klubbarnas kommande tävlingar där medlemmen kan önska, har önskat, är utsedd eller fått besked. Bara medlemmens EGET läge.
+        /// Läses av rutan (<c>CompetitionManager/Mine</c>) och av startsidans "Dina funktionärsuppdrag" (läget appointed).
+        /// </summary>
+        public List<MemberRow> MemberRows(int memberId, DateTime today)
+        {
+            var myClubs = ClubsOfMember(memberId);
+            if (myClubs.Count == 0) return new();
+            var comps = _competitions.List(includeDrafts: true)   // draft-list-ok: bara klubbens egna medlemmar, bara namn och datum (klubbprogrammet planeras före publicering)
+                .Where(c => c.ClubId > 0 && myClubs.Contains(c.ClubId) && !CompetitionManagerRules.IsPast(c.CompetitionDate, today))
+                .OrderBy(c => c.CompetitionDate ?? DateTime.MaxValue).ToList();
+            var ids = comps.Select(c => c.Id).ToList();
+            var closed = ClosedAmong(ids);
+            var sought = SoughtAmong(ids);
+            var managers = ManagersOf(comps);
+            var mine = WishesOfMember(memberId, ids).ToDictionary(w => w.CompetitionId);
+            var rows = new List<MemberRow>();
+            foreach (var c in comps)
+            {
+                var isClosed = closed.Contains(c.Id);
+                mine.TryGetValue(c.Id, out var w);
+                var state = CompetitionManagerRules.MemberState(CompetitionManagerRules.IsSeeking(sought.Contains(c.Id), isClosed, c.CompetitionDate, today),
+                    isClosed, w?.Status, managers[c.Id].Contains(memberId));
+                if (state != null) rows.Add(new(c, state));
+            }
+            return rows;
+        }
+
+        /// <summary>
+        /// Tävlingsledarna per tävling: rostern, plus dem som bara finns i tävlingens egen lista (<c>competitionManagers</c>, satt med den gamla
+        /// väljaren, ingen planering ännu) — annars visade en tävling med tävlingsledare "Saknas".
+        /// </summary>
+        public Dictionary<int, List<int>> ManagersOf(IReadOnlyCollection<CompetitionInfo> comps)
+        {
+            var result = ManagersByCompetition(comps.Select(c => c.Id).ToList());
+            foreach (var c in comps)
+                foreach (var m in c.ManagerIds) if (m > 0 && !result[c.Id].Contains(m)) result[c.Id].Add(m);
+            return result;
+        }
+
         /// <summary>Klubbarna medlemmen är aktiv i (medlemskapstabellen: annan status än Utträdd/Avliden).</summary>
         public HashSet<int> ClubsOfMember(int memberId)
         {
@@ -93,7 +144,8 @@ namespace HpskSite.Services.CompetitionCalls
                 INSERT INTO CompetitionManagerWish (CompetitionId, MemberId, Status, CreatedAt, UpdatedAt)
                 SELECT @0, @1, @2, @3, @3
                 WHERE NOT EXISTS (SELECT 1 FROM CompetitionManagerWish WHERE CompetitionId = @0 AND MemberId = @1)
-                  AND NOT EXISTS (SELECT 1 FROM CompetitionManagerClosure WHERE CompetitionId = @0)",
+                  AND NOT EXISTS (SELECT 1 FROM CompetitionManagerClosure WHERE CompetitionId = @0)
+                  AND EXISTS (SELECT 1 FROM CompetitionManagerSeek WHERE CompetitionId = @0)",
                 competitionId, memberId, CompetitionManagerWishStatus.Aktiv, now) > 0;
         }
 
@@ -203,6 +255,25 @@ namespace HpskSite.Services.CompetitionCalls
             return set.Count;
         }
 
+        /// <summary>Börjar söka tävlingsledare bland medlemmarna. Ett villkorat INSERT: dubbelklick ger en rad. Falskt = söktes redan.</summary>
+        public bool StartSeeking(int competitionId, int byMemberId)
+        {
+            using var s = _scopes.CreateScope(autoComplete: true);
+            return InsertSeek(s.Database, competitionId, byMemberId) > 0;
+        }
+
+        /// <summary>Slutar söka. Önskemål som redan kommit in står kvar hos adminen, och ingen får något mejl.</summary>
+        public bool StopSeeking(int competitionId)
+        {
+            using var s = _scopes.CreateScope(autoComplete: true);
+            return s.Database.Execute("DELETE FROM CompetitionManagerSeek WHERE CompetitionId = @0", competitionId) > 0;
+        }
+
+        private static int InsertSeek(Umbraco.Cms.Infrastructure.Persistence.IUmbracoDatabase db, int competitionId, int byMemberId) => db.Execute(@"
+                INSERT INTO CompetitionManagerSeek (CompetitionId, OpenedAt, OpenedByMemberId)
+                SELECT @0, @1, @2 WHERE NOT EXISTS (SELECT 1 FROM CompetitionManagerSeek WITH (UPDLOCK, HOLDLOCK) WHERE CompetitionId = @0)",
+                competitionId, Now, byMemberId > 0 ? (object)byMemberId : DBNull.Value);
+
         /// <summary>
         /// Stänger rollen ("Klart, tävlingsledare tillsatt"). Returnerar de som önskat men inte utsetts (de ska få beskedet), eller null om den
         /// redan var stängd (ett dubbelklick mejlar inte två gånger). Önskemålen markeras Avslutad i samma transaktion.
@@ -225,15 +296,18 @@ namespace HpskSite.Services.CompetitionCalls
             return notice;
         }
 
-        /// <summary>Öppnar rollen igen (adminen ångrar Klart). Önskemål som hunnit bli Avslutad blir Aktiva igen.</summary>
-        public bool Reopen(int competitionId)
+        /// <summary>Öppnar rollen igen (adminen ångrar Klart): klubben söker åter, och önskemål som hunnit bli Avslutad blir Aktiva igen.</summary>
+        public bool Reopen(int competitionId, int byMemberId)
         {
             using var s = _scopes.CreateScope();
             var db = s.Database;
             var n = db.Execute("DELETE FROM CompetitionManagerClosure WHERE CompetitionId = @0", competitionId);
             if (n > 0)
+            {
                 db.Execute("UPDATE CompetitionManagerWish SET Status = @1, UpdatedAt = @2 WHERE CompetitionId = @0 AND Status = @3",
                     competitionId, CompetitionManagerWishStatus.Aktiv, Now, CompetitionManagerWishStatus.Avslutad);
+                InsertSeek(db, competitionId, byMemberId);
+            }
             s.Complete();
             return n > 0;
         }

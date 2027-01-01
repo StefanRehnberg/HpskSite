@@ -97,6 +97,7 @@ namespace HpskSite.Models.Staffing
     public class MyAssignmentView
     {
         public int Id { get; set; }
+        public string RoleKey { get; set; } = "";
         public string RoleName { get; set; } = "";
         public string? FunctionTitle { get; set; }
         public string ScopeLabel { get; set; } = "";

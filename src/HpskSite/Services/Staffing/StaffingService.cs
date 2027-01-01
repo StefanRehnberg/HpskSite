@@ -1254,6 +1254,7 @@ namespace HpskSite.Services.Staffing
                         .Select(r => new MyAssignmentView
                         {
                             Id = r.Id,
+                            RoleKey = r.RoleKey,
                             RoleName = _roles.NameFor(owner, discipline, r.RoleKey),
                             FunctionTitle = r.FunctionTitle,
                             ScopeLabel = BuildScopeLabel(r),

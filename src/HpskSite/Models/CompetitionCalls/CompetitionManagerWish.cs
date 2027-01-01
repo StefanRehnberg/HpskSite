@@ -28,6 +28,17 @@ namespace HpskSite.Models.CompetitionCalls
         public DateTime UpdatedAt { get; set; }
     }
 
+    /// <summary>Klubbens admin söker tävlingsledare bland medlemmarna. Ingen rad = medlemmarna ser ingen förfrågan.</summary>
+    [TableName("CompetitionManagerSeek")]
+    [PrimaryKey("Id", AutoIncrement = true)]
+    public class CompetitionManagerSeek
+    {
+        public int Id { get; set; }
+        public int CompetitionId { get; set; }
+        public DateTime OpenedAt { get; set; }
+        public int? OpenedByMemberId { get; set; }
+    }
+
     /// <summary>Adminen har stängt rollen för tävlingen ("Klart, tävlingsledare tillsatt").</summary>
     [TableName("CompetitionManagerClosure")]
     [PrimaryKey("Id", AutoIncrement = true)]

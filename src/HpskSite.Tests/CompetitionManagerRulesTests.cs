@@ -10,34 +10,35 @@ namespace HpskSite.Tests
         private static CompetitionManagerWish W(int member, string status) => new() { MemberId = member, Status = status };
 
         [Fact]
-        public void Seeking_when_no_manager_and_future()
-            => Assert.True(CompetitionManagerRules.IsSeeking(false, Today.AddDays(30), Today, hasAnyManager: false, hasAnyWishRow: false));
+        public void Seeking_when_opened_by_admin_and_future()
+            => Assert.True(CompetitionManagerRules.IsSeeking(opened: true, closed: false, Today.AddDays(30), Today));
+
+        [Fact]
+        public void Not_seeking_until_the_admin_opens_it()
+            => Assert.False(CompetitionManagerRules.IsSeeking(opened: false, closed: false, Today.AddDays(30), Today));
 
         [Fact]
         public void Not_seeking_when_closed()
-            => Assert.False(CompetitionManagerRules.IsSeeking(true, Today.AddDays(30), Today, false, true));
+            => Assert.False(CompetitionManagerRules.IsSeeking(true, closed: true, Today.AddDays(30), Today));
 
         [Fact]
         public void Not_seeking_when_date_passed()
-            => Assert.False(CompetitionManagerRules.IsSeeking(false, Today.AddDays(-1), Today, false, false));
+            => Assert.False(CompetitionManagerRules.IsSeeking(true, false, Today.AddDays(-1), Today));
 
         [Fact]
         public void Seeking_without_date_is_allowed()
-            => Assert.True(CompetitionManagerRules.IsSeeking(false, null, Today, false, false));
+            => Assert.True(CompetitionManagerRules.IsSeeking(true, false, null, Today));
 
         [Fact]
-        public void Existing_managers_without_the_feature_do_not_make_it_seek()
-            => Assert.False(CompetitionManagerRules.IsSeeking(false, Today.AddDays(30), Today, hasAnyManager: true, hasAnyWishRow: false));
-
-        [Fact]
-        public void Keeps_seeking_after_first_appointment_until_closed()
-            => Assert.True(CompetitionManagerRules.IsSeeking(false, Today.AddDays(30), Today, hasAnyManager: true, hasAnyWishRow: true));
+        public void Seeking_on_the_competition_day_itself()
+            => Assert.True(CompetitionManagerRules.IsSeeking(true, false, Today, Today));
 
         [Theory]
         [InlineData(true, false, null, true, "appointed")]
         [InlineData(true, false, null, false, "open")]
         [InlineData(false, false, null, false, null)]   // söker inte → raden visas inte
         [InlineData(true, false, "Aktiv", false, "wished")]
+        [InlineData(false, false, "Aktiv", false, "wished")]   // klubben slutade söka → önskemålet syns och går att ångra
         [InlineData(false, true, "Aktiv", false, "filled-not-you")]
         public void MemberState_matrix(bool seeking, bool closed, string? wish, bool manager, string? expected)
             => Assert.Equal(expected, CompetitionManagerRules.MemberState(seeking, closed, wish, manager));

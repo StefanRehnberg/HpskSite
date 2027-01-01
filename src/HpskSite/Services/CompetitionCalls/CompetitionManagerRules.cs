@@ -11,28 +11,28 @@ namespace HpskSite.Services.CompetitionCalls
         public const int MaxAppointAtOnce = 20;
 
         /// <summary>
-        /// Söker klubben tävlingsledare till tävlingen? Ja när rollen inte stängts, dagen inte passerat och antingen ingen
-        /// tävlingsledare finns ännu eller någon redan önskat/utsetts genom den här funktionen (då pågår tillsättningen tills adminen
-        /// trycker Klart). En tävling som redan har tävlingsledare utan att funktionen använts söker ingen.
+        /// Söker klubben tävlingsledare till tävlingen? Ja när klubbens admin har valt att söka (<paramref name="opened"/>, en rad i
+        /// CompetitionManagerSeek), rollen inte stängts och dagen inte passerat. Att tävlingsledare saknas räcker INTE: då såg
+        /// medlemmarna en förfrågan som klubben aldrig gjort (Stefan 2027-01-01).
         /// </summary>
-        public static bool IsSeeking(bool closed, DateTime? competitionDate, DateTime today, bool hasAnyManager, bool hasAnyWishRow)
-        {
-            if (closed) return false;
-            if (competitionDate.HasValue && competitionDate.Value.Date < today.Date) return false;
-            return !hasAnyManager || hasAnyWishRow;
-        }
+        public static bool IsSeeking(bool opened, bool closed, DateTime? competitionDate, DateTime today) =>
+            opened && !closed && !IsPast(competitionDate, today);
+
+        public static bool IsPast(DateTime? competitionDate, DateTime today) =>
+            competitionDate.HasValue && competitionDate.Value.Date < today.Date;
 
         /// <summary>
         /// Medlemmens läge på en rad: <c>open</c> (kan önska), <c>wished</c> (kan ångra), <c>appointed</c> (kan tacka nej),
         /// <c>filled-not-you</c> (rollen stängd, medlemmen önskade men utsågs inte), annars null (raden visas inte).
+        /// Den som redan önskat ser sitt önskemål (och kan ångra) även när klubben slutat söka.
         /// ⚠️ Inget läge bär andras namn eller antal.
         /// </summary>
         public static string? MemberState(bool seeking, bool closed, string? myWishStatus, bool iAmManager)
         {
             if (iAmManager) return "appointed";
             if (closed) return myWishStatus is CompetitionManagerWishStatus.Aktiv or CompetitionManagerWishStatus.Avslutad ? "filled-not-you" : null;
-            if (!seeking) return null;
-            return myWishStatus == CompetitionManagerWishStatus.Aktiv ? "wished" : "open";
+            if (myWishStatus == CompetitionManagerWishStatus.Aktiv) return "wished";
+            return seeking ? "open" : null;
         }
 
         /// <summary>Adminens läge per tävling.</summary>

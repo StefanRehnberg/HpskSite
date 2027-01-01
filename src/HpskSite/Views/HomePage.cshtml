@@ -98,7 +98,9 @@
     // view's runtime compilation (messageless UmbracoCompilationException).
     var staffVisibleRows = staff?.VisibleRows(schedule?.ShownCompetitionIds);
     var staffVisibleCount = staffVisibleRows?.Count ?? 0;
-    var showStaffCard = staff != null && (staffVisibleCount > 0 || staff.OpenCount > 0);
+    // Kortet visar bara det medlemmen har åtagit sig. Tävlingar som söker hjälp står i ett eget kort under.
+    var showStaffCard = staffVisibleCount > 0;
+    ViewData["OpenSignups"] = staff?.OpenItems;
 
     var welcomeTitle = "pistol.nu – allt för pistolskytten";
     ViewBag.Title = isLoggedIn ? "Min startsida" : welcomeTitle;
@@ -489,7 +491,8 @@ else
         </div>
     }
 
-    @* Functionary commitments — invitations to respond to + comps you're signed up for + open sign-ups.
+    @* Functionary commitments — invitations to respond to + comps you're signed up for or appointed to lead (with Tacka nej).
+       Open sign-ups are NOT commitments: they live in _ManagerSeekingBox below.
        Rows the "Ditt schema" card above already shows are filtered out (staffVisibleRows, computed in
        the top code block) so a competition never appears twice — except when a response is still owed. *@
     @if (showStaffCard)
@@ -499,11 +502,24 @@ else
                 <span class="fw-semibold"><i class="bi bi-person-badge me-2 text-success"></i>Dina funktionärsuppdrag</span>
             </div>
             <div class="card-body">
-                @if (staffVisibleCount > 0)
+                @if (staffVisibleRows != null)
                 {
-                    <div class="list-group list-group-flush mb-2">
+                    <div class="list-group list-group-flush">
                         @foreach (var it in staffVisibleRows)
                         {
+                            if (it.IsManager)
+                            {
+                                @* Utsedd tävlingsledare. Tacka nej-dialogen bor i _ManagerSeekingBox. *@
+                                <div class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2 px-0" data-staff-manager="@it.CompetitionId">
+                                    <a href="@it.SignupPath" class="text-decoration-none text-body">
+                                        <span class="fw-semibold">@it.CompName</span>
+                                        @if (!string.IsNullOrEmpty(it.CompDate)) { <span class="text-muted small ms-1">· @it.CompDate</span> }
+                                        <span class="text-muted small d-block">@it.RoleSummary</span>
+                                    </a>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" data-ms="decline" data-id="@it.CompetitionId" data-name="@it.CompName">Tacka nej</button>
+                                </div>
+                                continue;
+                            }
                             <a href="@(string.IsNullOrEmpty(it.SignupPath) ? $"/bemanna?c={it.CompetitionId}" : it.SignupPath)" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center px-0">
                                 <span>
                                     <span class="@(it.IsPast ? "fw-semibold text-body-secondary" : "fw-semibold")">@it.CompName</span>
@@ -516,34 +532,11 @@ else
                         }
                     </div>
                 }
-                @if (staff.OpenCount > 1 && staff.OpenItems.Count > 1)
-                {
-                    @* Flera öppna: en rad per tävling, var och en med sin egen anmälan. *@
-                    if (staffVisibleCount > 0) { <div class="text-muted small mb-1">Söker funktionärer</div> }
-                    <div class="list-group list-group-flush" data-staff-open-list>
-                        @foreach (var o in staff.OpenItems)
-                        {
-                            <a href="@o.SignupPath" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center px-0">
-                                <span>
-                                    <span class="fw-semibold">@o.CompName</span>
-                                    @if (!string.IsNullOrEmpty(o.CompDate)) { <span class="text-muted small ms-1">· @o.CompDate</span> }
-                                </span>
-                                <i class="bi bi-chevron-right text-muted"></i>
-                            </a>
-                        }
-                    </div>
-                }
-                else if (staff.OpenCount > 0)
-                {
-                    <a href="@(staff.OpenFirstPath ?? $"/bemanna?c={staff.OpenFirstCompetitionId}")" class="small text-decoration-none">
-                        <i class="bi bi-clipboard-plus me-1"></i>@staff.OpenCount tävling@(staff.OpenCount == 1 ? "" : "ar") söker funktionärer — anmäl dig →
-                    </a>
-                }
             </div>
         </div>
     }
 
-    @* Klubbprogrammet F7: klubbens tävlingar som söker tävlingsledare (alla medlemmens klubbar). Döljer sig själv när inget söks. *@
+    @* Tävlingar som behöver hjälp: söker funktionärer (ViewData OpenSignups) och/eller tävlingsledare. Döljer sig själv när inget söks. *@
     @await Html.PartialAsync("_ManagerSeekingBox", 0)
 
     @* Shooting-range compliance reminders — only when something's due, for range admins/stewards *@

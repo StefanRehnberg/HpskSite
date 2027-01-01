@@ -1,21 +1,26 @@
 @*
-    Klubbprogrammet F7 — medlemmens ruta "Nu söker vi tävlingsledare till följande".
-    Ligger på klubbens egen sida (för klubbens medlemmar) och på startsidan. Följer funktionärsrutans radform: namn och datum, en åtgärd till höger.
+    Tävlingar som behöver hjälp — medlemmens ruta, på startsidan och på klubbens egen sida.
 
-    Modellen (int) = klubbens id när rutan sitter på klubbens sida (bara den klubbens rader), annars alla medlemmens klubbar.
-    Data: GET CompetitionManager/Mine. Fyra lägen per rad: open · wished · appointed · filled-not-you. Rutan döljer sig själv när det inte finns några rader.
+    Modellen (int) = klubbens id på klubbens sida (bara den klubbens tävlingar som söker tävlingsledare), 0 = startsidan.
+    Startsidan skickar dessutom ViewData["OpenSignups"] (List av StaffHubItem): tävlingar som söker funktionärer. En tävling får EN rad,
+    med en knapp per sak den söker. Det medlemmen redan åtagit sig står i "Dina funktionärsuppdrag", aldrig här.
+
+    Data om tävlingsledare: GET CompetitionManager/Mine. Lägen som visas här: open · wished · filled-not-you. Läget appointed hoppas över.
+    En tävling söker tävlingsledare bara när klubbens admin har valt det. Rutan döljer sig själv när det inte finns några rader.
 
     ⚠️ Medlemmen ser ALDRIG andras önskemål, antal eller namn på tävlingsledare — servern skickar dem inte.
-    ⚠️ Tacka nej öppnar en liten bekräftelse (dialog med data-bs-backdrop="static"), aldrig confirm()/alert().
+    ⚠️ Tacka nej (knappen ligger i "Dina funktionärsuppdrag") öppnar en dialog med data-bs-backdrop="static", aldrig confirm()/alert().
 *@
 @{
     int seekClubId = Model is int sid ? sid : 0;
+    var openSignups = ViewData["OpenSignups"] as List<HpskSite.Services.StaffHubItem> ?? new List<HpskSite.Services.StaffHubItem>();
+    var openJson = System.Text.Json.JsonSerializer.Serialize(openSignups.Select(o => new { id = o.CompetitionId, name = o.CompName, date = o.CompDate, url = o.SignupPath }));
 }
 @await Html.PartialAsync("_HtmlEscape")
-<div class="card mb-4 border-success-subtle d-none" id="msCard" data-club-id="@seekClubId">
+<div class="card mb-4 border-success-subtle d-none" id="msCard" data-club-id="@seekClubId" data-open="@openJson">
     @Html.AntiForgeryToken()
     <div class="card-header bg-success-subtle py-2">
-        <span class="fw-semibold"><i class="bi bi-person-badge me-2 text-success"></i>Nu söker vi tävlingsledare till följande</span>
+        <span class="fw-semibold"><i class="bi bi-clipboard-plus me-2 text-success"></i><span id="msTitle"></span></span>
     </div>
     <div class="card-body py-2">
         <div id="msMessage" role="status"></div>
@@ -38,6 +43,7 @@
     const card = document.getElementById('msCard');
     if (!card) return;
     const FILTER_CLUB = +card.getAttribute('data-club-id') || 0;
+    const OPEN = JSON.parse(card.getAttribute('data-open') || '[]');
     const modalEl = document.getElementById('msModal');
     if (modalEl.parentNode !== document.body) document.body.appendChild(modalEl);
     const modal = () => bootstrap.Modal.getOrCreateInstance(modalEl);
@@ -45,7 +51,8 @@
     const esc = s => window.hpskEsc(s == null ? '' : String(s));
     const base = '/umbraco/surface/CompetitionManager/';
     const MONTHS = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
-    let rows = {}, clubs = 0, all = false, lastList = [];
+    const DAYS = ['söndag', 'måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag'];
+    let list = [], clubs = 0, all = false, declineRow = null;
     const SHOW = 5;
 
     const post = (action, id) => fetch(base + action, {
@@ -53,54 +60,79 @@
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': card.querySelector('input[name="__RequestVerificationToken"]').value },
         body: new URLSearchParams({ competitionId: id }).toString()
     }).then(r => r.json());
-    const when = r => { if (!r.date) return ''; const p = r.date.split('-'); return (r.weekday ? r.weekday.toLowerCase() + ' ' : '') + (+p[2]) + ' ' + MONTHS[+p[1] - 1] + ' ' + p[0]; };
+    const when = r => { if (!r.date) return 'Datum inte bestämt'; const p = r.date.split('-').map(Number); return DAYS[new Date(p[0], p[1] - 1, p[2]).getDay()] + ' ' + p[2] + ' ' + MONTHS[p[1] - 1] + ' ' + p[0]; };
     function say(msg, ok) { const el = $('msMessage'); el.className = 'alert ' + (ok ? 'alert-success' : 'alert-warning') + ' py-2'; el.textContent = msg; }
 
+    // En rad per tävling: funktionärsanmälan (ur sidan) och tävlingsledarläget (ur servern) slås ihop på tävlingens id.
+    function merge(managerRows) {
+        const rows = OPEN.map(o => ({ id: o.id, name: o.name, date: o.date, signup: o.url }));
+        managerRows.filter(m => m.state !== 'appointed' && (!FILTER_CLUB || m.clubId === FILTER_CLUB)).forEach(m => {
+            const hit = rows.find(r => r.id > 0 && r.id === m.competitionId && !r.state);
+            if (hit) { hit.state = m.state; hit.club = m.club; }
+            else rows.push({ id: m.competitionId, name: m.name, date: m.date, club: m.club, state: m.state });
+        });
+        return rows.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+    }
     function load() {
-        return fetch(base + 'Mine', { credentials: 'same-origin' }).then(r => r.json()).then(d => {
-            if (!d.success) return;   // rutan är en bonus: ett fel ska aldrig störa sidan
-            const list = d.rows.filter(r => !FILTER_CLUB || r.clubId === FILTER_CLUB);
-            rows = {}; list.forEach(r => rows[r.competitionId] = r);
-            clubs = new Set(list.map(r => r.clubId)).size;
-            if (!list.length) { card.classList.add('d-none'); return; }
-            card.classList.remove('d-none'); lastList = list; render(list);
-        }).catch(() => { /* tyst */ });
+        return fetch(base + 'Mine', { credentials: 'same-origin' }).then(r => r.json()).then(d => d.success ? d.rows : []).catch(() => [])
+            .then(rows => {   // kan tävlingsledarna inte läsas står funktionärsraderna ändå kvar
+                list = merge(rows);
+                clubs = new Set(list.map(r => r.club).filter(Boolean)).size;
+                render();
+            });
     }
     function right(r) {
-        if (r.state === 'wished') return '<span class="badge bg-primary">Du har önskat</span> <button class="btn btn-outline-secondary btn-sm ms-1" type="button" data-ms="unwish" data-id="' + r.competitionId + '">Ångra</button>';
-        if (r.state === 'appointed') return '<span class="badge bg-success">Du är utsedd</span> <button class="btn btn-outline-secondary btn-sm ms-1" type="button" data-ms="decline" data-id="' + r.competitionId + '">Tacka nej</button>';
-        if (r.state === 'filled-not-you') return '<span class="badge bg-secondary">Tillsatt, inte du</span>';
-        return '<button class="btn btn-primary btn-sm" type="button" data-ms="wish" data-id="' + r.competitionId + '">Jag vill vara tävlingsledare</button>';
+        let h = '';
+        if (r.signup) h += '<a class="btn btn-primary btn-sm" href="' + esc(r.signup) + '">Anmäl dig som funktionär</a>';
+        if (r.state === 'open') h += '<button class="btn btn-primary btn-sm" type="button" data-ms="wish" data-id="' + r.id + '">Jag vill vara tävlingsledare</button>';
+        if (r.state === 'wished') h += '<span><span class="badge bg-primary">Du har önskat bli tävlingsledare</span> <button class="btn btn-outline-secondary btn-sm ms-1" type="button" data-ms="unwish" data-id="' + r.id + '">Ångra</button></span>';
+        if (r.state === 'filled-not-you') h += '<span class="badge bg-secondary">Tävlingsledare tillsatt, inte du</span>';
+        return h;
     }
-    function render(list) {
-        // Telefon: åtgärden hamnar under namnet (flex-wrap), som funktionärsrutan.
+    function render() {
+        // Ett besked om åtgärden (önskat, ångrat) ska gå att läsa även när sista raden försvann.
+        card.classList.toggle('d-none', !list.length && !$('msMessage').textContent);
+        const onlyFilled = list.length > 0 && list.every(r => r.state === 'filled-not-you' && !r.signup);
+        $('msTitle').textContent = onlyFilled ? 'Ditt önskemål om att bli tävlingsledare' : FILTER_CLUB ? 'Nu söker vi tävlingsledare till följande' : 'Tävlingar som behöver hjälp';
+        // Telefon: knapparna hamnar under namnet (flex-wrap).
         const shown = all ? list : list.slice(0, SHOW);
-        $('msBody').innerHTML = shown.map(r =>
-            '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 border-bottom"><div class="min-w-0"><div class="fw-semibold">' + esc(r.name) + '</div>'
-            + '<div class="small text-muted">' + esc(when(r)) + (!FILTER_CLUB && clubs > 1 ? ' · ' + esc(r.club) : '') + '</div></div><div>' + right(r) + '</div></div>').join('')
+        $('msBody').innerHTML = (list.some(r => r.state === 'open') ? '<div class="small text-muted pt-1">Tävlingsledaren håller i tävlingen. Klubben utser bland dem som vill.</div>' : '')
+            + shown.map(r =>
+            '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 border-bottom" data-ms-row="' + r.id + '"><div class="min-w-0"><div class="fw-semibold">' + esc(r.name) + '</div>'
+            + '<div class="small text-muted">' + esc(when(r)) + (!FILTER_CLUB && clubs > 1 && r.club ? ' · ' + esc(r.club) : '') + '</div></div><div class="d-flex flex-wrap gap-2 align-items-center">' + right(r) + '</div></div>').join('')
             + (list.length > SHOW ? '<div class="pt-2"><button class="btn btn-link btn-sm p-0" type="button" data-ms="more">' + (all ? 'Visa färre' : 'Visa alla ' + list.length) + '</button></div>' : '');
     }
-    function act(action, id, btn, doneMsg) {
+    function act(action, id, btn) {
         btn.disabled = true;   // dubbelklick: ett anrop (servern är dessutom idempotent)
-        post(action, id).then(d => { say(d.message || doneMsg, !!d.success); load(); })
+        post(action, id).then(d => { say(d.message, !!d.success); load(); })
             .catch(() => { btn.disabled = false; say('Något gick fel. Ladda om sidan och försök igen.', false); });
     }
-    function declineModal(r) {
-        $('msModalBody').innerHTML = '<p>Du blir inte längre tävlingsledare för <b>' + esc(r.name) + '</b>. Klubbens admin får veta.</p>'
+    function declineModal(btn) {
+        declineRow = btn.closest('[data-staff-manager]');
+        $('msModalBody').innerHTML = '<div id="msDeclineMsg"></div><p>Du blir inte längre tävlingsledare för <b>' + esc(btn.dataset.name) + '</b>. Klubbens admin får veta.</p>'
             + '<div class="d-flex gap-2 justify-content-end"><button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Avbryt</button>'
-            + '<button class="btn btn-warning" type="button" id="msDoDecline" data-id="' + r.competitionId + '">Tacka nej</button></div>';
+            + '<button class="btn btn-warning" type="button" id="msDoDecline" data-id="' + (+btn.dataset.id) + '">Tacka nej</button></div>';
         modal().show();
+    }
+    function doDecline(btn) {
+        const fail = m => { btn.disabled = false; $('msDeclineMsg').innerHTML = '<div class="alert alert-warning py-2">' + esc(m) + '</div>'; };
+        btn.disabled = true;
+        post('Decline', btn.dataset.id).then(d => {
+            if (!d.success) return fail(d.message);
+            modal().hide();
+            if (declineRow) declineRow.innerHTML = '<span class="text-muted small" role="status">' + esc(d.message) + '</span>';
+            load();
+        }).catch(() => fail('Något gick fel. Ladda om sidan och försök igen.'));
     }
     document.addEventListener('click', ev => {
         const t = ev.target.closest('[data-ms], #msDoDecline');
-        if (!t || (!card.contains(t) && !modalEl.contains(t))) return;
-        if (t.id === 'msDoDecline') { t.disabled = true; post('Decline', t.dataset.id).then(d => { modal().hide(); say(d.message, !!d.success); load(); }).catch(() => { t.disabled = false; }); return; }
-        if (t.dataset.ms === 'more') { all = !all; return render(lastList); }
-        const r = rows[+t.dataset.id];
-        if (!r) return;
-        if (t.dataset.ms === 'wish') return act('Wish', r.competitionId, t, 'Ditt önskemål är registrerat.');
-        if (t.dataset.ms === 'unwish') return act('Unwish', r.competitionId, t, 'Önskemålet är ångrat.');
-        if (t.dataset.ms === 'decline') return declineModal(r);
+        if (!t) return;
+        if (t.id === 'msDoDecline') return doDecline(t);
+        if (t.dataset.ms === 'decline') return declineModal(t);   // knappen ligger i "Dina funktionärsuppdrag"
+        if (!card.contains(t)) return;
+        if (t.dataset.ms === 'more') { all = !all; return render(); }
+        if (t.dataset.ms === 'wish') return act('Wish', +t.dataset.id, t);
+        if (t.dataset.ms === 'unwish') return act('Unwish', +t.dataset.id, t);
     });
     load();
 })();
